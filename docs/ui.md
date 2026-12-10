@@ -30,11 +30,17 @@ From a 360 px phone to a wide desktop. Columns keep their width and snap while s
 
 ### Motion
 
-Light and quick: 120–200 ms ease-out transitions on hover and focus (at most a 1 px lift), fade/slide for popovers and lists, a short staggered fade-in of cards, smooth theme changes; the refresh icon spins while the board reloads. Everything non-essential is off with `prefers-reduced-motion`.
+Light and quick: 120–200 ms ease-out transitions on hover and focus (at most a 1 px lift), fade/slide for popovers and lists, a short staggered fade-in of cards, and smooth theme changes. Everything non-essential is off with `prefers-reduced-motion`.
 
 ### Controls
 
 Top bar actions are small icon buttons with a label for screen readers and a tooltip. Invalid files collapse into a small counter in the top bar.
+
+### Live updates
+
+The visible board refreshes when task files, board settings, or users change on disk. Updates wait until a drag or save finishes. The board stays on screen and keeps its filter, hidden columns, selection, and scroll position. Background tabs pause updates and resume when visible. If the connection drops, the top bar shows **Offline** while Tasklode retries.
+
+### Column controls
 
 Each column header has two icon buttons, like a GitHub Projects board:
 
@@ -59,11 +65,13 @@ A full-width input under the top bar filters the loaded board (press `/` to focu
 
 Click a card once to select and focus it. Click empty board space to clear the selection. Double-click a card or press Enter while it has focus to open the edit window. On touch, tap once to open it and press and hold to drag.
 
-The centered modal has a dimmed backdrop and a header with the ID and copyable file path. The title spans the top. Below it, the Markdown body sits to the left of the task fields (status, priority, assignees, tags, due date, and timestamps). On screens narrower than 600 px, the window fills the screen and the fields come before the body.
+The centered modal has a dimmed backdrop and a header with the ID, file path, and **⋯ Card actions**. The title spans the top. Below it, the Markdown body sits to the left of the task fields (status, priority, assignees, tags, due date, and timestamps). On screens narrower than 600 px, the window fills the screen and the fields come before the body.
 
-The link keeps the current filter and adds `?card=TL-3`. Close with Escape, the close button, browser Back, or a click on the backdrop. Escape, the close button, and the backdrop ask before discarding unsaved Markdown edits. Focus stays in the window until it closes, then returns to the card if it is visible.
+The menu offers **Copy ID**, **Copy link**, **Copy file path**, **Open in editor**, and **Archive**. The copied link keeps the current filter and adds `?card=TL-3`. Opening a task uses the operating system's default app for Markdown. Archiving asks for confirmation, hides the card, and keeps its file in place. The edit lock and read-only server leave the copy actions available.
 
-Press Enter to save the title. The other fields save as they change. Edit the plain-text Markdown body with Save and Cancel. A stale version offers Reload. The edit lock and read-only server both make the window view-only.
+Close with Escape, the close button, browser Back, or a click on the backdrop. Escape, the close button, and the backdrop ask before discarding a draft. Focus stays in the window until it closes, then returns to the card if it is visible.
+
+Press Enter to save the title. The other fields save as they change. Edit the plain-text Markdown body with Save and Cancel. Open cards refresh in place. If there is a draft when the task changes on disk, **Reload** loads the latest version and discards the draft, while **Keep editing** preserves the draft and the original version for the next save. A stale save offers **Reload**. If the task is deleted or archived, the window reports that it no longer exists and disables editing.
 
 ## 2. Themes
 

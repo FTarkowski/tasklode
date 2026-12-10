@@ -1,9 +1,11 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { KeyboardEvent, MouseEvent, ReactNode } from 'react'
-import { getTask, RequestError, updateTask } from './api.ts'
+import { archiveTask, getTask, openTaskFile, RequestError, updateTask } from './api.ts'
 import type { Board, TaskDetails, TaskFields, TaskPatch } from './api.ts'
-import { bodyPatch, fieldPatch } from './cardPanel.ts'
-import { CloseIcon } from './icons.tsx'
+import ActionMenu from './ActionMenu.tsx'
+import { bodyPatch, editDraft, fieldPatch, withUrlParam } from './cardPanel.ts'
+import type { TaskDraft } from './cardPanel.ts'
+import { CloseIcon, MoreIcon } from './icons.tsx'
 import Markdown from 'react-markdown'
 
 type Field = keyof TaskFields | 'body'
@@ -31,7 +33,7 @@ function keepFocus(event: KeyboardEvent<HTMLDialogElement>) {
   if (event.key !== 'Tab') return
   const controls = Array.from(event.currentTarget.querySelectorAll<HTMLElement>(
     'button:enabled, input:enabled, select:enabled, textarea:enabled, summary, a[href], [tabindex="0"]',
-  )).filter((control) => control.getClientRects().length > 0 &&
+  )).filter((control) => control.tabIndex >= 0 && control.getClientRects().length > 0 &&
     (control.localName === 'summary' || !control.closest('details:not([open])')))
   const edge = event.shiftKey ? controls[0] : controls.at(-1)
   if (document.activeElement === edge) {
@@ -42,27 +44,38 @@ function keepFocus(event: KeyboardEvent<HTMLDialogElement>) {
 }
 
 export default function CardPanel({
-  board, id, locked, onClose, onSaved,
+  board, id, locked, offline, fingerprint, onClose,
 }: {
   board: Board
   id: string
   locked: boolean
+  offline: boolean
+  fingerprint?: string
   onClose: () => void
-  onSaved: () => void
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null)
   const closeRef = useRef<HTMLButtonElement>(null)
   const keepEditingRef = useRef<HTMLButtonElement>(null)
   const pointerDownOnBackdrop = useRef(false)
+  const reading = useRef<AbortController | null>(null)
   const headingId = useId()
   const discardId = useId()
   const [reload, setReload] = useState(0)
-  const [result, setResult] = useState<{ task: TaskDetails } | { error: string } | null>(null)
-  const [body, setBody] = useState<string | null>(null)
+  const [result, setResult] = useState<{ task?: TaskDetails; error?: string; missing?: boolean } | null>(null)
+  const [draft, setDraft] = useState<TaskDraft | null>(null)
+  const [editingBody, setEditingBody] = useState(false)
+  const [dismissedVersion, setDismissedVersion] = useState<string>()
   const [saving, setSaving] = useState<Field | null>(null)
+  const [action, setAction] = useState<'open' | 'archive' | null>(null)
+  const [actionError, setActionError] = useState('')
   const [confirmClose, setConfirmClose] = useState(false)
-  const [copyStatus, setCopyStatus] = useState('')
-  const task = result && 'task' in result ? result.task : undefined
+  const [copyStatus, setCopyStatus] = useState<{ text: string } | null>(null)
+  const task = draft?.base ?? result?.task
+  const path = result?.task?.path
+  const missing = result?.missing === true
+  const diskVersion = result?.task?.version
+  const changedOnDisk = !missing && draft && diskVersion && diskVersion !== draft.base.version && diskVersion !== dismissedVersion
+  const body = editingBody && task ? draft?.body ?? task.body.replace(/\r\n/g, '\n') : null
 
   useLayoutEffect(() => {
     const dialog = dialogRef.current
@@ -77,44 +90,92 @@ export default function CardPanel({
   }, [confirmClose])
 
   useEffect(() => {
+    if (offline || saving || action === 'archive') return
     const controller = new AbortController()
+    reading.current = controller
     getTask(board.id, id, controller.signal).then(
       (task) => { if (!controller.signal.aborted) setResult({ task }) },
-      (error: unknown) => { if (!controller.signal.aborted) setResult({ error: errorMessage(error) }) },
+      (error: unknown) => {
+        if (controller.signal.aborted) return
+        const missing = error instanceof RequestError && error.status === 404
+        setResult((previous) => ({ task: previous?.task, missing, error: missing ? undefined : errorMessage(error) }))
+      },
     )
     return () => controller.abort()
-  }, [board.id, id, reload])
+  }, [board.id, id, fingerprint, reload, saving, action, offline])
+
+  useEffect(() => {
+    if (!copyStatus) return
+    const timer = window.setTimeout(() => setCopyStatus(null), 1600)
+    return () => window.clearTimeout(timer)
+  }, [copyStatus])
 
   function reloadTask() {
     closeRef.current?.focus()
-    changeBody(null)
-    setCopyStatus('')
-    setResult(null)
+    setEditingBody(false)
+    setDraft(null)
+    setConfirmClose(false)
+    setDismissedVersion(undefined)
+    setActionError('')
     setReload((count) => count + 1)
-    onSaved()
+  }
+
+  function changeDraft(field: 'title' | 'body', value: string | null) {
+    if (task) setDraft((previous) => editDraft(task, previous, field, value))
   }
 
   function changeBody(next: string | null) {
-    setBody(next)
+    setEditingBody(next !== null)
+    changeDraft('body', next)
     setConfirmClose(false)
   }
 
   function requestClose() {
     if (saving === 'body') return
-    if (task && body !== null && bodyPatch(task, body)) {
+    if (draft) {
       setConfirmClose(true)
       return
     }
     onClose()
   }
 
-  async function copyPath(path: string) {
+  async function copy(text: string) {
     try {
-      await navigator.clipboard.writeText(path)
-      setCopyStatus('Copied')
+      await navigator.clipboard.writeText(text)
+      setCopyStatus({ text: 'Copied' })
     } catch {
-      setCopyStatus('Select the path to copy it.')
+      setCopyStatus({ text: 'Could not copy' })
     }
+  }
+
+  async function runAction(next: 'open' | 'archive') {
+    if (locked || missing || action || saving) return
+    if (next === 'archive' && !window.confirm(`Archive ${id}? It disappears from the board; the file stays.`)) return
+    if (next === 'archive') reading.current?.abort()
+    setAction(next)
+    setActionError('')
+    try {
+      if (next === 'archive') {
+        await archiveTask(board.id, id)
+        setResult((previous) => ({ task: previous?.task, missing: true }))
+      } else {
+        await openTaskFile(board.id, id)
+      }
+    } catch (error) {
+      if (error instanceof RequestError && error.status === 404) {
+        setResult((previous) => ({ task: previous?.task, missing: true }))
+      } else {
+        setActionError(errorMessage(error))
+      }
+    } finally {
+      setAction(null)
+    }
+  }
+
+  function focusDraft() {
+    const control = body !== null ? 'textarea:enabled' : 'input[aria-label="Title"]:enabled'
+    const target = dialogRef.current?.querySelector<HTMLElement>(control) ?? closeRef.current
+    target?.focus({ preventScroll: true })
   }
 
   return (
@@ -139,13 +200,23 @@ export default function CardPanel({
     >
       <header className="card-panel-header">
         <h2 id={headingId}>{id}</h2>
-        {task && (
-          <div className="card-panel-path">
-            <span className="card-file-path" title={task.path}>{task.path}</span>
-            <button type="button" onClick={() => void copyPath(task.path)} aria-label="Copy file path">Copy</button>
-            {copyStatus && <span className="card-copy-status" role="status">{copyStatus}</span>}
-          </div>
-        )}
+        <div className="card-panel-path">
+          {path && <span className="card-file-path" title={path}>{path}</span>}
+          {copyStatus && <span className="card-copy-status" role="status">{copyStatus.text}</span>}
+        </div>
+        <ActionMenu label="Card actions" className="icon-button" groups={[
+          { actions: [
+            { label: 'Copy ID', run: () => void copy(id) },
+            { label: 'Copy link', run: () => void copy(withUrlParam(location.href, 'card', id).href) },
+            ...(path ? [{ label: 'Copy file path', run: () => void copy(path) }] : []),
+            ...(!locked && !missing && task ? [
+              { label: 'Open in editor', disabled: action !== null || saving !== null, run: () => void runAction('open') },
+              { label: 'Archive', danger: true, disabled: action !== null || saving !== null, run: () => void runAction('archive') },
+            ] : []),
+          ] },
+        ]}>
+          <MoreIcon />
+        </ActionMenu>
         <button ref={closeRef} type="button" className="icon-button" aria-label="Close card details" title="Close card details"
           disabled={saving === 'body'} onClick={requestClose}>
           <CloseIcon />
@@ -157,8 +228,7 @@ export default function CardPanel({
           <div className="editor-actions">
             <button ref={keepEditingRef} type="button" onClick={() => {
               setConfirmClose(false)
-              const target = dialogRef.current?.querySelector<HTMLTextAreaElement>('textarea:enabled') ?? closeRef.current
-              target?.focus()
+              focusDraft()
             }}>Keep editing</button>
             <button type="button" className="danger-action" onClick={onClose}>Discard</button>
           </div>
@@ -166,36 +236,50 @@ export default function CardPanel({
       )}
       <div className="card-panel-content" role="region" aria-label="Task content" tabIndex={0}>
         {result === null && <p role="status">Loading task…</p>}
-        {result && 'error' in result && (
+        {missing && <p className="card-panel-conflict" role="status">This task no longer exists</p>}
+        {actionError && <p className="card-panel-conflict" role="alert">{actionError}</p>}
+        {result?.error && (
           <div className="card-panel-conflict">
             <p role="alert">{result.error}</p>
-            <button type="button" onClick={reloadTask}>Reload</button>
+            <button type="button" disabled={saving !== null || action !== null} onClick={reloadTask}>Reload</button>
           </div>
         )}
-        {task && <CardDetails task={task} board={board} locked={locked} body={body} onBodyChange={changeBody} saving={saving}
+        {task && <CardDetails key={reload} task={task} board={board} locked={locked} disabled={missing || action !== null}
+          body={body} onBodyChange={changeBody} title={draft?.title} onTitleChange={(title) => changeDraft('title', title)}
+          changedOnDisk={Boolean(changedOnDisk)} onKeepEditing={() => {
+            setDismissedVersion(diskVersion)
+            focusDraft()
+          }} saving={saving}
           onSavingChange={(field) => {
+            if (field) reading.current?.abort()
             if (field === 'body') setConfirmClose(false)
             setSaving(field)
           }}
-          onTaskChange={(next) => setResult({ task: next })} onSaved={onSaved} onReload={reloadTask} />}
+          onTaskChange={(next) => {
+            setResult({ task: next })
+            setDraft((previous) => previous ? { ...previous, base: next } : null)
+          }} onReload={reloadTask} />}
       </div>
     </dialog>
   )
 }
 
-function CardDetails({ task, board, locked, body, onBodyChange, saving, onSavingChange, onTaskChange, onSaved, onReload }: {
+function CardDetails({ task, board, locked, disabled, body, onBodyChange, title, onTitleChange, changedOnDisk, onKeepEditing, saving, onSavingChange, onTaskChange, onReload }: {
   task: TaskDetails
   board: Board
   locked: boolean
+  disabled: boolean
   body: string | null
   onBodyChange: (body: string | null) => void
+  title?: string
+  onTitleChange: (title: string | null) => void
+  changedOnDisk: boolean
+  onKeepEditing: () => void
   saving: Field | null
   onSavingChange: (field: Field | null) => void
   onTaskChange: (task: TaskDetails) => void
-  onSaved: () => void
   onReload: () => void
 }) {
-  const [title, setTitle] = useState<string | null>(null)
   const [tag, setTag] = useState('')
   const [failure, setFailure] = useState<{ field: Field; message: string; stale: boolean } | null>(null)
   const writing = useRef(false)
@@ -235,7 +319,7 @@ function CardDetails({ task, board, locked, body, onBodyChange, saving, onSaving
   }, [saving, stale, locked])
 
   async function save(field: Field, patch: TaskPatch | undefined, afterSave?: () => void) {
-    if (locked || stale || writing.current) return
+    if (locked || disabled || stale || writing.current) return
     if (!patch) {
       afterSave?.()
       return
@@ -248,7 +332,6 @@ function CardDetails({ task, board, locked, body, onBodyChange, saving, onSaving
     try {
       onTaskChange(await updateTask(board.id, task.id, patch))
       afterSave?.()
-      onSaved()
     } catch (error) {
       setFailure({ field, message: errorMessage(error), stale: error instanceof RequestError && error.status === 409 })
     } finally {
@@ -274,22 +357,25 @@ function CardDetails({ task, board, locked, body, onBodyChange, saving, onSaving
 
   return (
     <>
-      {stale && (
+      {(stale || changedOnDisk) && !disabled && (
         <div className="card-panel-conflict">
-          <p role="alert">This task changed on disk</p>
-          <button ref={reloadRef} type="button" onClick={onReload}>Reload</button>
+          <p role={stale ? 'alert' : 'status'}>This task changed on disk</p>
+          <div className="editor-actions">
+            <button ref={reloadRef} type="button" disabled={saving !== null} onClick={onReload}>Reload</button>
+            {!stale && <button type="button" disabled={saving !== null} onClick={onKeepEditing}>Keep editing</button>}
+          </div>
         </div>
       )}
-      <fieldset className="card-panel-fields" disabled={saving !== null || stale}>
+      <fieldset className="card-panel-fields" disabled={disabled || saving !== null || stale}>
         <legend className="visually-hidden">Task details</legend>
         {locked ? <h3 className="card-panel-title">{task.title}</h3> : (
           <form className="card-title-form" onSubmit={(event) => {
             event.preventDefault()
-            if (title !== null) saveField('title', title.trim(), () => setTitle(null))
+            if (title !== undefined) saveField('title', title.trim(), () => onTitleChange(null))
           }}>
             <input ref={titleRef} className="card-panel-title" aria-label="Title" value={title ?? task.title}
-              onChange={(event) => setTitle(event.target.value)} />
-            {title !== null && title !== task.title && <button type="submit" className="card-panel-save">Save</button>}
+              onChange={(event) => onTitleChange(event.target.value)} />
+            {title !== undefined && <button type="submit" className="card-panel-save">Save</button>}
             {feedback('title')}
           </form>
         )}

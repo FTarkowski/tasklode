@@ -12,10 +12,10 @@ flowchart TB
 
     subgraph Binary["tasklode (single Rust binary)"]
         Core["core<br/>task model · parser · writer · rules"]
-        Watch["watcher<br/>file events → reload"]
+        Changes["file metadata<br/>board fingerprint"]
         Git["git layer<br/>status · commit · fetch · pull"]
         Ops["operation queue<br/>move · edit · assign · note"]
-        HTTP["HTTP server<br/>REST + live events (SSE)"]
+        HTTP["HTTP server<br/>REST + long polling"]
         CLI["CLI"]
         MCP["MCP server<br/>(stdio, later HTTP)"]
         UI["embedded web UI<br/>React + TypeScript"]
@@ -28,7 +28,7 @@ flowchart TB
     MCP --> Ops
     CLI --> Ops
     Ops --> Core --> F
-    F --> Watch --> Core
+    F --> Changes --> HTTP
     Core --> HTTP
     Git <--> F
     Git <--> Remote[("Remote<br/>GitHub / GitLab")]
@@ -66,16 +66,19 @@ sequenceDiagram
 sequenceDiagram
     participant E as Editor / agent / git pull
     participant FS as Files
-    participant Wt as Watcher
-    participant C as Core index
+    participant S as HTTP server
     participant B as Browser
 
     E->>FS: modify TL-7.md
-    FS-->>Wt: events (debounced)
-    Wt->>C: re-parse changed files
-    C-->>B: SSE "task changed" (or "invalid file" diagnostic)
-    Note over Wt,C: periodic full rescan catches missed events
+    B->>S: GET /api/changes?since=fingerprint
+    S->>FS: scan file paths, sizes, and modification times
+    S-->>B: current fingerprint
+    B->>S: GET board and open task when fingerprint changes
+    S->>FS: read current config, users, and task files
+    S-->>B: current board, invalid-file diagnostics, and card details
 ```
+
+The scan runs off the async executor and covers `.tasklode/` and configured board folders. It skips atomic-write temporary files. With an unchanged fingerprint, the server checks every 500 ms for up to 25 seconds. The browser polls only while visible and defers reloads during drags and writes.
 
 ## 4. Git synchronisation (v1)
 
@@ -105,7 +108,7 @@ Rules:
 crates/
   tasklode-core/     # task model, frontmatter parser/writer, rules, config, users
   tasklode-git/      # git status, commit, fetch, fast-forward
-  tasklode-server/   # HTTP API, SSE, embedded UI assets
+  tasklode-server/   # HTTP API, long polling, embedded UI assets
   tasklode-mcp/      # MCP server (official Rust SDK `rmcp`)
   tasklode-cli/      # binary `tasklode` (serve, list, move, edit, mcp)
 web/                 # React + TypeScript UI (Vite), built into the binary
@@ -121,6 +124,7 @@ Candidate libraries (to evaluate, not decided): `axum` (HTTP), `notify` (file wa
 | Another website calls the local API (DNS rebinding, CSRF) | bind to `127.0.0.1`, validate `Host` and `Origin`, per-session token for writes |
 | Malicious Markdown (XSS) | sanitised rendering, no raw HTML by default |
 | Path traversal via `related` links | resolve paths and allow only inside the repository |
+| Opening a task in the default app | POST resolves the active task ID through the board and requires a Markdown target inside the repository |
 | Prompt injection through task text | task content is data; rules are evaluated by the backend, never by the model |
 | Agent bypasses rules by writing files directly | out of scope locally (documented); in server mode agents get API/MCP access only |
 | Leaked agent token (server mode) | per-agent tokens with scopes, expiry and revocation; tokens never in the repo |

@@ -1,5 +1,5 @@
 import type { TaskDetails } from './api.ts'
-import { bodyPatch, fieldPatch, opensCard, withUrlParam } from './cardPanel.ts'
+import { bodyPatch, editDraft, fieldPatch, opensCard, withUrlParam } from './cardPanel.ts'
 
 function equal(actual: unknown, expected: unknown) {
   if (JSON.stringify(actual) !== JSON.stringify(expected)) {
@@ -31,4 +31,10 @@ equal(opensCard(1, 'mouse', true, true), false)
 equal(opensCard(2, 'mouse', false, true), true)
 equal(opensCard(2, 'mouse', false, false), false)
 
-console.log('Card panel checks passed (15 assertions).')
+const draft = editDraft(task, null, 'body', 'Local edit')
+const external = { ...task, body: 'External edit', version: '789def' }
+equal(editDraft(external, draft, 'title', 'Local title'), { base: task, body: 'Local edit', title: 'Local title' })
+equal(draft && bodyPatch(draft.base, draft.body ?? ''), { version: task.version, body: 'Local edit' })
+equal(editDraft(external, draft, 'body', '\nLine\n'), null)
+
+console.log('Card panel checks passed (18 assertions).')

@@ -18,10 +18,11 @@
 - [ ] Edit lock: padlock in the top bar (per browser) and `tasklode serve --read-only`
 - [x] Card panel: linkable details, title, status, tags, priority, assignees (from `users.yml`), due date, and plain-text Markdown body editing
 - [ ] Render Markdown in the card panel and support append-only notes
-- [ ] Create and archive tasks (`+` in a column, "Archive all" in the column menu)
+- [x] Create and archive tasks (`+` in a column, "Archive" on a card, "Archive all" in the column menu)
+- [x] Card actions for copying the ID, link, or file path and opening the file in the default editor
 - [ ] Column menu: edit details, work-in-progress limit, hide from view, delete when empty, move left/right; add column
 - [ ] Filter bar: keywords and fields (`tag:`, `assignee:`, `priority:`, `status:`, `due:`), negation, kept in the URL
-- [ ] Live reload: external edits appear without refresh; invalid files shown with a diagnostic, read-only
+- [x] Live reload: external edits appear without refresh; invalid files shown with a diagnostic, read-only
 - [x] Card edits refuse to overwrite a newer version and offer reload
 - [ ] Git **status** panel: branch, remote changes behind/ahead, uncommitted board files; manual **Commit** button
 - [ ] Local security: localhost bind, `Host`/`Origin` checks, sanitised Markdown

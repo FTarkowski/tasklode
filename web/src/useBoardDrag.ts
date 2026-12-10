@@ -56,9 +56,10 @@ function pointerPosition(board: HTMLElement, point: Point, id: string): CardPosi
   return { status, index }
 }
 
-export function useBoardDrag({ cards, disabled, onDrop }: {
+export function useBoardDrag({ cards, disabled, onDragChange, onDrop }: {
   cards: Card[]
   disabled: boolean
+  onDragChange: (dragging: boolean) => void
   onDrop: (id: string, origin: CardPosition, position: CardPosition) => boolean
 }) {
   const boardRef = useRef<HTMLDivElement>(null)
@@ -130,6 +131,7 @@ export function useBoardDrag({ cards, disabled, onDrop }: {
     const keyboard = activatorEvent instanceof KeyboardEvent
     activeManager.current = manager
     active.current = { id: String(source.id), origin, position: origin, keyboard }
+    onDragChange(true)
     pointer.current = keyboard ? null : operation.position.current
     if (!keyboard) pointerDragged.current = true
     setPreview(active.current)
@@ -177,6 +179,7 @@ export function useBoardDrag({ cards, disabled, onDrop }: {
     activeManager.current = null
     pointer.current = null
     setPreview(null)
+    if (drag) onDragChange(false)
     const { source } = event.operation
     if (!drag || !isSortable(source)) return
 

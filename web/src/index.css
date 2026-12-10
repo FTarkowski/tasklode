@@ -175,13 +175,9 @@ button:disabled {
   color: var(--accent);
 }
 
-.lock-indicator {
+.toolbar-status {
   color: var(--muted);
   font-size: 12px;
-}
-
-.reload-button[data-animating='true'] svg {
-  animation: reload-turn 700ms linear infinite;
 }
 
 .problems-toggle {
@@ -719,7 +715,7 @@ button.danger-action {
 
 .card-panel-header {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
   align-items: center;
   gap: 8px;
   padding: 8px 14px;
@@ -727,7 +723,7 @@ button.danger-action {
 }
 
 .card-panel-header > .icon-button {
-  grid-column: 3;
+  grid-column: 4;
 }
 
 .card-panel-header h2, .card-panel-path, .card-property-label, .card-field-feedback {
@@ -749,7 +745,9 @@ button.danger-action {
 }
 
 .card-copy-status {
-  grid-column: 1 / -1;
+  grid-column: 2;
+  grid-row: 1;
+  white-space: nowrap;
 }
 
 .card-panel-discard {
@@ -770,6 +768,7 @@ button.danger-action {
 }
 
 .card-panel-conflict {
+  flex-wrap: wrap;
   margin-block-end: 8px;
   padding: 6px 8px;
   border: 1px solid var(--border);
@@ -944,7 +943,7 @@ h3.card-panel-title {
     border-radius: 0;
   }
 
-  .card-panel-header > .icon-button {
+  .card-panel-header .icon-button {
     inline-size: 44px;
     min-block-size: 44px;
   }
@@ -1036,14 +1035,6 @@ button:enabled:focus-visible, select:focus-visible {
   from { opacity: 0; }
 }
 
-@keyframes reload-turn {
-  to { transform: rotate(1turn); }
-}
-
-@keyframes reload-pulse {
-  50% { opacity: 0.65; }
-}
-
 @media (max-width: 600px) {
   .columns {
     scroll-padding-inline: 12px;
@@ -1082,10 +1073,6 @@ button:enabled:focus-visible, select:focus-visible {
 
   .columns:not([data-dragging='true']) .card:hover, button:enabled:hover {
     translate: none;
-  }
-
-  .reload-button[data-animating='true'] svg {
-    animation-name: reload-pulse;
   }
 }
 

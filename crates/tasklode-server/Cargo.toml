@@ -12,7 +12,7 @@ tasklode-core = { path = "../tasklode-core" }
 axum = "0.8.9"
 # Puts web/dist into the binary (release builds); debug builds read it from disk.
 rust-embed = "8.14.0"
-tokio = { version = "1.54.1", features = ["net", "sync"] }
+tokio = { version = "1.54.1", features = ["net", "sync", "time"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 

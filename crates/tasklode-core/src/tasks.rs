@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::board::{BoardDef, Config};
 use crate::edit::{Edit, block_list_indent};
+use crate::fingerprint::version;
 use crate::settings::{WriteError, present, quote, write_if_unchanged};
 use crate::{Card, TaskFile};
 
@@ -171,7 +172,7 @@ impl Config {
         patch: &TaskPatch,
     ) -> Result<TaskDetails, WriteError> {
         let (path, text) = self.read_task(root, board, id)?;
-        if version(&text) != patch.version {
+        if version(text.as_bytes()) != patch.version {
             return Err(WriteError::Conflict);
         }
         let mut file = TaskFile::parse(&text).map_err(|e| WriteError::Invalid(e.to_string()))?;
@@ -217,21 +218,18 @@ impl Config {
         board: &str,
         id: &str,
     ) -> Result<(String, String), WriteError> {
-        let card = self
-            .load_board(root, board)
+        let card = self.active_task(root, board, id)?;
+        let text = read_task_file(root, &card)?;
+        Ok((card.path, text))
+    }
+
+    fn active_task(&self, root: &Path, board: &str, id: &str) -> Result<Card, WriteError> {
+        self.load_board(root, board)
             .ok_or_else(|| WriteError::NotFound(format!("no board `{board}`")))?
             .cards
             .into_iter()
             .find(|c| c.id == id)
-            .ok_or_else(|| WriteError::NotFound(format!("no task `{id}`")))?;
-        let text = fs::read_to_string(root.join(&card.path)).map_err(|e| {
-            if e.kind() == std::io::ErrorKind::NotFound {
-                WriteError::NotFound(format!("no task `{id}`"))
-            } else {
-                WriteError::File(format!("{}: {e}", card.path))
-            }
-        })?;
-        Ok((card.path, text))
+            .ok_or_else(|| WriteError::NotFound(format!("no task `{id}`")))
     }
 
     fn details(
@@ -248,7 +246,7 @@ impl Config {
             created,
             updated,
             body: file.body().into(),
-            version: version(text),
+            version: version(text.as_bytes()),
         })
     }
 
@@ -328,32 +326,63 @@ impl Config {
         }
     }
 
-    /// Set `archived: true` on every task of `status` in `board`; returns how many.
+    pub fn archive_task(&self, root: &Path, board: &str, id: &str) -> Result<(), WriteError> {
+        let card = self.active_task(root, board, id)?;
+        self.archive_card(root, &card)
+    }
+
+    fn archive_card(&self, root: &Path, card: &Card) -> Result<(), WriteError> {
+        let text = read_task_file(root, card)?;
+        let mut file = TaskFile::parse(&text).map_err(|e| WriteError::Invalid(e.to_string()))?;
+        let current = self
+            .card_with_dates(card.path.clone(), &file)
+            .map_err(WriteError::Invalid)?
+            .0;
+        if current.id != card.id || current.status != card.status || current.archived {
+            return Err(WriteError::Conflict);
+        }
+        apply(
+            &mut file,
+            Edit::Set {
+                key: "archived",
+                value: "true",
+            },
+        )?;
+        apply(
+            &mut file,
+            Edit::Set {
+                key: "updated",
+                value: &quote(&now()),
+            },
+        )?;
+        let updated = self
+            .card_with_dates(card.path.clone(), &file)
+            .map_err(WriteError::Invalid)?
+            .0;
+        if updated.status != current.status {
+            return Err(WriteError::Invalid(
+                "archiving must keep the task status".into(),
+            ));
+        }
+        write_if_unchanged(&root.join(&card.path), &text, &file.to_text())
+    }
+
+    /// Set `archived: true` on every valid task of `status` in `board`; returns how many.
     pub fn archive_column(
         &self,
         root: &Path,
         board: &str,
         status: &str,
     ) -> Result<usize, WriteError> {
-        let def = self.board(board)?;
         let cards: Vec<Card> = self
-            .read_board(root, def)
-            .0
+            .load_board(root, board)
+            .ok_or_else(|| WriteError::NotFound(format!("no board `{board}`")))?
+            .cards
             .into_iter()
-            .filter(|c| c.status == status && !c.archived)
+            .filter(|c| c.status == status)
             .collect();
         for card in &cards {
-            let path = root.join(&card.path);
-            let text = fs::read_to_string(&path)
-                .map_err(|e| WriteError::File(format!("{}: {e}", path.display())))?;
-            let mut file = TaskFile::parse(&text).map_err(|e| WriteError::File(e.to_string()))?;
-            let set = Edit::Set {
-                key: "archived",
-                value: "true",
-            };
-            file.apply(set)
-                .map_err(|e| WriteError::File(format!("{}: {e}", card.path)))?;
-            write_if_unchanged(&path, &text, &file.to_text())?;
+            self.archive_card(root, card)?;
         }
         Ok(cards.len())
     }
@@ -471,13 +500,14 @@ fn render_list(items: &[&str], block_indent: Option<usize>) -> String {
     format!("[{}]", quoted.join(", "))
 }
 
-fn version(text: &str) -> String {
-    let mut hash = 0xcbf29ce484222325u64;
-    for byte in text.bytes() {
-        hash ^= u64::from(byte);
-        hash = hash.wrapping_mul(0x100000001b3);
-    }
-    format!("{hash:016x}")
+fn read_task_file(root: &Path, card: &Card) -> Result<String, WriteError> {
+    fs::read_to_string(root.join(&card.path)).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::NotFound {
+            WriteError::NotFound(format!("no task `{}`", card.id))
+        } else {
+            WriteError::File(format!("{}: {e}", card.path))
+        }
+    })
 }
 
 fn valid_title(title: &str) -> Result<&str, WriteError> {
@@ -742,7 +772,7 @@ mod tests {
 
     #[test]
     fn hashes_full_file_text_with_fnv1a() {
-        assert_eq!(version("hello"), "a430d84680aabd0b");
-        assert_ne!(version("hello\n"), version("hello\r\n"));
+        assert_eq!(version(b"hello"), "a430d84680aabd0b");
+        assert_ne!(version(b"hello\n"), version(b"hello\r\n"));
     }
 }

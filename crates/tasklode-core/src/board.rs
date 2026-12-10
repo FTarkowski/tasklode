@@ -165,7 +165,9 @@ impl Config {
         paths.sort();
         for path in paths {
             let rel = def.path.join(path.file_name().unwrap_or_default());
-            let rel = rel.to_string_lossy().replace('\\', "/");
+            let rel = rel
+                .to_string_lossy()
+                .replace(std::path::MAIN_SEPARATOR, "/");
             match fs::read_to_string(&path)
                 .map_err(|e| e.to_string())
                 .and_then(|text| self.card(rel.clone(), &text))

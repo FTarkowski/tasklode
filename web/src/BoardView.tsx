@@ -301,7 +301,7 @@ function BoardColumn({
 }
 
 export default function BoardView({
-  board, query, hidden, highlightedId, locked, dragDisabled, onSaved, onHide, onMove, onOpenCard, removalFocus,
+  board, query, hidden, highlightedId, locked, dragDisabled, onDragChange, onSaved, onHide, onMove, onOpenCard, removalFocus,
 }: {
   board: Board
   query: string
@@ -309,6 +309,7 @@ export default function BoardView({
   highlightedId?: string
   locked: boolean
   dragDisabled: boolean
+  onDragChange: (dragging: boolean) => void
   onSaved: (createdId?: string) => void
   onHide: (id: string) => void
   onMove: (move: CardMove) => Promise<void>
@@ -341,6 +342,7 @@ export default function BoardView({
   const { boardRef, preview, announcement, dragHandlers, updateAfterScroll, canOpenCard, resetPointerDrag } = useBoardDrag({
     cards: board.cards,
     disabled,
+    onDragChange,
     onDrop(id, origin, position) {
       if (hidden.includes(position.status) || visibleCards.get(origin.status)?.[origin.index]?.id !== id) return false
       const targetCards = visibleCards.get(position.status) ?? []

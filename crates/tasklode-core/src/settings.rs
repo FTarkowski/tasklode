@@ -279,18 +279,24 @@ pub(crate) fn quote(s: &str) -> String {
 // shortcut: a write between the re-read and the rename is still lost; the server is the only writer, so this only matters for edits outside Tasklode.
 pub(crate) fn write_if_unchanged(path: &Path, expected: &str, new: &str) -> Result<(), WriteError> {
     let file_err = |e: std::io::Error| WriteError::File(format!("{}: {e}", path.display()));
-    if fs::read_to_string(path).map_err(file_err)? != expected {
-        return Err(WriteError::Conflict);
-    }
     let tmp = path.with_extension("tasklode-tmp");
-    let mut f = fs::File::create(&tmp).map_err(file_err)?;
-    f.write_all(new.as_bytes())
-        .and_then(|_| f.sync_all())
+    let mut f = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&tmp)
         .map_err(file_err)?;
-    fs::rename(&tmp, path).map_err(|e| {
+    let write = f.write_all(new.as_bytes()).and_then(|_| f.sync_all());
+    drop(f);
+    let result = write.map_err(file_err).and_then(|()| {
+        if fs::read_to_string(path).map_err(file_err)? != expected {
+            return Err(WriteError::Conflict);
+        }
+        fs::rename(&tmp, path).map_err(file_err)
+    });
+    if result.is_err() {
         let _ = fs::remove_file(&tmp);
-        file_err(e)
-    })
+    }
+    result
 }
 
 #[cfg(test)]

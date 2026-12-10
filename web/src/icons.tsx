@@ -18,10 +18,6 @@ function Icon({ children }: { children: ReactNode }) {
   )
 }
 
-export function ReloadIcon() {
-  return <Icon><path d="M14 2.5v4h-4M14 6.5a6 6 0 1 0-.8 4.7" /></Icon>
-}
-
 export function LockIcon({ locked }: { locked: boolean }) {
   return (
     <Icon>

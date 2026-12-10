@@ -24,3 +24,16 @@ export function bodyPatch(task: TaskDetails, body: string): TaskPatch | undefine
   // A textarea exposes LF even when the file uses CRLF.
   if (body !== task.body.replace(/\r\n/g, '\n')) return { version: task.version, body }
 }
+
+export type TaskDraft = {
+  base: TaskDetails
+  body?: string
+  title?: string
+}
+
+export function editDraft(task: TaskDetails, draft: TaskDraft | null, field: 'title' | 'body', value: string | null): TaskDraft | null {
+  const base = draft?.base ?? task
+  const original = field === 'body' ? base.body.replace(/\r\n/g, '\n') : base.title
+  const next = { ...draft, base, [field]: value === null || value === original ? undefined : value }
+  return next.body !== undefined || next.title !== undefined ? next : null
+}

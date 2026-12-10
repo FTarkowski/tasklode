@@ -1,13 +1,15 @@
 //! `tasklode serve`: the board API and the embedded web UI on localhost.
 
 use std::net::SocketAddr;
-use std::path::PathBuf;
+use std::path::{Path as FsPath, PathBuf};
+use std::process::{Command, Stdio};
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::Json;
 use axum::Router;
 use axum::extract::rejection::JsonRejection;
-use axum::extract::{Path, Request, State};
+use axum::extract::{Path, Query, Request, State};
 use axum::http::{Method, StatusCode, Uri, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
@@ -16,6 +18,7 @@ use rust_embed::Embed;
 use serde::Deserialize;
 use tasklode_core::{
     BoardDef, Config, Direction, NewStatus, NewTask, StatusPatch, TaskPatch, WriteError,
+    board_fingerprint,
 };
 use tokio::sync::Mutex;
 
@@ -51,6 +54,7 @@ fn router(root: PathBuf, port: u16, read_only: bool) -> Router {
         writer: Arc::default(),
     };
     Router::new()
+        .route("/api/changes", get(changes))
         .route("/api/boards", get(boards))
         .route("/api/boards/{id}", get(board))
         .route("/api/boards/{id}/tasks", post(create_task))
@@ -58,6 +62,8 @@ fn router(root: PathBuf, port: u16, read_only: bool) -> Router {
             "/api/boards/{board}/tasks/{id}",
             get(task_details).patch(edit_task),
         )
+        .route("/api/boards/{board}/tasks/{id}/archive", post(archive_task))
+        .route("/api/boards/{board}/tasks/{id}/open", post(open_task))
         .route(
             "/api/boards/{id}/columns/{status}/archive",
             post(archive_column),
@@ -116,6 +122,49 @@ async fn boards(State(app): State<App>) -> Result<Json<Vec<BoardDef>>, Response>
     Ok(Json(config(&app)?.boards))
 }
 
+#[derive(Deserialize)]
+struct Changes {
+    since: Option<String>,
+}
+
+async fn changes(
+    State(app): State<App>,
+    Query(query): Query<Changes>,
+) -> Result<Response, Response> {
+    let scan = || {
+        let root = app.root.clone();
+        async move {
+            tokio::task::spawn_blocking(move || board_fingerprint(&root))
+                .await
+                .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response())
+        }
+    };
+
+    let initial = scan().await?;
+    let fingerprint = if query.since.as_deref() == Some(&initial) {
+        // shortcut: polling scan, switch to an OS file watcher (notify) if boards grow to thousands of files.
+        let wait = async {
+            loop {
+                tokio::time::sleep(Duration::from_millis(500)).await;
+                let latest = scan().await?;
+                if latest != initial {
+                    return Ok(latest);
+                }
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(25), wait)
+            .await
+            .unwrap_or(Ok(initial))?
+    } else {
+        initial
+    };
+    Ok((
+        [(header::CACHE_CONTROL, "no-store")],
+        Json(serde_json::json!({ "fingerprint": fingerprint })),
+    )
+        .into_response())
+}
+
 async fn board(State(app): State<App>, Path(id): Path<String>) -> Result<Response, Response> {
     let board = config(&app)?.load_board(&app.root, &id);
     Ok(match board {
@@ -130,7 +179,7 @@ async fn board(State(app): State<App>, Path(id): Path<String>) -> Result<Respons
 
 // Handlers that change files hold the writer lock and re-read what they edit.
 // Json bodies require `Content-Type: application/json`, which plain HTML forms
-// cannot send; `archive_column` has no body, so the Origin check guards it.
+// cannot send. POST requests without a body are guarded by the Origin check.
 
 fn written(result: Result<impl IntoResponse, WriteError>, ok: StatusCode) -> Response {
     let e = match result {
@@ -259,6 +308,96 @@ async fn archive_column(
     written(result, StatusCode::OK)
 }
 
+async fn archive_task(
+    State(app): State<App>,
+    Path((board, id)): Path<(String, String)>,
+) -> Result<Response, Response> {
+    let _guard = app.writer.lock().await;
+    let result = config(&app)?.archive_task(&app.root, &board, &id);
+    Ok(written(result, StatusCode::NO_CONTENT))
+}
+
+async fn open_task(
+    State(app): State<App>,
+    Path((board, id)): Path<(String, String)>,
+) -> Result<Response, Response> {
+    let result = config(&app)?
+        .task_details(&app.root, &board, &id)
+        .and_then(|task| {
+            let root = app
+                .root
+                .canonicalize()
+                .map_err(|e| WriteError::File(e.to_string()))?;
+            let path = root.join(task.card.path).canonicalize().map_err(|e| {
+                if e.kind() == std::io::ErrorKind::NotFound {
+                    WriteError::NotFound(format!("no task `{id}`"))
+                } else {
+                    WriteError::File(format!("cannot resolve task file: {e}"))
+                }
+            })?;
+            if !path.starts_with(root) || path.extension().is_none_or(|ext| ext != "md") {
+                return Err(WriteError::Invalid(
+                    "the task must resolve to a Markdown file inside the repository".into(),
+                ));
+            }
+            open_file(&path)
+                .map_err(|e| WriteError::File(format!("cannot open the task in an editor: {e}")))
+        });
+    Ok(written(result, StatusCode::NO_CONTENT))
+}
+
+fn open_file(path: &FsPath) -> std::io::Result<()> {
+    #[cfg(target_os = "linux")]
+    let mut command = Command::new("xdg-open");
+    #[cfg(target_os = "macos")]
+    let mut command = Command::new("open");
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    command.arg(path);
+
+    #[cfg(windows)]
+    let mut command = {
+        use std::os::windows::process::CommandExt;
+
+        let path = path
+            .to_str()
+            .filter(|path| !path.contains(|c: char| c == '%' || c == '"' || c.is_control()))
+            .ok_or_else(|| std::io::Error::other("the file path cannot be passed safely to cmd"))?;
+        let path = if let Some(unc) = path.strip_prefix(r"\\?\UNC\") {
+            format!(r"\\{unc}")
+        } else {
+            path.strip_prefix(r"\\?\").unwrap_or(path).to_owned()
+        };
+        let system = std::env::var_os("SystemRoot")
+            .ok_or_else(|| std::io::Error::other("SystemRoot is missing"))?;
+        let mut command = Command::new(PathBuf::from(system).join("System32/cmd.exe"));
+        // cmd expands percent variables even inside quotes. Disable delayed expansion as well.
+        command
+            .args(["/D", "/V:OFF", "/C", "start"])
+            .raw_arg(r#""""#)
+            .raw_arg(format!(r#""{path}""#));
+        command
+    };
+
+    #[cfg(any(target_os = "linux", target_os = "macos", windows))]
+    {
+        let mut child = command
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()?;
+        // Reap the launcher in the background so the request never waits for the editor.
+        std::thread::spawn(move || {
+            let _ = child.wait();
+        });
+        Ok(())
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+    Err(std::io::Error::other(format!(
+        "no default opener for {}",
+        path.display()
+    )))
+}
+
 async fn asset(uri: Uri) -> Response {
     let path = uri.path().trim_start_matches('/');
     let Some((file, path)) = Assets::get(path)
@@ -314,6 +453,19 @@ mod tests {
             get("/api/boards/x", "127.0.0.1:4280").await.0,
             StatusCode::NOT_FOUND
         );
+    }
+
+    #[tokio::test]
+    async fn changes_returns_the_current_fingerprint_without_waiting_for_a_stale_client() {
+        let host = "127.0.0.1:4280";
+        let (status, body) =
+            tokio::time::timeout(Duration::from_secs(2), get("/api/changes?since=old", host))
+                .await
+                .expect("an old fingerprint must not wait for the long-poll timeout");
+        assert_eq!(status, StatusCode::OK);
+        let payload: serde_json::Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(payload["fingerprint"].as_str().unwrap().len(), 16);
+        assert_eq!(get("/api/changes", host).await, (status, body));
     }
 
     async fn send(root: PathBuf, req: Request) -> StatusCode {
@@ -383,6 +535,78 @@ mod tests {
             .header(header::CONTENT_TYPE, "application/json")
             .body(Body::from(body.to_owned()))
             .unwrap()
+    }
+
+    #[tokio::test]
+    async fn archives_a_single_task_and_wakes_the_long_poll() {
+        let dir =
+            std::env::temp_dir().join(format!("tasklode-server-archive-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join(".tasklode/b")).unwrap();
+        std::fs::write(
+            dir.join(".tasklode/config.yml"),
+            "statuses: [todo]\nboards: [{ id: main, path: .tasklode/b }]\n",
+        )
+        .unwrap();
+        let task = "---\ntype: task\nid: TL-1\ntitle: First\ntask_status: todo\ncreated: 2026-12-10\n---\n\nBody\n";
+        let path = dir.join(".tasklode/b/TL-1-first.md");
+        std::fs::write(&path, task).unwrap();
+        let other_path = dir.join(".tasklode/b/TL-2-second.md");
+        let other = task.replace("TL-1", "TL-2");
+        std::fs::write(&other_path, &other).unwrap();
+        let fingerprint = board_fingerprint(&dir);
+        let app = router(dir.clone(), 4280, false);
+        let request = write(
+            Method::GET,
+            &format!("/api/changes?since={fingerprint}"),
+            "",
+        );
+        let poll = app.clone().oneshot(request);
+        tokio::pin!(poll);
+        tokio::select! {
+            _ = &mut poll => panic!("a matching fingerprint must wait for a change"),
+            _ = tokio::time::sleep(Duration::from_millis(100)) => {}
+        }
+
+        let archive = "/api/boards/main/tasks/TL-1/archive";
+        assert_eq!(
+            send(dir.clone(), write(Method::POST, archive, "")).await,
+            StatusCode::NO_CONTENT
+        );
+        assert_eq!(
+            send(dir.clone(), write(Method::POST, archive, "")).await,
+            StatusCode::NOT_FOUND
+        );
+        let reply = tokio::time::timeout(Duration::from_secs(2), &mut poll)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(reply.status(), StatusCode::OK);
+        let body = to_bytes(reply.into_body(), usize::MAX).await.unwrap();
+        let payload: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(payload["fingerprint"], board_fingerprint(&dir));
+        assert_ne!(payload["fingerprint"], fingerprint);
+
+        let archived = std::fs::read_to_string(path).unwrap();
+        assert!(archived.contains("\narchived: true\nupdated: \""));
+        assert!(archived.ends_with("\n---\n\nBody\n"));
+        assert_eq!(std::fs::read_to_string(other_path).unwrap(), other);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn opens_only_a_known_task_on_a_writable_server() {
+        let root = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/demo"));
+        let unknown = "/api/boards/main/tasks/TL-404/open";
+        assert_eq!(
+            send(root.clone(), write(Method::POST, unknown, "")).await,
+            StatusCode::NOT_FOUND
+        );
+        for action in ["open", "archive"] {
+            let path = format!("/api/boards/main/tasks/TL-3/{action}");
+            let req = write(Method::POST, &path, "");
+            let response = router(root.clone(), 4280, true).oneshot(req).await.unwrap();
+            assert_eq!(response.status(), StatusCode::FORBIDDEN);
+        }
     }
 
     #[tokio::test]

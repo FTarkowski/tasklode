@@ -125,12 +125,29 @@ export function getBoard(id: string, signal?: AbortSignal): Promise<Board> {
   return getJson(`/api/boards/${encodeURIComponent(id)}`, signal)
 }
 
-function write(path: string, method: 'PATCH' | 'POST' | 'DELETE', body?: object): Promise<Response> {
-  return request(path, {
-    method,
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  })
+export function getChanges(since: string | undefined, signal: AbortSignal): Promise<{ fingerprint: string }> {
+  const query = since === undefined ? '' : `?since=${encodeURIComponent(since)}`
+  return getJson(`/api/changes${query}`, signal)
+}
+
+const writes = { pending: 0, revision: 0 }
+
+export function writeActivity(): Readonly<typeof writes> {
+  return writes
+}
+
+async function write(path: string, method: 'PATCH' | 'POST' | 'DELETE', body?: object): Promise<Response> {
+  writes.pending++
+  writes.revision++
+  try {
+    return await request(path, {
+      method,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+  } finally {
+    writes.pending--
+  }
 }
 
 export async function updateStatus(id: string, patch: StatusPatch): Promise<void> {
@@ -174,4 +191,12 @@ export function getTask(board: string, id: string, signal?: AbortSignal): Promis
 export async function updateTask(board: string, id: string, patch: TaskPatch): Promise<TaskDetails> {
   const response = await write(taskPath(board, id), 'PATCH', patch)
   return response.json()
+}
+
+export async function archiveTask(board: string, id: string): Promise<void> {
+  await write(`${taskPath(board, id)}/archive`, 'POST')
+}
+
+export async function openTaskFile(board: string, id: string): Promise<void> {
+  await write(`${taskPath(board, id)}/open`, 'POST')
 }

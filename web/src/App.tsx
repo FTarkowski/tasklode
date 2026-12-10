@@ -1,15 +1,21 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { SelectHTMLAttributes } from 'react'
-import { getBoard, getBoards, moveCard } from './api.ts'
+import { getBoard, getBoards, getChanges, moveCard, RequestError, writeActivity } from './api.ts'
 import type { Board, BoardSummary, CardMove } from './api.ts'
 import ActionMenu from './ActionMenu.tsx'
 import BoardView from './BoardView.tsx'
 import CardPanel from './CardPanel.tsx'
 import { withUrlParam } from './cardPanel.ts'
 import { applyCardMove } from './cardMove.ts'
-import { AlertIcon, ChevronDownIcon, LockIcon, ReloadIcon, SearchIcon } from './icons.tsx'
+import { AlertIcon, ChevronDownIcon, LockIcon, SearchIcon } from './icons.tsx'
+import { deferReload, retryDelay } from './liveReload.ts'
 
-type LoadResult<T> = { data: T } | { error: string }
+type Snapshot = {
+  options: BoardSummary[]
+  board?: Board
+  fingerprint?: string
+  error?: string
+}
 
 const lockStorageKey = 'tasklode-edit-locked'
 
@@ -42,26 +48,17 @@ function storedEditLock(): boolean {
   }
 }
 
-function ReloadButton({ loading, onClick }: { loading: boolean; onClick: () => void }) {
-  const [finishing, setFinishing] = useState(loading)
-
-  return (
-    <button
-      className="icon-button reload-button"
-      type="button"
-      aria-label="Reload board"
-      title="Reload board"
-      aria-busy={loading}
-      data-animating={loading || finishing}
-      onClick={onClick}
-      onAnimationStart={() => setFinishing(true)}
-      onAnimationIteration={() => {
-        if (!loading) setFinishing(false)
-      }}
-    >
-      <ReloadIcon />
-    </button>
-  )
+function pause(ms: number, signal: AbortSignal): Promise<void> {
+  if (signal.aborted) return Promise.resolve()
+  return new Promise((resolve) => {
+    function finish() {
+      window.clearTimeout(timer)
+      signal.removeEventListener('abort', finish)
+      resolve()
+    }
+    const timer = window.setTimeout(finish, ms)
+    signal.addEventListener('abort', finish, { once: true })
+  })
 }
 
 function ToolbarSelect(props: SelectHTMLAttributes<HTMLSelectElement>) {
@@ -117,13 +114,10 @@ function ThemeControls() {
 }
 
 export default function App() {
-  const [result, setResult] = useState<{ reload: number; value: LoadResult<BoardSummary[]> } | null>(null)
+  const [snapshot, setSnapshot] = useState<Snapshot | null>(null)
   const [preferredBoardId, setPreferredBoardId] = useState(() => new URLSearchParams(location.search).get('board'))
-  const [reload, setReload] = useState(0)
-  const [refresh, setRefresh] = useState(0)
-  const [boardResult, setBoardResult] = useState<{
-    id: string; reload: number; refresh: number; data?: Board; error?: string
-  } | null>(null)
+  const [offline, setOffline] = useState(false)
+  const dragging = useRef(false)
   const [editLocked, setEditLocked] = useState(storedEditLock)
   const [pendingMove, setPendingMove] = useState<{ boardId: string; move: CardMove } | null>(null)
   const pendingMoveRef = useRef(false)
@@ -140,55 +134,78 @@ export default function App() {
   const problemsHeadingId = useId()
 
   useEffect(() => {
-    const controller = new AbortController()
-    const { signal } = controller
-    getBoards(signal).then(
-      (data) => {
-        if (!signal.aborted) setResult({ reload, value: { data } })
-      },
-      (error: unknown) => {
-        if (!signal.aborted) setResult({ reload, value: { error: errorMessage(error) } })
-      },
-    )
-    return () => controller.abort()
-  }, [reload])
+    let active: AbortController | undefined
+    let fingerprint: string | undefined
 
-  const boards = result?.value ?? null
-  const options = boards && 'data' in boards ? boards.data : []
+    async function poll(signal: AbortSignal) {
+      let failures = 0
+      let first = true
+      const busy = (revision?: number) => {
+        const writes = writeActivity()
+        return deferReload(dragging.current, writes.pending, revision !== undefined && writes.revision !== revision)
+      }
+      while (!signal.aborted) {
+        try {
+          const { fingerprint: latest } = await getChanges(first || failures > 0 ? undefined : fingerprint, signal)
+          first = false
+          if (signal.aborted) return
+          if (latest !== fingerprint) {
+            while (busy() && !signal.aborted) await pause(100, signal)
+            if (signal.aborted) return
+
+            const { revision } = writeActivity()
+            let next: Snapshot | { error: string }
+            try {
+              const options = await getBoards(signal)
+              const id = (options.find(({ id }) => id === preferredBoardId) ?? options[0])?.id
+              const board = id === undefined ? undefined : await getBoard(id, signal)
+              next = { options, board, fingerprint: latest }
+            } catch (error) {
+              if (!(error instanceof RequestError)) throw error
+              next = { error: error.message }
+            }
+            if (signal.aborted) return
+            if (busy(revision)) continue
+            // Keep the last board on screen if config.yml is briefly invalid.
+            setSnapshot((previous) => 'options' in next ? next : { options: [], ...previous, ...next })
+            fingerprint = latest
+          }
+          failures = 0
+          setOffline(false)
+        } catch {
+          if (signal.aborted) return
+          setOffline(true)
+          await pause(retryDelay(failures++), signal)
+        }
+      }
+    }
+
+    function visibilityChanged() {
+      if (document.visibilityState === 'visible') {
+        if (active) return
+        active = new AbortController()
+        void poll(active.signal)
+      } else {
+        active?.abort()
+        active = undefined
+      }
+    }
+
+    document.addEventListener('visibilitychange', visibilityChanged)
+    visibilityChanged()
+    return () => {
+      active?.abort()
+      document.removeEventListener('visibilitychange', visibilityChanged)
+    }
+  }, [preferredBoardId])
+
+  const options = snapshot?.options ?? []
   const boardId = (options.find(({ id }) => id === preferredBoardId) ?? options[0])?.id
-
-  useEffect(() => {
-    if (boardId === undefined) return
-
-    const controller = new AbortController()
-    const { signal } = controller
-    getBoard(boardId, signal).then(
-      (data) => {
-        if (!signal.aborted) setBoardResult({ id: boardId, reload, refresh, data })
-      },
-      (failure: unknown) => {
-        if (signal.aborted) return
-        setBoardResult((previous) => ({
-          id: boardId,
-          reload,
-          refresh,
-          data: previous?.id === boardId ? previous.data : undefined,
-          error: errorMessage(failure),
-        }))
-      },
-    )
-    return () => controller.abort()
-  }, [boardId, reload, refresh])
-
-  const currentBoard = boardResult?.id === boardId ? boardResult : null
-  const loadedBoard = currentBoard?.data
+  const loadedBoard = snapshot?.board?.id === boardId ? snapshot?.board : undefined
   const board = useMemo(() => {
     if (!loadedBoard || pendingMove?.boardId !== loadedBoard.id) return loadedBoard
     return { ...loadedBoard, cards: applyCardMove(loadedBoard.cards, pendingMove.move) }
   }, [loadedBoard, pendingMove])
-  const loading = result?.reload !== reload || (boardId !== undefined && (
-    currentBoard?.reload !== reload || currentBoard?.refresh !== refresh
-  ))
   const readOnly = board?.read_only === true
   const locked = editLocked || readOnly
   const lockLabel = readOnly ? 'The server is read-only' : locked ? 'Unlock editing' : 'Lock editing'
@@ -197,6 +214,10 @@ export default function App() {
   const hiddenColumns = board?.columns.filter(({ id }) => hidden.includes(id)) ?? []
   const highlightedId = highlighted?.boardId === board?.id ? highlighted?.id : undefined
   const hasHighlightedCard = Boolean(highlightedId && board?.cards.some(({ id }) => highlightedId === id))
+
+  useLayoutEffect(() => {
+    dragging.current = false
+  }, [boardId])
 
   useLayoutEffect(() => {
     const url = new URL(location.href)
@@ -270,19 +291,18 @@ export default function App() {
   }
 
   async function saveMove(move: CardMove) {
-    if (!boardId || locked || loading || pendingMoveRef.current) return
+    if (!boardId || locked || pendingMoveRef.current) return
     pendingMoveRef.current = true
     setMoveError(null)
     setPendingMove({ boardId, move })
 
     try {
       await moveCard(boardId, move)
-      setBoardResult((previous) => {
-        if (previous?.id !== boardId || !previous.data) return previous
-        const data = previous.data
-        return { ...previous, data: { ...data, cards: applyCardMove(data.cards, move) } }
+      setSnapshot((previous) => {
+        if (previous?.board?.id !== boardId) return previous
+        const board = previous.board
+        return { ...previous, board: { ...board, cards: applyCardMove(board.cards, move) } }
       })
-      setRefresh((count) => count + 1)
     } catch (failure) {
       setMoveError({ boardId, message: errorMessage(failure) })
     } finally {
@@ -339,7 +359,6 @@ export default function App() {
                 const id = event.target.value
                 history.replaceState(history.state, '', withUrlParam(location.href, 'board', id === options[0]?.id ? null : id))
                 setPreferredBoardId(id)
-                setBoardResult(null)
                 setShowProblems(false)
               }}
             >
@@ -347,13 +366,6 @@ export default function App() {
             </ToolbarSelect>
           )}
           <ThemeControls />
-          <ReloadButton
-            loading={loading}
-            onClick={() => {
-              setReload((count) => count + 1)
-              setShowProblems(false)
-            }}
-          />
           <button
             className="icon-button lock-button"
             type="button"
@@ -365,7 +377,8 @@ export default function App() {
           >
             <LockIcon locked={locked} />
           </button>
-          {locked && <span className="lock-indicator">{readOnly ? 'Read-only' : 'Locked'}</span>}
+          {locked && <span className="toolbar-status">{readOnly ? 'Read-only' : 'Locked'}</span>}
+          {offline && <span className="toolbar-status" role="status">Offline</span>}
           {hiddenColumns.length > 0 && (
             <ActionMenu
               label={`${hiddenColumns.length} hidden`}
@@ -430,27 +443,24 @@ export default function App() {
         />
       </label>
 
-      {boards === null && <p className="notice" role="status">Loading boards…</p>}
-      {boards && 'error' in boards && (
-        <p className="notice error" role="alert">Could not load boards. {boards.error}</p>
-      )}
-      {boards && 'data' in boards && boardId === undefined && <p className="notice">No boards found.</p>}
-      {boardId !== undefined && !currentBoard && <p className="notice" role="status">Loading board…</p>}
-      {currentBoard?.error && (
-        <p className="notice error" role="alert">Could not load board. {currentBoard.error}</p>
+      {!snapshot && !offline && <p className="notice" role="status">Loading boards…</p>}
+      {snapshot && !snapshot.error && boardId === undefined && <p className="notice">No boards found.</p>}
+      {boardId !== undefined && !board && !snapshot?.error && !offline && <p className="notice" role="status">Loading board…</p>}
+      {snapshot?.error && (
+        <p className="notice error" role="alert">Could not load board. {snapshot.error}</p>
       )}
       {board && (
         <BoardView
           key={board.id}
           board={board}
           locked={locked}
-          dragDisabled={loading || pendingMove !== null}
+          dragDisabled={pendingMove !== null}
+          onDragChange={(active) => { dragging.current = active }}
           query={query}
           hidden={hidden}
           highlightedId={highlightedId}
           onSaved={(createdId) => {
             if (createdId) setHighlighted({ boardId: board.id, id: createdId })
-            setRefresh((count) => count + 1)
           }}
           onHide={(id) => updateHidden(id, true)}
           onMove={saveMove}
@@ -464,8 +474,9 @@ export default function App() {
           board={board}
           id={cardId}
           locked={locked}
+          offline={offline}
+          fingerprint={snapshot?.fingerprint}
           onClose={closeCard}
-          onSaved={() => setRefresh((count) => count + 1)}
         />
       )}
       {moveError && moveError.boardId === boardId && <p className="move-toast" role="alert">{moveError.message}</p>}

@@ -3,7 +3,9 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use tasklode_core::{Config, Direction, NewStatus, NewTask, StatusPatch, WriteError};
+use tasklode_core::{
+    Config, Direction, NewStatus, NewTask, StatusPatch, WriteError, board_fingerprint,
+};
 
 struct Repo(PathBuf);
 
@@ -127,7 +129,7 @@ fn archives_a_column_and_hides_it_from_the_board() {
     let board = repo.config().load_board(&repo.0, "main").unwrap();
     assert!(board.cards.iter().all(|c| c.status != "todo"));
     let text = fs::read_to_string(repo.0.join(".tasklode/boards/main/TL-5-dark-mode.md")).unwrap();
-    assert!(text.ends_with("created: 2026-12-09\narchived: true\n---\n"));
+    assert!(text.contains("created: 2026-12-09\narchived: true\nupdated: \""));
     // Archived IDs stay taken.
     let next = repo.config().create_task(
         &repo.0,
@@ -139,6 +141,95 @@ fn archives_a_column_and_hides_it_from_the_board() {
         },
     );
     assert_eq!(next.unwrap().id, "TL-7");
+}
+
+#[test]
+fn archives_only_the_requested_task_and_preserves_its_bytes() {
+    let repo = Repo::copy_of_demo("archive-task");
+    let path = repo.0.join(".tasklode/boards/main/TL-30-example.md");
+    let original = "\u{feff}---\r\ntype: task\r\nid: TL-30\r\ntitle: Example # keep\r\nunknown: {a: b}\r\ntask_status: todo\r\narchived: false # keep\r\ncreated: 2026-12-10\r\nupdated: 2026-12-10T00:00:00Z # keep\r\n---\r\n\r\nBody without a final newline";
+    fs::write(&path, original).unwrap();
+    let config = repo.config();
+
+    let temp_path = path.with_extension("tasklode-tmp");
+    fs::write(&temp_path, "already in use").unwrap();
+    assert!(matches!(
+        config.archive_task(&repo.0, "main", "TL-30"),
+        Err(WriteError::File(_))
+    ));
+    assert_eq!(fs::read_to_string(&path).unwrap(), original);
+    assert_eq!(fs::read_to_string(&temp_path).unwrap(), "already in use");
+    fs::remove_file(temp_path).unwrap();
+
+    config.archive_task(&repo.0, "main", "TL-30").unwrap();
+
+    let archived = fs::read_to_string(&path).unwrap();
+    let (_, updated) = archived.split_once("\r\nupdated: \"").unwrap();
+    let (date, _) = updated.split_once("\" # keep\r\n").unwrap();
+    assert!(date.contains('T') && date.ends_with('Z'));
+    assert_eq!(
+        archived,
+        original
+            .replace("archived: false", "archived: true")
+            .replace("2026-12-10T00:00:00Z", &format!("\"{date}\""))
+    );
+    let board = config.load_board(&repo.0, "main").unwrap();
+    assert!(!board.cards.iter().any(|card| card.id == "TL-30"));
+    assert!(
+        board
+            .cards
+            .iter()
+            .any(|card| card.id == "TL-3" && card.status == "todo")
+    );
+    assert!(matches!(
+        config.archive_task(&repo.0, "main", "TL-30"),
+        Err(WriteError::NotFound(_))
+    ));
+}
+
+#[test]
+fn fingerprints_file_changes_including_adopted_boards() {
+    let repo = Repo::copy_of_demo("fingerprint");
+    let fingerprint = || board_fingerprint(&repo.0);
+    let first = fingerprint();
+    assert_eq!(fingerprint(), first);
+    let task = repo.0.join(".tasklode/boards/main/TL-3-password-reset.md");
+    let original = fs::read_to_string(&task).unwrap();
+    let updated = original.replace("task_status: todo", "task_status: done");
+    assert_ne!(updated, original);
+    fs::write(&task, updated).unwrap();
+    let file = fs::OpenOptions::new().write(true).open(&task).unwrap();
+    file.set_times(fs::FileTimes::new().set_modified(std::time::UNIX_EPOCH))
+        .unwrap();
+    let edited = fingerprint();
+    assert_ne!(edited, first);
+    fs::write(task.with_extension("tasklode-tmp"), "temporary file").unwrap();
+    assert_eq!(fingerprint(), edited);
+    fs::write(
+        repo.0.join(".tasklode/boards/main/TL-30-example.md"),
+        "---\ntype: task\nid: TL-30\ntitle: Example\ntask_status: todo\ncreated: 2026-12-10\n---\n",
+    )
+    .unwrap();
+    let added = fingerprint();
+    assert_ne!(added, edited);
+
+    let config = repo.0.join(".tasklode/config.yml");
+    fs::write(
+        &config,
+        "statuses: [todo]\nboards: [{ id: other, path: notes }]\n",
+    )
+    .unwrap();
+    fs::create_dir(repo.0.join("notes")).unwrap();
+    let adopted = fingerprint();
+    assert_ne!(adopted, added);
+    fs::write(repo.0.join("notes/example.md"), "# Example\n").unwrap();
+    let adopted_changed = fingerprint();
+    assert_ne!(adopted_changed, adopted);
+    fs::write(&config, "invalid config: [").unwrap();
+    assert_ne!(fingerprint(), adopted_changed);
+    let invalid = fingerprint();
+    fs::write(repo.0.join(".tasklode/users.yml"), "users: []\n").unwrap();
+    assert_ne!(fingerprint(), invalid);
 }
 
 #[test]

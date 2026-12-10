@@ -4,11 +4,13 @@ use std::fmt;
 
 mod board;
 mod edit;
+mod fingerprint;
 mod settings;
 mod tasks;
 
 pub use board::{Board, BoardDef, COLORS, Card, Config, Invalid, Status, User};
 pub use edit::{Edit, EditError};
+pub use fingerprint::board_fingerprint;
 pub use settings::{Direction, NewStatus, StatusPatch, WriteError};
 pub use tasks::{Created, NewTask, TaskDetails, TaskFields, TaskPatch};
 
