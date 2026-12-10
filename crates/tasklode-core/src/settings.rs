@@ -135,10 +135,12 @@ fn render_statuses(statuses: &[Status]) -> String {
 
 /// Plain scalar when it is unambiguous, otherwise a double-quoted YAML string.
 fn quote(s: &str) -> String {
-    let plain = !s.is_empty()
-        && s.bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
-        && !s.starts_with('-')
+    // Letters, digits, spaces and `-_.` need no quotes, unless the text starts
+    // with `-`, ends with a space or reads as a bool, null or number.
+    let plain = s.starts_with(|c: char| c.is_alphanumeric())
+        && !s.ends_with(' ')
+        && s.chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_' | '.'))
         && !matches!(
             s.to_ascii_lowercase().as_str(),
             "true" | "false" | "null" | "yes" | "no" | "on" | "off" | "~"
@@ -215,7 +217,7 @@ mod tests {
         Config::update_status(&dir.0, "doing", &p).unwrap();
         assert_eq!(
             read(&dir),
-            "# board settings\nstatuses:   # columns\n  - todo\n  - id: doing\n    name: \"In progress\"\n    \
+            "# board settings\nstatuses:   # columns\n  - todo\n  - id: doing\n    name: In progress\n    \
              color: yellow\n    description: \"Being \\\"worked\\\" on\"\n  - done\n\nboards:\n  - id: main\n    path: b\n"
         );
         let s = &Config::load(&dir.0).unwrap().statuses[1];
@@ -246,11 +248,13 @@ mod tests {
     #[test]
     fn quotes_ambiguous_scalars() {
         assert_eq!(quote("in-progress"), "in-progress");
+        assert_eq!(quote("Not started yet"), "Not started yet");
         for (raw, quoted) in [
             ("yes", "\"yes\""),
             ("1.5", "\"1.5\""),
             ("a: b", "\"a: b\""),
             ("-x", "\"-x\""),
+            ("x #y", "\"x #y\""),
         ] {
             assert_eq!(quote(raw), quoted);
         }

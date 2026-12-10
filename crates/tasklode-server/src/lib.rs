@@ -216,7 +216,7 @@ mod tests {
         assert!(
             std::fs::read_to_string(&config)
                 .unwrap()
-                .contains("name: \"To do\"")
+                .contains("name: To do\n")
         );
         let bad = patch(Some("http://localhost:4280"), json, r#"{"color": "teal"}"#);
         assert_eq!(send(dir.clone(), bad).await, StatusCode::BAD_REQUEST);
