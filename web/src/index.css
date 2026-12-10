@@ -21,7 +21,6 @@
   --color-red: light-dark(#cf222e, #f85149);
   --color-pink: light-dark(#a93671, #e78ab7);
   --color-purple: light-dark(#7546b5, #b899f2);
-  --editor-shadow: light-dark(rgb(0 0 0 / 10%), rgb(0 0 0 / 25%));
   --motion-duration: 150ms;
 }
 
@@ -85,6 +84,44 @@ h1, h2, h3 {
   gap: 6px 12px;
   padding: 6px 12px;
   border-block-end: 1px solid var(--border);
+}
+
+.filter-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 6px 12px 0;
+  padding-inline: 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--card);
+  color: var(--muted);
+}
+
+.filter-bar svg {
+  flex: none;
+}
+
+.filter-bar input {
+  flex: 1;
+  min-inline-size: 0;
+  min-block-size: 26px;
+  padding: 2px 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+}
+
+.filter-bar input::placeholder {
+  color: var(--muted);
+}
+
+.filter-bar:focus-within {
+  border-color: var(--accent);
+  outline: 1px solid var(--accent);
 }
 
 .controls {
@@ -203,9 +240,83 @@ button:disabled {
   padding: 0 2px 2px 13px;
 }
 
-.edit-column {
+.column-actions {
+  display: flex;
+  flex: none;
+  gap: 2px;
   margin-inline-start: auto;
+}
+
+.column-actions .icon-button {
   border-color: transparent;
+}
+
+.menu-control {
+  flex: none;
+}
+
+.action-menu {
+  --menu-width: min(192px, calc(100% - 16px));
+
+  position: fixed;
+  inset: var(--menu-top) auto auto clamp(8px, calc(var(--menu-right) - var(--menu-width)), calc(100% - var(--menu-width) - 8px));
+  inline-size: var(--menu-width);
+  max-block-size: calc(100dvh - var(--menu-top) - 8px);
+  margin: 0;
+  overflow: auto;
+  padding: 4px;
+  border: 1px solid var(--muted);
+  border-radius: 6px;
+  background: var(--card);
+  color: var(--text);
+}
+
+.menu-group + .menu-group {
+  margin-block-start: 4px;
+  padding-block-start: 4px;
+  border-block-start: 1px solid var(--border);
+}
+
+.menu-label {
+  padding: 2px 6px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.action-menu button {
+  inline-size: 100%;
+  min-block-size: 26px;
+  border-color: transparent;
+  color: var(--text);
+  text-align: start;
+}
+
+.action-menu button[aria-disabled='true'] {
+  color: var(--muted);
+  cursor: default;
+}
+
+.action-menu button:focus-visible {
+  outline-offset: -2px;
+}
+
+button.danger-action {
+  color: var(--danger);
+}
+
+.editor-actions .danger-action {
+  border-color: var(--danger);
+}
+
+.add-column {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  align-self: flex-start;
+  gap: 4px;
+  padding-inline: 8px;
+  border-style: dashed;
 }
 
 .count {
@@ -287,6 +398,10 @@ button:disabled {
   color: var(--danger);
 }
 
+.count.over-limit {
+  color: var(--danger);
+}
+
 .notice, .problems {
   padding: 5px 8px;
   border: 1px solid var(--border);
@@ -307,7 +422,7 @@ button:disabled {
   min-inline-size: 0;
 }
 
-.problems:not([hidden]), .column-editor[open] {
+.problems:not([hidden]), .column-editor[open], .action-menu:popover-open {
   animation: panel-in var(--motion-duration) ease-out;
 }
 
@@ -340,10 +455,9 @@ button:disabled {
   margin: 0;
   padding: 12px;
   overflow: auto;
-  border: 1px solid var(--border);
+  border: 1px solid var(--muted);
   border-radius: 6px;
   background: var(--card);
-  box-shadow: 0 2px 8px var(--editor-shadow);
   color: var(--text);
 }
 
@@ -351,7 +465,7 @@ button:disabled {
   background: transparent;
 }
 
-.column-editor form {
+.column-editor form, .column-editor .editor-content {
   display: grid;
   gap: 9px;
 }
@@ -361,7 +475,7 @@ button:disabled {
   gap: 4px;
 }
 
-.editor-field, .column-editor fieldset, .editor-error {
+.editor-field, .column-editor fieldset, .editor-error, .editor-description {
   font-size: 12px;
 }
 
@@ -376,7 +490,7 @@ button:disabled {
   padding: 0;
 }
 
-.editor-field input, .editor-field textarea, .color-options input[type='color'] {
+.editor-field input, .editor-field textarea, .editor-field select, .color-options input[type='color'] {
   min-inline-size: 0;
   padding: 4px 6px;
   border: 1px solid var(--muted);
@@ -388,6 +502,25 @@ button:disabled {
 
 .editor-field textarea {
   resize: vertical;
+}
+
+.assignee-options {
+  display: grid;
+  gap: 2px;
+  max-block-size: 7rem;
+  overflow: auto;
+  padding: 2px;
+}
+
+.assignee-options label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-block-size: 22px;
+}
+
+.assignee-options input {
+  accent-color: var(--accent);
 }
 
 .color-options, .editor-actions {
@@ -458,7 +591,7 @@ button:disabled {
 }
 
 :where(:root, .toolbar, .column, .column-heading, .card, .status-dot, .notice, .problems, .column-editor,
-  button, select, .color-option, .editor-field input, .editor-field textarea) {
+  .action-menu, .filter-bar, button, select, .color-option, .editor-field input, .editor-field textarea) {
   transition: background-color var(--motion-duration) ease-out, border-color var(--motion-duration) ease-out,
     color var(--motion-duration) ease-out, translate var(--motion-duration) ease-out;
 }
@@ -472,8 +605,13 @@ button:enabled:focus-visible, select:focus-visible {
   border-color: var(--muted);
 }
 
+.card.highlighted-card {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--card), var(--accent) 12%);
+}
+
 @media (hover: hover) {
-  button:enabled:hover, select:hover, .color-options input:enabled:not(:checked) + .color-option:hover {
+  button:enabled:not([aria-disabled='true']):hover, select:hover, .color-options input:enabled:not(:checked) + .color-option:hover {
     border-color: var(--muted);
     background: var(--column);
   }
@@ -484,7 +622,7 @@ button:enabled:focus-visible, select:focus-visible {
     translate: 0 -1px;
   }
 
-  button:enabled:hover {
+  button:enabled:not([aria-disabled='true']):hover {
     translate: 0 -1px;
   }
 }
@@ -493,6 +631,7 @@ button:enabled:focus-visible, select:focus-visible {
   from {
     opacity: 0;
     translate: 0 var(--panel-offset, -3px);
+    scale: 0.99;
   }
 }
 
@@ -506,7 +645,7 @@ button:enabled:focus-visible, select:focus-visible {
     scroll-snap-type: x mandatory;
   }
 
-  .column {
+  .column, .add-column {
     scroll-snap-align: start;
   }
 }
@@ -528,7 +667,7 @@ button:enabled:focus-visible, select:focus-visible {
     --motion-duration: 0ms;
   }
 
-  .card, .problems:not([hidden]), .column-editor[open] {
+  .card, .problems:not([hidden]), .column-editor[open], .action-menu:popover-open {
     animation: none;
   }
 

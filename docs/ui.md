@@ -34,7 +34,18 @@ Light and quick: 120–200 ms ease-out transitions on hover and focus (at most a
 
 ### Controls
 
-Top bar actions are small icon buttons with a label for screen readers and a tooltip. Column settings (name, color, description) open from an icon in the column header. Invalid files collapse into a small counter in the top bar.
+Top bar actions are small icon buttons with a label for screen readers and a tooltip. Invalid files collapse into a small counter in the top bar.
+
+Each column header has two icon buttons, like a GitHub Projects board:
+
+- **⋯ Actions**, grouped as *Column* (edit details: name, color, description, limit; hide from view; delete when empty), *Items* (archive all) and *Position* (move left, move right). Hidden columns are a personal setting kept in the browser and listed under an "N hidden" button.
+- **+ Add task** opens the new-task dialog for that column; the task becomes a new Markdown file.
+
+An "Add column" placeholder follows the last column.
+
+### Filter bar
+
+A full-width input under the top bar filters the loaded board (press `/` to focus, `Esc` to clear). Free words match ID, title, tags and assignees; fields narrow it down: `tag:ui`, `assignee:@anna`, `priority:high`, `status:review`, `due:overdue`, `due:none`; a leading `-` negates (`-tag:ui`); values with spaces go in quotes. The query is kept in the URL (`?q=`), so a filtered board can be shared as a link.
 
 ## 2. Themes
 

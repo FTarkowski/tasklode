@@ -26,18 +26,48 @@ export interface BoardColumn {
   name: string
   color: (typeof statusColors)[number] | `#${string}` | null
   description: string | null
+  limit: number | null
 }
 
 export interface StatusPatch {
   name?: string
   color?: string | null
   description?: string | null
+  limit?: number | null
+}
+
+export interface NewStatus extends Omit<StatusPatch, 'limit'> {
+  id: string
+}
+
+export type MoveDirection = 'left' | 'right'
+
+export interface BoardUser {
+  id: string
+  kind: 'human' | 'agent'
+}
+
+export interface NewTask {
+  title: string
+  status: string
+  priority?: string
+  assignees?: string[]
+  tags?: string[]
+  due?: string
+  description?: string
+}
+
+export interface CreatedTask {
+  id: string
+  path: string
 }
 
 export interface Board extends BoardSummary {
   columns: BoardColumn[]
   cards: Card[]
   invalid: InvalidFile[]
+  priorities: string[]
+  users: BoardUser[]
 }
 
 async function request(path: string, options: RequestInit): Promise<Response> {
@@ -64,10 +94,36 @@ export function getBoard(id: string, signal?: AbortSignal): Promise<Board> {
   return getJson(`/api/boards/${encodeURIComponent(id)}`, signal)
 }
 
-export async function updateStatus(id: string, patch: StatusPatch): Promise<void> {
-  await request(`/api/statuses/${encodeURIComponent(id)}`, {
-    method: 'PATCH',
+function write(path: string, method: 'PATCH' | 'POST' | 'DELETE', body?: object): Promise<Response> {
+  return request(path, {
+    method,
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(patch),
+    body: JSON.stringify(body),
   })
+}
+
+export async function updateStatus(id: string, patch: StatusPatch): Promise<void> {
+  await write(`/api/statuses/${encodeURIComponent(id)}`, 'PATCH', patch)
+}
+
+export async function createStatus(status: NewStatus): Promise<void> {
+  await write('/api/statuses', 'POST', status)
+}
+
+export async function deleteStatus(id: string): Promise<void> {
+  await write(`/api/statuses/${encodeURIComponent(id)}`, 'DELETE')
+}
+
+export async function moveStatus(id: string, direction: MoveDirection): Promise<void> {
+  await write(`/api/statuses/${encodeURIComponent(id)}/move`, 'POST', { direction })
+}
+
+export async function archiveColumn(boardId: string, status: string): Promise<{ archived: number }> {
+  const response = await write(`/api/boards/${encodeURIComponent(boardId)}/columns/${encodeURIComponent(status)}/archive`, 'POST')
+  return response.json()
+}
+
+export async function createTask(boardId: string, task: NewTask): Promise<CreatedTask> {
+  const response = await write(`/api/boards/${encodeURIComponent(boardId)}/tasks`, 'POST', task)
+  return response.json()
 }

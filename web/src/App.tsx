@@ -1,121 +1,32 @@
-import { Fragment, useEffect, useId, useState } from 'react'
-import type { CSSProperties, SelectHTMLAttributes } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
+import type { SelectHTMLAttributes } from 'react'
 import { getBoard, getBoards } from './api.ts'
-import type { Board, BoardSummary, Card } from './api.ts'
-import ColumnEditor from './ColumnEditor.tsx'
-import { AlertIcon, ChevronDownIcon, ReloadIcon } from './icons.tsx'
+import type { Board, BoardSummary } from './api.ts'
+import ActionMenu from './ActionMenu.tsx'
+import BoardView from './BoardView.tsx'
+import { AlertIcon, ChevronDownIcon, ReloadIcon, SearchIcon } from './icons.tsx'
 
 type LoadResult<T> = { data: T } | { error: string }
-
-const dueDateFormat = new Intl.DateTimeFormat('en-US', {
-  month: 'short',
-  day: 'numeric',
-  timeZone: 'UTC',
-})
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : 'An unexpected error occurred.'
 }
 
-function localDate(): string {
-  const date = new Date()
-  const month = String(date.getMonth() + 1).padStart(2, '0')
-  const day = String(date.getDate()).padStart(2, '0')
-  return `${date.getFullYear()}-${month}-${day}`
+function hiddenStorageKey(boardId: string): string {
+  return `tasklode-hidden-columns:${boardId}`
 }
 
-function TaskCard({ card, today, index }: { card: Card; today: string; index: number }) {
-  const overdue = card.due !== null && card.due < today
-  const dueDate = card.due ? new Date(`${card.due}T00:00:00Z`) : null
-  const details = [
-    { key: 'assignees', content: card.assignees.join(', ') },
-    { key: 'tags', content: card.tags.join(', ') },
-    {
-      key: 'due',
-      content: card.due && (
-        <span className={overdue ? 'overdue' : undefined}>
-          {overdue && 'Overdue '}
-          <time dateTime={card.due} title={card.due}>
-            {dueDate && Number.isFinite(dueDate.getTime()) ? dueDateFormat.format(dueDate) : card.due}
-          </time>
-        </span>
-      ),
-    },
-  ].filter(({ content }) => content)
-
-  return (
-    <li className="card" style={{ animationDelay: `${Math.min(index, 6) * 8}ms` }}>
-      <div className="card-heading">
-        <span className="card-id">
-          <span className="status-dot" aria-hidden="true" />
-          {card.id}
-        </span>
-        {card.priority && (
-          <span className="priority" data-priority={card.priority}>
-            <span className="visually-hidden">Priority: </span>
-            {card.priority}
-          </span>
-        )}
-      </div>
-      <h3>{card.title}</h3>
-      {details.length > 0 && (
-        <p className="card-details">
-          {details.map(({ key, content }, index) => (
-            <Fragment key={key}>
-              {index > 0 && ' · '}
-              {content}
-            </Fragment>
-          ))}
-        </p>
-      )}
-    </li>
-  )
-}
-
-function BoardView({ board, onStatusSaved }: { board: Board; onStatusSaved: () => void }) {
-  if (board.columns.length === 0) return <p className="notice">This board has no columns.</p>
-
-  const cardsByStatus = new Map<string, Card[]>()
-  for (const card of board.cards) {
-    const cards = cardsByStatus.get(card.status)
-    if (cards) cards.push(card)
-    else cardsByStatus.set(card.status, [card])
+function storedHiddenColumns(boardId: string): string[] {
+  try {
+    const stored: unknown = JSON.parse(localStorage.getItem(hiddenStorageKey(boardId)) ?? '[]')
+    return Array.isArray(stored) ? stored.filter((id): id is string => typeof id === 'string') : []
+  } catch {
+    return []
   }
-  const today = localDate()
+}
 
-  return (
-    <div className="columns" role="region" aria-label={`Board columns: ${board.id}`}>
-      {board.columns.map((column) => {
-        const cards = cardsByStatus.get(column.id) ?? []
-        const color = column.color ?? 'gray'
-        const status = color.startsWith('#') ? color : `var(--color-${color})`
-
-        return (
-          <section className="column" key={column.id} style={{ '--status': status } as CSSProperties}>
-            <header className="column-heading">
-              <div className="column-title">
-                <span className="status-dot" aria-hidden="true" />
-                <h2>{column.name}</h2>
-                <span className="count">
-                  {cards.length}
-                  <span className="visually-hidden">{cards.length === 1 ? ' task' : ' tasks'}</span>
-                </span>
-                <ColumnEditor column={column} onSaved={onStatusSaved} />
-              </div>
-              {column.description && (
-                <p className="column-description" title={column.description}>{column.description}</p>
-              )}
-            </header>
-            {cards.length > 0 && (
-              <ul className="cards" role="list" aria-label={`${column.name} tasks`}>
-                {cards.map((card, index) => <TaskCard key={card.path} card={card} today={today} index={index} />)}
-              </ul>
-            )}
-          </section>
-        )
-      })}
-    </div>
-  )
+function queryFromUrl(): string {
+  return new URLSearchParams(location.search).get('q') ?? ''
 }
 
 function ToolbarSelect(props: SelectHTMLAttributes<HTMLSelectElement>) {
@@ -177,6 +88,10 @@ export default function App() {
   const [refresh, setRefresh] = useState(0)
   const [boardResult, setBoardResult] = useState<{ id: string; reload: number; data?: Board; error?: string } | null>(null)
   const [showProblems, setShowProblems] = useState(false)
+  const [query, setQuery] = useState(queryFromUrl)
+  const [hiddenByBoard, setHiddenByBoard] = useState(() => new Map<string, string[]>())
+  const [highlighted, setHighlighted] = useState<{ boardId: string; id: string } | null>(null)
+  const filterRef = useRef<HTMLInputElement>(null)
   const problemsId = useId()
   const problemsHeadingId = useId()
 
@@ -223,6 +138,62 @@ export default function App() {
   const currentBoard = boardResult?.id === boardId && boardResult?.reload === reload ? boardResult : null
   const board = currentBoard?.data
   const invalidFiles = board?.invalid ?? []
+  const hidden = boardId === undefined ? [] : hiddenByBoard.get(boardId) ?? storedHiddenColumns(boardId)
+  const hiddenColumns = board?.columns.filter(({ id }) => hidden.includes(id)) ?? []
+  const highlightedId = highlighted?.boardId === board?.id ? highlighted?.id : undefined
+  const hasHighlightedCard = Boolean(highlightedId && board?.cards.some(({ id }) => highlightedId === id))
+
+  useEffect(() => {
+    function syncQuery() {
+      setQuery(queryFromUrl())
+    }
+
+    function focusFilter(event: KeyboardEvent) {
+      if (event.key !== '/' || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return
+      const target = event.target
+      if (target instanceof HTMLElement && (
+        target.isContentEditable || target.closest('input, textarea, select, dialog[open], [role="menu"]')
+      )) return
+
+      event.preventDefault()
+      filterRef.current?.focus()
+    }
+
+    window.addEventListener('keydown', focusFilter)
+    window.addEventListener('popstate', syncQuery)
+    return () => {
+      window.removeEventListener('keydown', focusFilter)
+      window.removeEventListener('popstate', syncQuery)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!hasHighlightedCard) return
+
+    const timeout = window.setTimeout(() => setHighlighted(null), 1600)
+    return () => window.clearTimeout(timeout)
+  }, [hasHighlightedCard, highlighted])
+
+  function updateQuery(value: string) {
+    setQuery(value)
+    const url = new URL(location.href)
+    if (value) url.searchParams.set('q', value)
+    else url.searchParams.delete('q')
+    history.replaceState(history.state, '', url)
+  }
+
+  function updateHidden(columnId: string, hide: boolean) {
+    if (boardId === undefined) return
+
+    const next = hide ? [...hidden, columnId] : hidden.filter((id) => id !== columnId)
+    setHiddenByBoard((previous) => new Map(previous).set(boardId, next))
+    try {
+      localStorage.setItem(hiddenStorageKey(boardId), JSON.stringify(next))
+    } catch {
+      // The preference still applies for this page.
+    }
+    if (hide || hiddenColumns.length === 1) filterRef.current?.focus({ preventScroll: true })
+  }
 
   return (
     <main>
@@ -255,6 +226,22 @@ export default function App() {
           >
             <ReloadIcon />
           </button>
+          {hiddenColumns.length > 0 && (
+            <ActionMenu
+              label={`${hiddenColumns.length} hidden`}
+              className="hidden-columns-toggle"
+              groups={[{
+                label: 'Show column',
+                actions: hiddenColumns.map(({ id, name }) => ({
+                  id,
+                  label: name,
+                  run: () => updateHidden(id, false),
+                })),
+              }]}
+            >
+              {hiddenColumns.length} hidden
+            </ActionMenu>
+          )}
           {invalidFiles.length > 0 && (
             <button
               className="problems-toggle"
@@ -284,6 +271,25 @@ export default function App() {
         )}
       </header>
 
+      <label className="filter-bar">
+        <SearchIcon />
+        <input
+          ref={filterRef}
+          type="search"
+          aria-label="Filter by keyword or by field"
+          aria-keyshortcuts="/"
+          placeholder="Filter by keyword or by field"
+          spellCheck={false}
+          value={query}
+          onChange={(event) => updateQuery(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key !== 'Escape') return
+            event.preventDefault()
+            updateQuery('')
+          }}
+        />
+      </label>
+
       {boards === null && <p className="notice" role="status">Loading boards…</p>}
       {boards && 'error' in boards && (
         <p className="notice error" role="alert">Could not load boards. {boards.error}</p>
@@ -293,7 +299,21 @@ export default function App() {
       {currentBoard?.error && (
         <p className="notice error" role="alert">Could not load board. {currentBoard.error}</p>
       )}
-      {board && <BoardView key={board.id} board={board} onStatusSaved={() => setRefresh((count) => count + 1)} />}
+      {board && (
+        <BoardView
+          key={board.id}
+          board={board}
+          query={query}
+          hidden={hidden}
+          highlightedId={highlightedId}
+          onSaved={(createdId) => {
+            if (createdId) setHighlighted({ boardId: board.id, id: createdId })
+            setRefresh((count) => count + 1)
+          }}
+          onHide={(id) => updateHidden(id, true)}
+          removalFocus={() => filterRef.current}
+        />
+      )}
     </main>
   )
 }

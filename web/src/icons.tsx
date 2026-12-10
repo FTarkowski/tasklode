@@ -22,8 +22,16 @@ export function ReloadIcon() {
   return <Icon><path d="M14 2.5v4h-4M14 6.5a6 6 0 1 0-.8 4.7" /></Icon>
 }
 
-export function EditIcon() {
-  return <Icon><path d="m9.5 4 2.5 2.5M3 10.5 10.8 2.7a1.8 1.8 0 0 1 2.5 2.5L5.5 13 2 14l1-3.5Z" /></Icon>
+export function MoreIcon() {
+  return <Icon><path d="M3 8h.01M8 8h.01M13 8h.01" strokeWidth="2.5" /></Icon>
+}
+
+export function PlusIcon() {
+  return <Icon><path d="M3.5 8h9M8 3.5v9" /></Icon>
+}
+
+export function SearchIcon() {
+  return <Icon><circle cx="7" cy="7" r="4" /><path d="m10 10 3 3" /></Icon>
 }
 
 export function AlertIcon() {
