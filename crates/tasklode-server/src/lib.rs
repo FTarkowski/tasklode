@@ -25,22 +25,26 @@ struct Assets;
 struct App {
     root: Arc<PathBuf>,
     port: u16,
+    /// `--read-only`: every change is refused.
+    read_only: bool,
     /// One write at a time: every change re-reads the file it edits.
     writer: Arc<Mutex<()>>,
 }
 
 /// Serve the repository at `root` on `127.0.0.1:port` until the process stops.
-pub async fn serve(root: PathBuf, port: u16) -> std::io::Result<()> {
+pub async fn serve(root: PathBuf, port: u16, read_only: bool) -> std::io::Result<()> {
     let listener = tokio::net::TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], port))).await?;
     let port = listener.local_addr()?.port();
-    println!("Tasklode: http://127.0.0.1:{port}/");
-    axum::serve(listener, router(root, port)).await
+    let mode = if read_only { " (read-only)" } else { "" };
+    println!("Tasklode: http://127.0.0.1:{port}/{mode}");
+    axum::serve(listener, router(root, port, read_only)).await
 }
 
-fn router(root: PathBuf, port: u16) -> Router {
+fn router(root: PathBuf, port: u16, read_only: bool) -> Router {
     let app = App {
         root: Arc::new(root),
         port,
+        read_only,
         writer: Arc::default(),
     };
     Router::new()
@@ -57,6 +61,7 @@ fn router(root: PathBuf, port: u16) -> Router {
             patch(update_status).delete(delete_status),
         )
         .route("/api/statuses/{id}/move", post(move_status))
+        .route("/api/boards/{id}/move", post(move_card))
         .fallback(asset)
         .layer(middleware::from_fn_with_state(app.clone(), local_host_only))
         .with_state(app)
@@ -68,6 +73,13 @@ fn router(root: PathBuf, port: u16) -> Router {
 async fn local_host_only(State(app): State<App>, req: Request, next: Next) -> Response {
     if let Err(refused) = check_origin(&req, app.port) {
         return (StatusCode::FORBIDDEN, refused).into_response();
+    }
+    if app.read_only && ![Method::GET, Method::HEAD].contains(req.method()) {
+        return (
+            StatusCode::FORBIDDEN,
+            "the board is read-only (tasklode serve --read-only)",
+        )
+            .into_response();
     }
     next.run(req).await
 }
@@ -100,7 +112,11 @@ async fn boards(State(app): State<App>) -> Result<Json<Vec<BoardDef>>, Response>
 async fn board(State(app): State<App>, Path(id): Path<String>) -> Result<Response, Response> {
     let board = config(&app)?.load_board(&app.root, &id);
     Ok(match board {
-        Some(board) => Json(board).into_response(),
+        Some(board) => {
+            let mut json = serde_json::to_value(board).expect("board serializes");
+            json["read_only"] = app.read_only.into();
+            Json(json).into_response()
+        }
         None => (StatusCode::NOT_FOUND, format!("no board `{id}`")).into_response(),
     })
 }
@@ -164,6 +180,27 @@ async fn move_status(
     )
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MoveCard {
+    id: String,
+    status: String,
+    /// Card the moved one goes in front of; `null` puts it at the end.
+    before: Option<String>,
+}
+
+async fn move_card(
+    State(app): State<App>,
+    Path(board): Path<String>,
+    Json(m): Json<MoveCard>,
+) -> Response {
+    let _guard = app.writer.lock().await;
+    let result = config(&app).map_err(|_| WriteError::File("cannot read config.yml".into()));
+    let result =
+        result.and_then(|c| c.move_card(&app.root, &board, &m.id, &m.status, m.before.as_deref()));
+    written(result, StatusCode::NO_CONTENT)
+}
+
 async fn create_task(
     State(app): State<App>,
     Path(board): Path<String>,
@@ -224,7 +261,7 @@ mod tests {
             .header(header::HOST, host)
             .body(Body::empty())
             .unwrap();
-        let res = router(root, 4280).oneshot(req).await.unwrap();
+        let res = router(root, 4280, false).oneshot(req).await.unwrap();
         let status = res.status();
         let body = to_bytes(res.into_body(), usize::MAX).await.unwrap();
         (status, String::from_utf8(body.to_vec()).unwrap())
@@ -247,7 +284,11 @@ mod tests {
     }
 
     async fn send(root: PathBuf, req: Request) -> StatusCode {
-        router(root, 4280).oneshot(req).await.unwrap().status()
+        router(root, 4280, false)
+            .oneshot(req)
+            .await
+            .unwrap()
+            .status()
     }
 
     fn patch(origin: Option<&str>, content_type: &str, body: &str) -> Request {
@@ -325,7 +366,10 @@ mod tests {
             "/api/boards/main/tasks",
             r#"{"title": "First", "status": "todo"}"#,
         );
-        let res = router(dir.clone(), 4280).oneshot(create).await.unwrap();
+        let res = router(dir.clone(), 4280, false)
+            .oneshot(create)
+            .await
+            .unwrap();
         assert_eq!(res.status(), StatusCode::CREATED);
         let body = to_bytes(res.into_body(), usize::MAX).await.unwrap();
         assert_eq!(
@@ -351,6 +395,29 @@ mod tests {
         let config = std::fs::read_to_string(dir.join(".tasklode/config.yml")).unwrap();
         assert!(config.starts_with("statuses:\n  - todo\n  - review\n  - done\n"));
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn read_only_refuses_changes() {
+        let root = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/demo"));
+        let req = write(Method::POST, "/api/statuses", r#"{"id": "x"}"#);
+        let res = router(root.clone(), 4280, true).oneshot(req).await.unwrap();
+        assert_eq!(res.status(), StatusCode::FORBIDDEN);
+        let req = Request::get("/api/boards/main")
+            .header(header::HOST, "127.0.0.1:4280")
+            .body(Body::empty())
+            .unwrap();
+        let body = to_bytes(
+            router(root, 4280, true)
+                .oneshot(req)
+                .await
+                .unwrap()
+                .into_body(),
+            usize::MAX,
+        )
+        .await
+        .unwrap();
+        assert!(String::from_utf8_lossy(&body).contains(r#""read_only":true"#));
     }
 
     #[tokio::test]

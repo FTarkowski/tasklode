@@ -170,6 +170,62 @@ impl Config {
         Ok(cards.len())
     }
 
+    /// Move a card to `status`, placed before card `before` (or at the end),
+    /// writing its status, `rank` and `updated`. If the target column has
+    /// cards without a usable rank, they get evenly spaced ranks first.
+    pub fn move_card(
+        &self,
+        root: &Path,
+        board: &str,
+        id: &str,
+        status: &str,
+        before: Option<&str>,
+    ) -> Result<(), WriteError> {
+        let invalid = |m: String| WriteError::Invalid(m);
+        if !self.statuses.iter().any(|s| s.id == status) {
+            return Err(invalid(format!("no status `{status}`")));
+        }
+        let cards = self
+            .load_board(root, board)
+            .ok_or_else(|| invalid(format!("no board `{board}`")))?
+            .cards;
+        let card = cards
+            .iter()
+            .find(|c| c.id == id)
+            .ok_or_else(|| invalid(format!("no card `{id}`")))?;
+        let mut column: Vec<&Card> = cards
+            .iter()
+            .filter(|c| c.status == status && c.id != id)
+            .collect();
+        let index = match before {
+            None => column.len(),
+            Some(b) => column
+                .iter()
+                .position(|c| c.id == b)
+                .ok_or_else(|| invalid(format!("no card `{b}` in `{status}`")))?,
+        };
+
+        let mut ranks: Vec<String> = column
+            .iter()
+            .map(|c| c.rank.clone().unwrap_or_default())
+            .collect();
+        let usable = ranks.iter().all(|r| rank::valid(r)) && ranks.windows(2).all(|w| w[0] < w[1]);
+        if !usable {
+            ranks = rank::spread(column.len());
+            for (c, r) in column.iter_mut().zip(&ranks) {
+                set_fields(root, c, &[("rank", &quote(r))])?;
+            }
+        }
+        let prev = index.checked_sub(1).map_or("", |i| ranks[i].as_str());
+        let new_rank = rank::between(prev, ranks.get(index).map(String::as_str));
+        let mut fields = vec![("rank", quote(&new_rank)), ("updated", quote(&now()))];
+        if card.status != status {
+            fields.push((self.status_field.as_str(), quote(status)));
+        }
+        let fields: Vec<(&str, &str)> = fields.iter().map(|(k, v)| (*k, v.as_str())).collect();
+        set_fields(root, card, &fields)
+    }
+
     fn board(&self, id: &str) -> Result<&BoardDef, WriteError> {
         self.boards
             .iter()
@@ -202,6 +258,73 @@ impl Config {
             .max()
             .unwrap_or(0)
             + 1
+    }
+}
+
+/// Set top-level keys of one task file, refusing if it changed on disk.
+fn set_fields(root: &Path, card: &Card, fields: &[(&str, &str)]) -> Result<(), WriteError> {
+    let path = root.join(&card.path);
+    let text =
+        fs::read_to_string(&path).map_err(|e| WriteError::File(format!("{}: {e}", card.path)))?;
+    let mut file = TaskFile::parse(&text).map_err(|e| WriteError::File(e.to_string()))?;
+    for (key, value) in fields {
+        file.apply(Edit::Set { key, value })
+            .map_err(|e| WriteError::File(format!("{}: {e}", card.path)))?;
+    }
+    write_if_unchanged(&path, &text, &file.to_text())
+}
+
+/// Order of cards inside a column: base-36 strings compared as text.
+mod rank {
+    const DIGITS: &[u8] = b"0123456789abcdefghijklmnopqrstuvwxyz";
+
+    fn digit(c: u8) -> Option<usize> {
+        DIGITS.iter().position(|&d| d == c)
+    }
+
+    /// Only ranks this module can place a card between.
+    pub fn valid(r: &str) -> bool {
+        !r.is_empty() && !r.ends_with('0') && r.bytes().all(|c| digit(c).is_some())
+    }
+
+    /// A rank strictly between `a` ("" = start) and `b` (None = end).
+    pub fn between(a: &str, b: Option<&str>) -> String {
+        let (a, mut b) = (a.as_bytes(), b.map(str::as_bytes));
+        let mut out = Vec::new();
+        for i in 0.. {
+            let lo = a.get(i).and_then(|&c| digit(c)).unwrap_or(0);
+            let hi = b.map_or(DIGITS.len(), |b| {
+                b.get(i).and_then(|&c| digit(c)).unwrap_or(0)
+            });
+            if hi > lo + 1 {
+                out.push(DIGITS[(lo + hi) / 2]);
+                break;
+            }
+            out.push(DIGITS[lo]);
+            if hi == lo + 1 {
+                b = None; // already below `b`; only `a` constrains the rest
+            }
+        }
+        String::from_utf8(out).expect("ASCII digits")
+    }
+
+    /// `n` evenly spaced ranks of equal length.
+    pub fn spread(n: usize) -> Vec<String> {
+        let space = 36u64.pow(6);
+        let step = space / (n as u64 + 1);
+        (1..=n as u64)
+            .map(|i| {
+                let mut v = i * step;
+                let mut s = vec![b'0'; 6];
+                for d in s.iter_mut().rev() {
+                    *d = DIGITS[(v % 36) as usize];
+                    v /= 36;
+                }
+                let s = String::from_utf8(s).expect("ASCII digits");
+                // A trailing 0 would leave no room before the next rank's tail.
+                if s.ends_with('0') { format!("{s}i") } else { s }
+            })
+            .collect()
     }
 }
 
@@ -258,6 +381,21 @@ fn slug(title: &str) -> String {
     }
 }
 
+/// The current time in UTC as an ISO datetime.
+fn now() -> String {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    let t = secs % 86_400;
+    format!(
+        "{}T{:02}:{:02}:{:02}Z",
+        civil_date(secs / 86_400),
+        t / 3600,
+        t / 60 % 60,
+        t % 60
+    )
+}
+
 /// Today's date in UTC as YYYY-MM-DD.
 // shortcut: UTC, not the local date; switch to the local zone if users near midnight notice.
 fn today() -> String {
@@ -284,6 +422,34 @@ fn civil_date(days: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ranks_fall_between_their_neighbours() {
+        let spread = rank::spread(3);
+        assert!(spread.windows(2).all(|w| w[0] < w[1]) && spread.iter().all(|r| rank::valid(r)));
+        let cases = [
+            ("", None),
+            ("", Some("1")),
+            ("9z", Some("a")),
+            ("a", Some("a1")),
+            ("zz", None),
+            ("az", Some("b")),
+        ];
+        for (a, b) in cases {
+            let r = rank::between(a, b);
+            assert!(
+                r.as_str() > a && b.is_none_or(|b| r.as_str() < b) && rank::valid(&r),
+                "{a} {b:?} -> {r}"
+            );
+        }
+        // Repeated inserts at the same spot keep working.
+        let (mut lo, hi) = (String::from("a"), String::from("b"));
+        for _ in 0..200 {
+            let r = rank::between(&lo, Some(&hi));
+            assert!(r > lo && r < hi && rank::valid(&r));
+            lo = r;
+        }
+    }
 
     #[test]
     fn slugs_and_dates() {

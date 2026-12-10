@@ -182,3 +182,64 @@ fn adds_moves_limits_and_deletes_columns() {
     Config::delete_status(&repo.0, "blocked").unwrap();
     assert_eq!(repo.ids(), ["todo", "in-progress", "review", "done"]);
 }
+
+#[test]
+fn moves_cards_between_and_within_columns() {
+    let repo = Repo::copy_of_demo("move");
+    let order = |status: &str| -> Vec<String> {
+        let board = repo.config().load_board(&repo.0, "main").unwrap();
+        board
+            .cards
+            .into_iter()
+            .filter(|c| c.status == status)
+            .map(|c| c.id)
+            .collect()
+    };
+    assert_eq!(order("todo"), ["TL-3", "TL-5"]);
+    let before =
+        fs::read_to_string(repo.0.join(".tasklode/boards/main/TL-2-login-form.md")).unwrap();
+
+    // TL-2 (in-progress, has a rank) goes to the top of todo.
+    repo.config()
+        .move_card(&repo.0, "main", "TL-2", "todo", Some("TL-3"))
+        .unwrap();
+    assert_eq!(order("todo"), ["TL-2", "TL-3", "TL-5"]);
+    assert!(order("in-progress").is_empty());
+    let after =
+        fs::read_to_string(repo.0.join(".tasklode/boards/main/TL-2-login-form.md")).unwrap();
+    // Only task_status and rank change and updated is added; the rest is untouched.
+    let without_updated: String = after
+        .split_inclusive('\n')
+        .filter(|l| !l.starts_with("updated: "))
+        .collect();
+    let rank = after.lines().find(|l| l.starts_with("rank: ")).unwrap();
+    let expected = before
+        .replace("task_status: in-progress\n", "task_status: todo\n")
+        .replace("rank: \"0|i00000\"", rank);
+    assert_eq!(without_updated, expected);
+    assert!(after.contains("\nupdated: \""));
+    let body = |t: &str| t.split_once("\n---\n").unwrap().1.to_owned();
+    assert_eq!(body(&before), body(&after));
+
+    // Reorder inside the column, then to the end.
+    repo.config()
+        .move_card(&repo.0, "main", "TL-5", "todo", Some("TL-2"))
+        .unwrap();
+    assert_eq!(order("todo"), ["TL-5", "TL-2", "TL-3"]);
+    repo.config()
+        .move_card(&repo.0, "main", "TL-5", "todo", None)
+        .unwrap();
+    assert_eq!(order("todo"), ["TL-2", "TL-3", "TL-5"]);
+
+    for (id, status, before) in [
+        ("TL-9", "todo", None),
+        ("TL-5", "later", None),
+        ("TL-5", "todo", Some("TL-1")),
+    ] {
+        assert!(
+            repo.config()
+                .move_card(&repo.0, "main", id, status, before)
+                .is_err()
+        );
+    }
+}

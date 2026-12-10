@@ -30,7 +30,7 @@ assignees: ["@coder-bot"]
 priority: high
 tags: [observability, backups]
 due: 2026-12-20
-rank: "0|hzzzzz"
+rank: hzzzzz
 related:
   - "docs/adr/0007-backup-alerts.md"
 created: 2026-12-10
@@ -62,7 +62,7 @@ Command output, test results, links to commits — required by some rules before
 | `priority` | no | yes | one of the priorities in `config.yml` |
 | `tags` | no | yes | free labels; optional allow-list in `config.yml` |
 | `due` | no | yes | ISO date |
-| `rank` | no | yes | order inside a column (lexicographic rank string) |
+| `rank` | no | yes | order inside a column: base-36 text (`0-9a-z`) compared as text; moving a card changes only its own rank, unless cards in the target column have no usable rank — then they get evenly spaced ranks once |
 | `related` | no | yes | links to docs, ADRs, other tasks (repository-relative paths or IDs) |
 | `blocked_by` | no | yes | task IDs this task waits for |
 | `archived` | no | yes | `true` hides the task from the board; the file stays where it is |

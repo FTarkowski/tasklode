@@ -15,6 +15,7 @@
 - [ ] `tasklode serve` — opens the board for the current repository on `localhost`
 - [ ] Board view: columns from `config.yml`, cards with title, assignees, priority, tags, due date
 - [ ] Drag and drop between columns and within a column (`rank`) → file written immediately
+- [ ] Edit lock: padlock in the top bar (per browser) and `tasklode serve --read-only`
 - [ ] Card editor: title, description, tags, priority, assignees (from `users.yml`), notes (append)
 - [ ] Create and archive tasks (`+` in a column, "Archive all" in the column menu)
 - [ ] Column menu: edit details, work-in-progress limit, hide from view, delete when empty, move left/right; add column
@@ -58,6 +59,8 @@
 - Desktop app (Tauri) using the same core
 - Plugins for custom fields and rules
 - Obsidian plugin that shows the same board
+- Theme editor: adjust a theme or create your own (dark and light)
+- Board-level lock in `config.yml` (`locked: true`) that blocks changes for everyone, CLI and agents included — to consider together with the v1 rules engine
 
 ## Development paths (choices to revisit)
 
