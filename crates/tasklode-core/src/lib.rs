@@ -1,0 +1,118 @@
+//! Task files: Markdown with a YAML frontmatter block.
+
+use std::fmt;
+
+/// A task file split into parts that are written back exactly as read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TaskFile {
+    /// Optional BOM and the opening `---` line, including its line ending.
+    head: String,
+    /// Raw YAML between the delimiter lines.
+    frontmatter: String,
+    /// The closing `---` line, including its line ending (if any).
+    close: String,
+    /// Everything after the closing line.
+    body: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ParseError {
+    /// The file does not start with a `---` line.
+    MissingFrontmatter,
+    /// The opening `---` has no matching closing line.
+    UnclosedFrontmatter,
+}
+
+impl fmt::Display for ParseError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::MissingFrontmatter => "file does not start with a '---' frontmatter line",
+            Self::UnclosedFrontmatter => "frontmatter has no closing '---' line",
+        })
+    }
+}
+
+impl std::error::Error for ParseError {}
+
+impl TaskFile {
+    pub fn parse(src: &str) -> Result<Self, ParseError> {
+        let mut lines = src.split_inclusive('\n');
+        let first = lines.next().ok_or(ParseError::MissingFrontmatter)?;
+        if !is_delimiter(first.strip_prefix('\u{feff}').unwrap_or(first)) {
+            return Err(ParseError::MissingFrontmatter);
+        }
+        let mut pos = first.len();
+        for line in lines {
+            if is_delimiter(line) {
+                return Ok(Self {
+                    head: first.to_owned(),
+                    frontmatter: src[first.len()..pos].to_owned(),
+                    close: line.to_owned(),
+                    body: src[pos + line.len()..].to_owned(),
+                });
+            }
+            pos += line.len();
+        }
+        Err(ParseError::UnclosedFrontmatter)
+    }
+
+    pub fn frontmatter(&self) -> &str {
+        &self.frontmatter
+    }
+
+    pub fn body(&self) -> &str {
+        &self.body
+    }
+
+    /// The file contents to write to disk.
+    pub fn to_text(&self) -> String {
+        [&*self.head, &self.frontmatter, &self.close, &self.body].concat()
+    }
+}
+
+fn is_delimiter(line: &str) -> bool {
+    line.trim_end_matches(['\n', '\r']) == "---"
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn splits_frontmatter_and_body() {
+        let f = TaskFile::parse("---\nid: TL-1\n---\n# Hi\n---\n").unwrap();
+        assert_eq!(f.frontmatter(), "id: TL-1\n");
+        assert_eq!(f.body(), "# Hi\n---\n");
+    }
+
+    #[test]
+    fn handles_crlf_bom_and_no_trailing_newline() {
+        let src = "\u{feff}---\r\nid: TL-1\r\n---";
+        let f = TaskFile::parse(src).unwrap();
+        assert_eq!(f.frontmatter(), "id: TL-1\r\n");
+        assert_eq!(f.body(), "");
+        assert_eq!(f.to_text(), src);
+    }
+
+    #[test]
+    fn empty_frontmatter() {
+        assert_eq!(TaskFile::parse("---\n---\n").unwrap().frontmatter(), "");
+    }
+
+    #[test]
+    fn rejects_files_without_frontmatter() {
+        assert_eq!(TaskFile::parse(""), Err(ParseError::MissingFrontmatter));
+        assert_eq!(
+            TaskFile::parse("# Title\n"),
+            Err(ParseError::MissingFrontmatter)
+        );
+        assert_eq!(
+            TaskFile::parse(" ---\n---\n"),
+            Err(ParseError::MissingFrontmatter)
+        );
+        assert_eq!(
+            TaskFile::parse("---\nid: 1\n"),
+            Err(ParseError::UnclosedFrontmatter)
+        );
+    }
+}

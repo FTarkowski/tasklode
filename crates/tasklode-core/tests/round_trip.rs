@@ -1,0 +1,23 @@
+//! Exit criterion of Milestone 0: every corpus file is written back byte-for-byte.
+
+use std::fs;
+use tasklode_core::TaskFile;
+
+#[test]
+fn corpus_round_trips_byte_for_byte() {
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/corpus");
+    let mut count = 0;
+    for entry in fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        let src = fs::read_to_string(&path).unwrap();
+        let file = TaskFile::parse(&src).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        assert_eq!(
+            file.to_text(),
+            src,
+            "{} changed on round trip",
+            path.display()
+        );
+        count += 1;
+    }
+    assert!(count >= 8, "corpus has only {count} files");
+}

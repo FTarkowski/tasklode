@@ -1,0 +1,8 @@
+[package]
+name = "tasklode-core"
+version = "0.0.0"
+description = "Task file model for Tasklode"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false

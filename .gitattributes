@@ -1,0 +1,2 @@
+# Corpus files must keep their exact bytes (CRLF, BOM, no final newline)
+crates/tasklode-core/tests/corpus/** -text
