@@ -1,0 +1,12 @@
+# Decision records
+
+Short records of decisions that shape Tasklode. New decision = new file, numbered; superseded records stay and link to their successor.
+
+| # | Decision | Status |
+|---|---|---|
+| [0001](0001-markdown-files-are-the-source-of-truth.md) | Markdown files are the only source of truth | accepted |
+| [0002](0002-git-is-the-database-and-audit-log.md) | Git is the database and the audit log | accepted |
+| [0003](0003-rust-core-react-ui-single-binary.md) | Rust core, React + TypeScript UI, single binary | accepted |
+| [0004](0004-interactive-board-from-the-mvp.md) | The board is interactive from the MVP; git automation comes in v1 | accepted |
+| [0005](0005-task-status-field-name.md) | Task status lives in `task_status`, not `status` | accepted |
+| [0006](0006-owner-controlled-open-source.md) | Open source (MIT) with owner-controlled contributions | accepted |
