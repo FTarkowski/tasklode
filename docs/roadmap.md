@@ -5,8 +5,8 @@
 ## Milestone 0 — Foundations (before code)
 
 - [x] Task file format v0.1 agreed ([task-format.md](task-format.md))
-- [ ] Rust workspace + React app skeleton, CI (build, `cargo clippy`, `cargo test`, frontend lint/tests)
-- [ ] Round-trip test corpus: tricky frontmatter (comments, key order, unknown fields, multiline strings), bodies with code blocks
+- [x] Rust workspace + React app skeleton, CI (build, `cargo clippy`, `cargo test`, frontend lint/tests)
+- [x] Round-trip test corpus: tricky frontmatter (comments, key order, unknown fields, multiline strings), bodies with code blocks
 
 **Exit criteria:** parsing then writing any file from the corpus without edits produces identical bytes.
 
