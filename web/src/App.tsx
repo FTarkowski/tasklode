@@ -1,12 +1,15 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { SelectHTMLAttributes } from 'react'
-import { getBoard, getBoards } from './api.ts'
-import type { Board, BoardSummary } from './api.ts'
+import { getBoard, getBoards, moveCard } from './api.ts'
+import type { Board, BoardSummary, CardMove } from './api.ts'
 import ActionMenu from './ActionMenu.tsx'
 import BoardView from './BoardView.tsx'
-import { AlertIcon, ChevronDownIcon, ReloadIcon, SearchIcon } from './icons.tsx'
+import { applyCardMove } from './cardMove.ts'
+import { AlertIcon, ChevronDownIcon, LockIcon, ReloadIcon, SearchIcon } from './icons.tsx'
 
 type LoadResult<T> = { data: T } | { error: string }
+
+const lockStorageKey = 'tasklode-edit-locked'
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : 'An unexpected error occurred.'
@@ -27,6 +30,36 @@ function storedHiddenColumns(boardId: string): string[] {
 
 function queryFromUrl(): string {
   return new URLSearchParams(location.search).get('q') ?? ''
+}
+
+function storedEditLock(): boolean {
+  try {
+    return localStorage.getItem(lockStorageKey) === 'true'
+  } catch {
+    return false
+  }
+}
+
+function ReloadButton({ loading, onClick }: { loading: boolean; onClick: () => void }) {
+  const [finishing, setFinishing] = useState(loading)
+
+  return (
+    <button
+      className="icon-button reload-button"
+      type="button"
+      aria-label="Reload board"
+      title="Reload board"
+      aria-busy={loading}
+      data-animating={loading || finishing}
+      onClick={onClick}
+      onAnimationStart={() => setFinishing(true)}
+      onAnimationIteration={() => {
+        if (!loading) setFinishing(false)
+      }}
+    >
+      <ReloadIcon />
+    </button>
+  )
 }
 
 function ToolbarSelect(props: SelectHTMLAttributes<HTMLSelectElement>) {
@@ -86,7 +119,13 @@ export default function App() {
   const [preferredBoardId, setPreferredBoardId] = useState<string>()
   const [reload, setReload] = useState(0)
   const [refresh, setRefresh] = useState(0)
-  const [boardResult, setBoardResult] = useState<{ id: string; reload: number; data?: Board; error?: string } | null>(null)
+  const [boardResult, setBoardResult] = useState<{
+    id: string; reload: number; refresh: number; data?: Board; error?: string
+  } | null>(null)
+  const [editLocked, setEditLocked] = useState(storedEditLock)
+  const [pendingMove, setPendingMove] = useState<{ boardId: string; move: CardMove } | null>(null)
+  const pendingMoveRef = useRef(false)
+  const [moveError, setMoveError] = useState<{ boardId: string; message: string } | null>(null)
   const [showProblems, setShowProblems] = useState(false)
   const [query, setQuery] = useState(queryFromUrl)
   const [hiddenByBoard, setHiddenByBoard] = useState(() => new Map<string, string[]>())
@@ -109,7 +148,7 @@ export default function App() {
     return () => controller.abort()
   }, [reload])
 
-  const boards = result?.reload === reload ? result.value : null
+  const boards = result?.value ?? null
   const options = boards && 'data' in boards ? boards.data : []
   const boardId = (options.find(({ id }) => id === preferredBoardId) ?? options[0])?.id
 
@@ -120,14 +159,15 @@ export default function App() {
     const { signal } = controller
     getBoard(boardId, signal).then(
       (data) => {
-        if (!signal.aborted) setBoardResult({ id: boardId, reload, data })
+        if (!signal.aborted) setBoardResult({ id: boardId, reload, refresh, data })
       },
       (failure: unknown) => {
         if (signal.aborted) return
         setBoardResult((previous) => ({
           id: boardId,
           reload,
-          data: previous?.id === boardId && previous.reload === reload ? previous.data : undefined,
+          refresh,
+          data: previous?.id === boardId ? previous.data : undefined,
           error: errorMessage(failure),
         }))
       },
@@ -135,8 +175,18 @@ export default function App() {
     return () => controller.abort()
   }, [boardId, reload, refresh])
 
-  const currentBoard = boardResult?.id === boardId && boardResult?.reload === reload ? boardResult : null
-  const board = currentBoard?.data
+  const currentBoard = boardResult?.id === boardId ? boardResult : null
+  const loadedBoard = currentBoard?.data
+  const board = useMemo(() => {
+    if (!loadedBoard || pendingMove?.boardId !== loadedBoard.id) return loadedBoard
+    return { ...loadedBoard, cards: applyCardMove(loadedBoard.cards, pendingMove.move) }
+  }, [loadedBoard, pendingMove])
+  const loading = result?.reload !== reload || (boardId !== undefined && (
+    currentBoard?.reload !== reload || currentBoard?.refresh !== refresh
+  ))
+  const readOnly = board?.read_only === true
+  const locked = editLocked || readOnly
+  const lockLabel = readOnly ? 'The server is read-only' : locked ? 'Unlock editing' : 'Lock editing'
   const invalidFiles = board?.invalid ?? []
   const hidden = boardId === undefined ? [] : hiddenByBoard.get(boardId) ?? storedHiddenColumns(boardId)
   const hiddenColumns = board?.columns.filter(({ id }) => hidden.includes(id)) ?? []
@@ -173,6 +223,45 @@ export default function App() {
     const timeout = window.setTimeout(() => setHighlighted(null), 1600)
     return () => window.clearTimeout(timeout)
   }, [hasHighlightedCard, highlighted])
+
+  useEffect(() => {
+    if (!moveError) return
+
+    const timeout = window.setTimeout(() => setMoveError(null), 4200)
+    return () => window.clearTimeout(timeout)
+  }, [moveError])
+
+  function toggleEditLock() {
+    const next = !editLocked
+    setEditLocked(next)
+    try {
+      localStorage.setItem(lockStorageKey, String(next))
+    } catch {
+      // The preference still applies for this page.
+    }
+  }
+
+  async function saveMove(move: CardMove) {
+    if (!boardId || locked || loading || pendingMoveRef.current) return
+    pendingMoveRef.current = true
+    setMoveError(null)
+    setPendingMove({ boardId, move })
+
+    try {
+      await moveCard(boardId, move)
+      setBoardResult((previous) => {
+        if (previous?.id !== boardId || !previous.data) return previous
+        const data = previous.data
+        return { ...previous, data: { ...data, cards: applyCardMove(data.cards, move) } }
+      })
+      setRefresh((count) => count + 1)
+    } catch (failure) {
+      setMoveError({ boardId, message: errorMessage(failure) })
+    } finally {
+      pendingMoveRef.current = false
+      setPendingMove(null)
+    }
+  }
 
   function updateQuery(value: string) {
     setQuery(value)
@@ -214,18 +303,25 @@ export default function App() {
             </ToolbarSelect>
           )}
           <ThemeControls />
-          <button
-            className="icon-button"
-            type="button"
-            aria-label="Reload board"
-            title="Reload board"
+          <ReloadButton
+            loading={loading}
             onClick={() => {
               setReload((count) => count + 1)
               setShowProblems(false)
             }}
+          />
+          <button
+            className="icon-button lock-button"
+            type="button"
+            aria-label="Lock editing"
+            aria-pressed={locked}
+            title={lockLabel}
+            disabled={readOnly}
+            onClick={toggleEditLock}
           >
-            <ReloadIcon />
+            <LockIcon locked={locked} />
           </button>
+          {locked && <span className="lock-indicator">{readOnly ? 'Read-only' : 'Locked'}</span>}
           {hiddenColumns.length > 0 && (
             <ActionMenu
               label={`${hiddenColumns.length} hidden`}
@@ -303,6 +399,8 @@ export default function App() {
         <BoardView
           key={board.id}
           board={board}
+          locked={locked}
+          dragDisabled={loading || pendingMove !== null}
           query={query}
           hidden={hidden}
           highlightedId={highlightedId}
@@ -311,9 +409,11 @@ export default function App() {
             setRefresh((count) => count + 1)
           }}
           onHide={(id) => updateHidden(id, true)}
+          onMove={saveMove}
           removalFocus={() => filterRef.current}
         />
       )}
+      {moveError && moveError.boardId === boardId && <p className="move-toast" role="alert">{moveError.message}</p>}
     </main>
   )
 }

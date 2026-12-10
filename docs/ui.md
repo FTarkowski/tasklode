@@ -30,7 +30,7 @@ From a 360 px phone to a wide desktop. Columns keep their width and snap while s
 
 ### Motion
 
-Light and quick: 120–200 ms ease-out transitions on hover and focus (at most a 1 px lift), fade/slide for popovers and lists, a short staggered fade-in of cards, smooth theme changes. Everything non-essential is off with `prefers-reduced-motion`.
+Light and quick: 120–200 ms ease-out transitions on hover and focus (at most a 1 px lift), fade/slide for popovers and lists, a short staggered fade-in of cards, smooth theme changes; the refresh icon spins while the board reloads. Everything non-essential is off with `prefers-reduced-motion`.
 
 ### Controls
 
@@ -43,6 +43,14 @@ Each column header has two icon buttons, like a GitHub Projects board:
 
 An "Add column" placeholder follows the last column.
 
+### Moving cards
+
+Cards are dragged like on a GitHub Projects board: within a column or to another one. The original slot stays as a dimmed placeholder, a translucent copy follows the pointer and an accent line marks the drop position. The card moves at once; if the server refuses, it goes back and the message is shown. Touch needs a short press (so scrolling still works); keyboard: focus a card, Space or Enter to pick it up, arrows to move, Space or Enter to drop, Esc to cancel. With a filter on, a card lands right after its visible neighbour; hidden cards keep their order. A move writes only the card's own file (status, `rank`, `updated`).
+
+### Edit lock
+
+The padlock in the top bar locks editing in this browser: no dragging, no adding, and only non-writing column actions. `tasklode serve --read-only` locks it for everyone using that server, and every change is refused by the server too.
+
 ### Filter bar
 
 A full-width input under the top bar filters the loaded board (press `/` to focus, `Esc` to clear). Free words match ID, title, tags and assignees; fields narrow it down: `tag:ui`, `assignee:@anna`, `priority:high`, `status:review`, `due:overdue`, `due:none`; a leading `-` negates (`-tag:ui`); values with spaces go in quotes. The query is kept in the URL (`?q=`), so a filtered board can be shared as a link.
@@ -53,7 +61,7 @@ Every theme has a dark and a light variant. The default follows the system setti
 
 | Theme | Variants | Character |
 |---|---|---|
-| **Tasklode** (default) | Tasklode Dark, Tasklode Light | neutral graphite greys without a blue tint, green accent |
+| **Tasklode** (default) | Tasklode Dark, Tasklode Light | neutral graphite greys without a blue tint, neutral accent (light grey on dark, near-black on light) |
 | **GitHub** | GitHub Dark, GitHub Light | colors of GitHub's Primer design system, blue accent |
 
 Themes are sets of CSS custom properties; components use only the variables, never raw colors. Adding a theme means adding one block of variables.
@@ -68,7 +76,7 @@ Themes are sets of CSS custom properties; components use only the variables, nev
 | `--border` | `#2e3034` | `#e3e4e8` | `#3d444d` | `#d1d9e0` |
 | `--text` | `#f2f2f3` | `#1b1c1f` | `#f0f6fc` | `#1f2328` |
 | `--muted` | `#9b9ca3` | `#62646b` | `#9198a1` | `#59636e` |
-| `--accent` | `#3fb950` | `#1a7f37` | `#4493f8` | `#0969da` |
+| `--accent` | `#e4e4e7` | `#27272a` | `#4493f8` | `#0969da` |
 | `--danger` | `#f85149` | `#cf222e` | `#f85149` | `#d1242f` |
 | `--warning` | `#d29922` | `#9a6700` | `#d29922` | `#9a6700` |
 

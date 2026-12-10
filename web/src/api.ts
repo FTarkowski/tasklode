@@ -62,7 +62,14 @@ export interface CreatedTask {
   path: string
 }
 
+export interface CardMove {
+  id: string
+  status: string
+  before: string | null
+}
+
 export interface Board extends BoardSummary {
+  read_only: boolean
   columns: BoardColumn[]
   cards: Card[]
   invalid: InvalidFile[]
@@ -116,6 +123,10 @@ export async function deleteStatus(id: string): Promise<void> {
 
 export async function moveStatus(id: string, direction: MoveDirection): Promise<void> {
   await write(`/api/statuses/${encodeURIComponent(id)}/move`, 'POST', { direction })
+}
+
+export async function moveCard(boardId: string, move: CardMove): Promise<void> {
+  await write(`/api/boards/${encodeURIComponent(boardId)}/move`, 'POST', move)
 }
 
 export async function archiveColumn(boardId: string, status: string): Promise<{ archived: number }> {

@@ -22,6 +22,15 @@ export function ReloadIcon() {
   return <Icon><path d="M14 2.5v4h-4M14 6.5a6 6 0 1 0-.8 4.7" /></Icon>
 }
 
+export function LockIcon({ locked }: { locked: boolean }) {
+  return (
+    <Icon>
+      <rect x="3" y="7" width="10" height="7" rx="1" />
+      <path d={locked ? 'M5.5 7V4.5a2.5 2.5 0 0 1 5 0V7' : 'M5.5 7V4.5a2.5 2.5 0 0 1 4.7-1.2'} />
+    </Icon>
+  )
+}
+
 export function MoreIcon() {
   return <Icon><path d="M3 8h.01M8 8h.01M13 8h.01" strokeWidth="2.5" /></Icon>
 }

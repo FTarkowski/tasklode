@@ -10,7 +10,8 @@
   --border: light-dark(#e3e4e8, #2e3034);
   --text: light-dark(#1b1c1f, #f2f2f3);
   --muted: light-dark(#62646b, #9b9ca3);
-  --accent: light-dark(#1a7f37, #3fb950);
+  --accent: light-dark(#27272a, #e4e4e7);
+  --on-accent: light-dark(#fafafa, #18181b);
   --danger: light-dark(#cf222e, #f85149);
   --warning: light-dark(#9a6700, #d29922);
   --color-gray: light-dark(#62646b, #9b9ca3);
@@ -32,6 +33,7 @@
   --text: light-dark(#1f2328, #f0f6fc);
   --muted: light-dark(#59636e, #9198a1);
   --accent: light-dark(#0969da, #4493f8);
+  --on-accent: light-dark(#ffffff, #0d1117);
   --danger: light-dark(#d1242f, #f85149);
   --warning: light-dark(#9a6700, #d29922);
   --color-gray: light-dark(#59636e, #9198a1);
@@ -164,6 +166,20 @@ button:disabled {
 
 .icon-button {
   inline-size: 28px;
+}
+
+.lock-button[aria-pressed='true'] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.lock-indicator {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.reload-button[data-animating='true'] svg {
+  animation: reload-turn 700ms linear infinite;
 }
 
 .problems-toggle {
@@ -334,13 +350,34 @@ button.danger-action {
 
 .cards {
   display: flex;
+  flex: 1;
   flex-direction: column;
   gap: 4px;
   min-block-size: 0;
   margin: 0;
   overflow-y: auto;
-  padding: 5px 6px 6px;
+  padding: 5px 6px 14px;
   list-style: none;
+}
+
+.card-slot, .drop-tail {
+  position: relative;
+  flex: none;
+}
+
+.card-slot[data-shift='true'] > .card {
+  transform: translateY(8px);
+}
+
+.card-slot[data-drop-line='true']::before, .drop-tail[data-drop-line='true']::before {
+  position: absolute;
+  z-index: 1;
+  inset: -3px 0 auto;
+  block-size: 2px;
+  border-radius: 1px;
+  background: var(--accent);
+  pointer-events: none;
+  content: '';
 }
 
 .card {
@@ -352,6 +389,27 @@ button.danger-action {
   border-radius: 4px;
   background: var(--card);
   animation: card-in var(--motion-duration) ease-out backwards;
+}
+
+.card[data-sortable='true'] {
+  cursor: grab;
+  touch-action: manipulation;
+}
+
+.card[data-placeholder='true'] {
+  border-style: dashed;
+  background: var(--column);
+  animation: none;
+}
+
+.card[data-placeholder='true'] > * {
+  opacity: 0.45;
+}
+
+.drag-copy {
+  overflow-wrap: anywhere;
+  opacity: 0.84;
+  animation: none;
 }
 
 .card-heading {
@@ -411,6 +469,22 @@ button.danger-action {
 
 .notice {
   margin: 8px 12px 0;
+}
+
+.move-toast {
+  position: fixed;
+  z-index: 2;
+  inset: auto 12px 12px auto;
+  max-inline-size: min(320px, calc(100% - 24px));
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-inline-start: 2px solid var(--danger);
+  border-radius: 4px;
+  background: var(--card);
+  color: var(--text);
+  font-size: 12px;
+  white-space: pre-wrap;
+  animation: panel-in var(--motion-duration) ease-out;
 }
 
 .error, .problems {
@@ -555,7 +629,7 @@ button.danger-action {
 
 .color-options input:checked + .color-option {
   border-color: var(--accent);
-  background: var(--column);
+  background: color-mix(in srgb, var(--column), var(--accent) 10%);
 }
 
 .color-options input:focus-visible + .color-option {
@@ -585,15 +659,21 @@ button.danger-action {
   gap: 6px;
 }
 
-.save-column {
+.editor-actions .save-column, .editor-actions .save-column:enabled:is(:hover, :focus-visible) {
   border-color: var(--accent);
-  color: var(--text);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.editor-field :is(input, textarea, select):focus-visible {
+  border-color: var(--accent);
 }
 
 :where(:root, .toolbar, .column, .column-heading, .card, .status-dot, .notice, .problems, .column-editor,
   .action-menu, .filter-bar, button, select, .color-option, .editor-field input, .editor-field textarea) {
   transition: background-color var(--motion-duration) ease-out, border-color var(--motion-duration) ease-out,
-    color var(--motion-duration) ease-out, translate var(--motion-duration) ease-out;
+    color var(--motion-duration) ease-out, translate var(--motion-duration) ease-out,
+    transform var(--motion-duration) ease-out, opacity var(--motion-duration) ease-out;
 }
 
 button:enabled:focus-visible, select:focus-visible {
@@ -601,8 +681,8 @@ button:enabled:focus-visible, select:focus-visible {
   background: var(--card);
 }
 
-.card:focus-within {
-  border-color: var(--muted);
+.card:focus-visible, .cards:focus-visible {
+  outline-offset: -2px;
 }
 
 .card.highlighted-card {
@@ -616,7 +696,7 @@ button:enabled:focus-visible, select:focus-visible {
     background: var(--column);
   }
 
-  .card:hover {
+  .columns:not([data-dragging='true']) .card:hover {
     border-color: var(--muted);
     background: color-mix(in srgb, var(--card), var(--text) 3%);
     translate: 0 -1px;
@@ -639,6 +719,14 @@ button:enabled:focus-visible, select:focus-visible {
   from { opacity: 0; }
 }
 
+@keyframes reload-turn {
+  to { transform: rotate(1turn); }
+}
+
+@keyframes reload-pulse {
+  50% { opacity: 0.65; }
+}
+
 @media (max-width: 600px) {
   .columns {
     scroll-padding-inline: 12px;
@@ -647,6 +735,10 @@ button:enabled:focus-visible, select:focus-visible {
 
   .column, .add-column {
     scroll-snap-align: start;
+  }
+
+  .columns[data-dragging='true'] {
+    scroll-snap-type: none;
   }
 }
 
@@ -671,8 +763,12 @@ button:enabled:focus-visible, select:focus-visible {
     animation: none;
   }
 
-  .card:hover, button:enabled:hover {
+  .columns:not([data-dragging='true']) .card:hover, button:enabled:hover {
     translate: none;
+  }
+
+  .reload-button[data-animating='true'] svg {
+    animation-name: reload-pulse;
   }
 }
 

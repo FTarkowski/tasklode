@@ -1,13 +1,17 @@
-import { Fragment, useLayoutEffect, useRef, useState } from 'react'
+import { Fragment, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
+import { DragDropProvider, DragOverlay, useDroppable } from '@dnd-kit/react'
+import { useSortable } from '@dnd-kit/react/sortable'
 import { archiveColumn, deleteStatus, moveStatus } from './api.ts'
-import type { Board, BoardColumn as Column, Card, MoveDirection } from './api.ts'
+import type { Board, BoardColumn as Column, Card, CardMove, MoveDirection } from './api.ts'
 import ActionMenu from './ActionMenu.tsx'
+import { dropSlot, resolveCardMove } from './cardMove.ts'
 import ColumnEditor from './ColumnEditor.tsx'
 import EditorDialog from './EditorDialog.tsx'
 import { createCardFilter } from './filter.ts'
 import { MoreIcon, PlusIcon } from './icons.tsx'
 import TaskEditor from './TaskEditor.tsx'
+import { boardPlugins, boardSensors, useBoardDrag } from './useBoardDrag.ts'
 
 const dueDateFormat = new Intl.DateTimeFormat('en-US', {
   month: 'short',
@@ -22,12 +26,11 @@ function localDate(): string {
   return `${date.getFullYear()}-${month}-${day}`
 }
 
-function TaskCard({ card, today, index, highlighted }: {
-  card: Card
-  today: string
-  index: number
-  highlighted: boolean
-}) {
+function statusStyle(color: Column['color']): CSSProperties {
+  return { '--status': color?.startsWith('#') ? color : `var(--color-${color ?? 'gray'})` } as CSSProperties
+}
+
+function CardContent({ card, today }: { card: Card; today: string }) {
   const overdue = card.due !== null && card.due < today
   const dueDate = card.due ? new Date(`${card.due}T00:00:00Z`) : null
   const details = [
@@ -47,7 +50,7 @@ function TaskCard({ card, today, index, highlighted }: {
   ].filter(({ content }) => content)
 
   return (
-    <li className={highlighted ? 'card highlighted-card' : 'card'} style={{ animationDelay: `${Math.min(index, 6) * 8}ms` }}>
+    <>
       <div className="card-heading">
         <span className="card-id">
           <span className="status-dot" aria-hidden="true" />
@@ -71,34 +74,77 @@ function TaskCard({ card, today, index, highlighted }: {
           ))}
         </p>
       )}
+    </>
+  )
+}
+
+function TaskCard({ card, today, index, highlighted, disabled, placeholder, shift, drop, instructionsId }: {
+  card: Card
+  today: string
+  index: number
+  highlighted: boolean
+  disabled: boolean
+  placeholder: boolean
+  shift: boolean
+  drop: boolean
+  instructionsId: string
+}) {
+  // Keep the source slot in place and let the board render the projected gap.
+  const { ref } = useSortable({
+    id: card.id, index, group: card.status, type: 'card', accept: 'card', disabled, plugins: [], transition: null,
+  })
+
+  return (
+    <li className="card-slot" data-task-slot={card.id} data-drop-line={drop} data-shift={shift}>
+      <div
+        ref={ref}
+        className={highlighted ? 'card highlighted-card' : 'card'}
+        style={{ animationDelay: `${Math.min(index, 6) * 8}ms` }}
+        tabIndex={0}
+        role={disabled ? undefined : 'button'}
+        aria-describedby={disabled ? undefined : instructionsId}
+        aria-pressed={disabled ? undefined : placeholder}
+        data-card-id={card.id}
+        data-sortable={!disabled}
+        data-placeholder={placeholder}
+      >
+        <CardContent card={card} today={today} />
+      </div>
     </li>
   )
 }
 
 function BoardColumn({
-  board, column, index, cards, matches, today, highlightedId, onSaved, onHide, removalFocus,
+  board, column, index, cards, visibleCards, today, highlightedId, locked, dragDisabled, previewId, dropIndex,
+  instructionsId, onSaved, onHide, removalFocus,
 }: {
   board: Board
   column: Column
   index: number
   cards: Card[]
-  matches: (card: Card) => boolean
+  visibleCards: Card[]
   today: string
   highlightedId?: string
+  locked: boolean
+  dragDisabled: boolean
+  previewId?: string
+  dropIndex?: number
+  instructionsId: string
   onSaved: (createdId?: string) => void
   onHide: () => void
   removalFocus: () => HTMLElement | null
 }) {
-  const [dialog, setDialog] = useState<{ kind: 'edit' | 'task' | 'archive' | 'delete'; trigger: HTMLButtonElement }>()
+  const [openDialog, setDialog] = useState<{ kind: 'edit' | 'task' | 'archive' | 'delete'; trigger: HTMLButtonElement }>()
   const [moving, setMoving] = useState(false)
   const [moveError, setMoveError] = useState<string>()
   const moveTrigger = useRef<HTMLButtonElement>(null)
-  const visibleCards = cards.filter(matches)
   const count = visibleCards.length
   const { limit, name } = column
-  const color = column.color ?? 'gray'
-  const status = color.startsWith('#') ? color : `var(--color-${color})`
+  const { ref } = useDroppable({ id: `column:${column.id}`, accept: 'card', disabled: dragDisabled })
   const overLimit = limit !== null && count > limit
+  const dialog = locked ? undefined : openDialog
+  const hideAction = { label: 'Hide from view', run: onHide }
+  if (locked && openDialog) setDialog(undefined)
 
   useLayoutEffect(() => {
     if (document.activeElement === document.body) moveTrigger.current?.focus({ preventScroll: true })
@@ -121,7 +167,7 @@ function BoardColumn({
   }
 
   return (
-    <section className="column" style={{ '--status': status } as CSSProperties}>
+    <section className="column" style={statusStyle(column.color)}>
       <header className="column-heading">
         <div className="column-title">
           <span className="status-dot" aria-hidden="true" />
@@ -141,10 +187,10 @@ function BoardColumn({
             <ActionMenu
               label={`Actions for column: ${name}`}
               className="icon-button"
-              groups={[
+              groups={locked ? [{ label: 'Column', actions: [hideAction] }] : [
                 { label: 'Column', actions: [
                   { label: 'Edit details', run: (trigger) => setDialog({ kind: 'edit', trigger }) },
-                  { label: 'Hide from view', run: onHide },
+                  hideAction,
                   { label: 'Delete', danger: true, run: (trigger) => setDialog({ kind: 'delete', trigger }) },
                 ] },
                 { label: 'Items', actions: [
@@ -158,16 +204,18 @@ function BoardColumn({
             >
               <MoreIcon />
             </ActionMenu>
-            <button
-              className="icon-button"
-              type="button"
-              aria-haspopup="dialog"
-              aria-label={`Add task to ${name}`}
-              title={`Add task to ${name}`}
-              onClick={(event) => setDialog({ kind: 'task', trigger: event.currentTarget })}
-            >
-              <PlusIcon />
-            </button>
+            {!locked && (
+              <button
+                className="icon-button"
+                type="button"
+                aria-haspopup="dialog"
+                aria-label={`Add task to ${name}`}
+                title={`Add task to ${name}`}
+                onClick={(event) => setDialog({ kind: 'task', trigger: event.currentTarget })}
+              >
+                <PlusIcon />
+              </button>
+            )}
           </div>
         </div>
         {column.description && (
@@ -175,13 +223,25 @@ function BoardColumn({
         )}
         {moveError && <p className="editor-error" role="alert">{moveError}</p>}
       </header>
-      {count > 0 && (
-        <ul className="cards" role="list" aria-label={`${name} tasks`}>
-          {visibleCards.map((card, cardIndex) => (
-            <TaskCard key={card.path} card={card} today={today} index={cardIndex} highlighted={card.id === highlightedId} />
-          ))}
-        </ul>
-      )}
+      <ul ref={ref} className="cards" role="list" aria-label={`${name} tasks`} tabIndex={-1}
+        data-drop-column={column.id} data-column-name={name}
+      >
+        {visibleCards.map((card, cardIndex) => (
+          <TaskCard
+            key={card.path}
+            card={card}
+            today={today}
+            index={cardIndex}
+            highlighted={card.id === highlightedId}
+            disabled={dragDisabled}
+            placeholder={card.id === previewId}
+            shift={dropIndex !== undefined && cardIndex >= dropIndex && card.id !== previewId}
+            drop={cardIndex === dropIndex}
+            instructionsId={instructionsId}
+          />
+        ))}
+        <li className="drop-tail" role="presentation" aria-hidden="true" data-drop-line={dropIndex === count} />
+      </ul>
       {dialog?.kind === 'edit' && (
         <ColumnEditor column={column} trigger={dialog.trigger} onSaved={onSaved} onClose={() => setDialog(undefined)} />
       )}
@@ -223,54 +283,98 @@ function BoardColumn({
 }
 
 export default function BoardView({
-  board, query, hidden, highlightedId, onSaved, onHide, removalFocus,
+  board, query, hidden, highlightedId, locked, dragDisabled, onSaved, onHide, onMove, removalFocus,
 }: {
   board: Board
   query: string
   hidden: string[]
   highlightedId?: string
+  locked: boolean
+  dragDisabled: boolean
   onSaved: (createdId?: string) => void
   onHide: (id: string) => void
+  onMove: (move: CardMove) => Promise<void>
   removalFocus: () => HTMLElement | null
 }) {
   const [addTrigger, setAddTrigger] = useState<HTMLButtonElement>()
-  const cardsByStatus = new Map<string, Card[]>()
-  for (const card of board.cards) {
-    const cards = cardsByStatus.get(card.status)
-    if (cards) cards.push(card)
-    else cardsByStatus.set(card.status, [card])
-  }
+  const instructionsId = useId()
+  const disabled = locked || dragDisabled
+  if (locked && addTrigger) setAddTrigger(undefined)
   const today = localDate()
-  const matches = createCardFilter(query, board.columns, today)
+  const { cardsByStatus, visibleCards } = useMemo(() => {
+    const cardsByStatus = new Map<string, Card[]>()
+    const visibleCards = new Map<string, Card[]>()
+    const matches = createCardFilter(query, board.columns, today)
+    for (const card of board.cards) {
+      const cards = cardsByStatus.get(card.status)
+      if (cards) cards.push(card)
+      else cardsByStatus.set(card.status, [card])
+      if (!matches(card)) continue
+      const visible = visibleCards.get(card.status)
+      if (visible) visible.push(card)
+      else visibleCards.set(card.status, [card])
+    }
+    return { cardsByStatus, visibleCards }
+  }, [board.cards, board.columns, query, today])
+  const { boardRef, preview, announcement, dragHandlers, updateAfterScroll } = useBoardDrag({
+    cards: board.cards,
+    disabled,
+    onDrop(id, origin, position) {
+      if (hidden.includes(position.status) || visibleCards.get(origin.status)?.[origin.index]?.id !== id) return false
+      const targetCards = visibleCards.get(position.status) ?? []
+      if (position.index > targetCards.length - Number(position.status === origin.status)) return false
+      const move = resolveCardMove(id, origin, position, cardsByStatus.get(position.status) ?? [], targetCards)
+      if (!move) return false
+      void onMove(move)
+      return true
+    },
+  })
+  const draggedCard = preview && board.cards.find(({ id }) => id === preview.id)
+  const draggedColumn = preview && board.columns.find(({ id }) => id === (preview.position?.status ?? preview.origin.status))
 
   return (
-    <div className="columns" role="region" aria-label={`Board columns: ${board.id}`}>
-      {board.columns.map((column, index) => !hidden.includes(column.id) && (
-        <BoardColumn
-          key={column.id}
-          board={board}
-          column={column}
-          index={index}
-          cards={cardsByStatus.get(column.id) ?? []}
-          matches={matches}
-          today={today}
-          highlightedId={highlightedId}
-          onSaved={onSaved}
-          onHide={() => onHide(column.id)}
-          removalFocus={removalFocus}
-        />
-      ))}
-      <button
-        className="add-column"
-        type="button"
-        aria-haspopup="dialog"
-        onClick={(event) => setAddTrigger(event.currentTarget)}
+    <DragDropProvider sensors={disabled ? [] : boardSensors} plugins={boardPlugins} {...dragHandlers}>
+      <div className="columns" ref={boardRef} role="region" aria-label={`Board columns: ${board.id}`}
+        tabIndex={-1} data-dragging={preview !== null} onScrollCapture={updateAfterScroll}
       >
-        <PlusIcon /> Add column
-      </button>
-      {addTrigger && (
-        <ColumnEditor trigger={addTrigger} onSaved={onSaved} onClose={() => setAddTrigger(undefined)} />
-      )}
-    </div>
+        {board.columns.map((column, index) => !hidden.includes(column.id) && (
+          <BoardColumn
+            key={column.id}
+            board={board}
+            column={column}
+            index={index}
+            cards={cardsByStatus.get(column.id) ?? []}
+            visibleCards={visibleCards.get(column.id) ?? []}
+            today={today}
+            highlightedId={highlightedId}
+            locked={locked}
+            dragDisabled={disabled}
+            previewId={preview?.id}
+            dropIndex={preview?.position?.status === column.id ? dropSlot(preview.position, preview.origin) : undefined}
+            instructionsId={instructionsId}
+            onSaved={onSaved}
+            onHide={() => onHide(column.id)}
+            removalFocus={removalFocus}
+          />
+        ))}
+        {!locked && (
+          <button className="add-column" type="button" aria-haspopup="dialog" onClick={(event) => setAddTrigger(event.currentTarget)}>
+            <PlusIcon /> Add column
+          </button>
+        )}
+        {!locked && addTrigger && <ColumnEditor trigger={addTrigger} onSaved={onSaved} onClose={() => setAddTrigger(undefined)} />}
+      </div>
+      <DragOverlay className="drag-overlay" dropAnimation={null}>
+        {draggedCard && (
+          <div className="card drag-copy" aria-hidden="true" style={statusStyle(draggedColumn?.color ?? null)}>
+            <CardContent card={draggedCard} today={today} />
+          </div>
+        )}
+      </DragOverlay>
+      <p className="visually-hidden" id={instructionsId}>
+        Press Space or Enter to pick up this card. Use the arrow keys to move it. Press Space or Enter to drop it, or Escape to cancel.
+      </p>
+      <p className="visually-hidden" role="status" aria-live="polite" aria-atomic="true">{announcement}</p>
+    </DragDropProvider>
   )
 }
