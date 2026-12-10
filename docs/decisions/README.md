@@ -10,3 +10,4 @@ Short records of decisions that shape Tasklode. New decision = new file, numbere
 | [0004](0004-interactive-board-from-the-mvp.md) | The board is interactive from the MVP; git automation comes in v1 | accepted |
 | [0005](0005-task-status-field-name.md) | Task status lives in `task_status`, not `status` | accepted |
 | [0006](0006-owner-controlled-open-source.md) | Open source (MIT) with owner-controlled contributions | accepted |
+| [0007](0007-ids-archive-okf-fields.md) | Sequential IDs, archive in place, no extra OKF fields | accepted |

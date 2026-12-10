@@ -1,6 +1,6 @@
-# Task file format — v0.1 (draft)
+# Task file format — v0.1
 
-> Status: draft. This is the contract between Tasklode and the files it manages. It must be settled before the board can write anything.
+> Status: agreed (2026-12-10). This is the contract between Tasklode and the files it manages. It must be settled before the board can write anything.
 
 ## 1. Repository layout
 
@@ -65,6 +65,7 @@ Command output, test results, links to commits — required by some rules before
 | `rank` | no | yes | order inside a column (lexicographic rank string) |
 | `related` | no | yes | links to docs, ADRs, other tasks (repository-relative paths or IDs) |
 | `blocked_by` | no | yes | task IDs this task waits for |
+| `archived` | no | yes | `true` hides the task from the board; the file stays where it is |
 | `created`, `updated` | yes / no | yes | ISO date / ISO datetime |
 | anything else | no | **never** | preserved byte-for-byte |
 
@@ -133,8 +134,10 @@ users:
 
 Credentials (tokens) are **never** stored here; in server mode they map to these ids from outside the repository.
 
-## 8. Open questions
+## 8. Settled questions
 
-- ID allocation when two offline clones create tasks at the same time (per-user ranges? hash suffix? renumber on conflict?).
-- Archive: move files to `archive/` or keep them in place with a done status?
-- How much of OKF frontmatter to require (`description`, `timestamp`/`generated`) when adopting OKF vaults.
+See [decision 0007](decisions/0007-ids-archive-okf-fields.md).
+
+- **ID allocation:** the next free number (highest existing + 1). Two offline clones can still produce the same ID; after a merge the duplicate is shown as an invalid file (§5.4) and fixed by renumbering one of the tasks.
+- **Archive:** files stay in place; archiving sets `archived: true`. No moves, so links and `git log` keep working.
+- **OKF fields:** only the fields marked required in §3. Other OKF fields (`description`, `timestamp`, …) are preserved but neither required nor written.

@@ -4,7 +4,7 @@
 
 ## Milestone 0 — Foundations (before code)
 
-- [ ] Task file format v0.1 agreed ([task-format.md](task-format.md))
+- [x] Task file format v0.1 agreed ([task-format.md](task-format.md))
 - [ ] Rust workspace + React app skeleton, CI (build, `cargo clippy`, `cargo test`, frontend lint/tests)
 - [ ] Round-trip test corpus: tricky frontmatter (comments, key order, unknown fields, multiline strings), bodies with code blocks
 
