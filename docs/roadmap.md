@@ -1,0 +1,66 @@
+# Roadmap
+
+> Status: draft. Versions are scopes, not dates.
+
+## Milestone 0 — Foundations (before code)
+
+- [ ] Task file format v0.1 agreed ([task-format.md](task-format.md))
+- [ ] Rust workspace + React app skeleton, CI (build, `cargo clippy`, `cargo test`, frontend lint/tests)
+- [ ] Round-trip test corpus: tricky frontmatter (comments, key order, unknown fields, multiline strings), bodies with code blocks
+
+**Exit criteria:** parsing then writing any file from the corpus without edits produces identical bytes.
+
+## MVP — interactive board on local files
+
+- [ ] `tasklode serve` — opens the board for the current repository on `localhost`
+- [ ] Board view: columns from `config.yml`, cards with title, assignees, priority, tags, due date
+- [ ] Drag and drop between columns and within a column (`rank`) → file written immediately
+- [ ] Card editor: title, description, tags, priority, assignees (from `users.yml`), notes (append)
+- [ ] Create and archive tasks
+- [ ] Filters: board, tag, assignee, priority, text search
+- [ ] Live reload: external edits appear without refresh; invalid files shown with a diagnostic, read-only
+- [ ] Stale-write protection: refuse to overwrite a newer version, offer reload
+- [ ] Git **status** panel: branch, remote changes behind/ahead, uncommitted board files; manual **Commit** button
+- [ ] Local security: localhost bind, `Host`/`Origin` checks, sanitised Markdown
+
+**Exit criteria:** daily use on one real board for 2 weeks without data loss; round-trip corpus green; no file changed except the edited fields.
+
+## v1 — git sync and agents
+
+- [ ] Operation queue (move, edit, assign, note) used by every interface
+- [ ] Batched auto-commit with readable messages and correct author (human or agent)
+- [ ] Background fetch, fast-forward-only pull when clean, banner otherwise
+- [ ] Push modes `off | commit | auto`; re-apply operations after a rejected push
+- [ ] CLI: `list`, `show`, `create`, `move`, `assign`, `note`
+- [ ] MCP server (stdio) with the same operations and validation
+- [ ] Rules engine: allowed transitions, required sections (proof of work), human-only actions
+- [ ] Card history from git (who changed what, when)
+- [ ] Table view
+
+**Exit criteria:** two clones and one agent working on the same board for a week; no lost or duplicated changes; every change attributable.
+
+## v2 — self-hosted server for teams and agent fleets
+
+- [ ] Server mode: container, dedicated git clone, single writer process, push to remote
+- [ ] Authentication via reverse proxy (forward-auth/OIDC) and per-agent API/MCP tokens (scopes, expiry, revocation)
+- [ ] MCP over HTTP, REST API
+- [ ] Webhooks from GitHub/GitLab instead of polling
+- [ ] Multiple repositories, combined views
+- [ ] Events for agents (a card entering a column wakes the assigned agent)
+
+## Later / ideas
+
+- Adapters: adopt existing Obsidian/OKF vaults in place; import from GitHub Issues, Backlog.md, YAML/CSV
+- Timeline / roadmap view, weekly report generation
+- Dependencies graph (`blocked_by`), critical path
+- Desktop app (Tauri) using the same core
+- Plugins for custom fields and rules
+- Obsidian plugin that shows the same board
+
+## Development paths (choices to revisit)
+
+| Path | When it makes sense |
+|---|---|
+| Stay local-first only | if solo/small-team use dominates |
+| Invest in server mode | if agent fleets sharing one board is the main use |
+| Become an "adapter" over existing vaults | if the strongest pull is from Obsidian/OKF users |
