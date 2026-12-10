@@ -243,3 +243,120 @@ fn moves_cards_between_and_within_columns() {
         );
     }
 }
+
+#[test]
+fn edits_only_the_requested_task_fields_and_updated() {
+    let repo = Repo::copy_of_demo("edit");
+    let relative = ".tasklode/boards/main/TL-30-original.md";
+    let path = repo.0.join(relative);
+    let original = "---\ntype: task\nid: TL-30\ntitle: Original  # title comment\n\nextra: 'keep: this'\ntask_status: todo\nassignees: [\"@anna\"] # flow\ntags: # block\n  - ui\npriority: high  # priority comment\ndue: 2026-12-24\ncreated: 2026-12-10\nupdated: 2026-12-10T00:00:00Z\n---\n\n## Description\n\nOld body";
+    fs::write(&path, original).unwrap();
+    let config = repo.config();
+    let task = config.task_details(&repo.0, "main", "TL-30").unwrap();
+    assert_eq!(task.card.path, relative);
+    assert_eq!(task.created, "2026-12-10");
+    assert_eq!(task.body, "\n## Description\n\nOld body");
+    let patch = |version: &str, fields: serde_json::Value| {
+        let patch =
+            serde_json::from_value(serde_json::json!({ "version": version, "fields": fields }))
+                .unwrap();
+        config.edit_task(&repo.0, "main", "TL-30", &patch)
+    };
+    let edited = patch(&task.version, serde_json::json!({ "title": "New title" })).unwrap();
+    let after_title = original
+        .replace("title: Original", "title: New title")
+        .replace(
+            "2026-12-10T00:00:00Z",
+            &format!("\"{}\"", edited.updated.as_deref().unwrap()),
+        );
+    assert_eq!(fs::read_to_string(&path).unwrap(), after_title);
+    assert_eq!(edited.card.path, relative);
+    assert_ne!(edited.version, task.version);
+    assert!(matches!(
+        patch(&task.version, serde_json::json!({ "title": "Stale" })),
+        Err(WriteError::Conflict)
+    ));
+
+    let lists = patch(
+        &edited.version,
+        serde_json::json!({
+            "assignees": ["@anna", "@coder-bot"],
+            "tags": ["needs review", "two, three"]
+        }),
+    )
+    .unwrap();
+    let after_lists = after_title
+        .replace(r#"["@anna"]"#, r#"["@anna", "@coder-bot"]"#)
+        .replace("  - ui\n", "  - needs review\n  - \"two, three\"\n")
+        .replace(
+            edited.updated.as_deref().unwrap(),
+            lists.updated.as_deref().unwrap(),
+        );
+    assert_eq!(fs::read_to_string(&path).unwrap(), after_lists);
+
+    let cleared = patch(
+        &lists.version,
+        serde_json::json!({ "tags": [], "priority": null, "due": null }),
+    )
+    .unwrap();
+    let after_clear = after_lists
+        .replace(
+            "tags: # block\n  - needs review\n  - \"two, three\"\n",
+            "tags: [] # block\n",
+        )
+        .replace(
+            "priority: high  # priority comment\n",
+            "  # priority comment\n",
+        )
+        .replace("due: 2026-12-24\n", "")
+        .replace(
+            lists.updated.as_deref().unwrap(),
+            cleared.updated.as_deref().unwrap(),
+        );
+    assert_eq!(fs::read_to_string(&path).unwrap(), after_clear);
+    let unchanged = patch(
+        &cleared.version,
+        serde_json::json!({ "title": "New title", "priority": null }),
+    )
+    .unwrap();
+    assert_eq!(unchanged.version, cleared.version);
+
+    let added = patch(
+        &cleared.version,
+        serde_json::json!({ "due": "2026-12-31", "status": "done" }),
+    )
+    .unwrap();
+    let after_add = after_clear
+        .replace("task_status: todo", "task_status: done")
+        .replace("\n---\n", "\ndue: 2026-12-31\n---\n")
+        .replace(
+            cleared.updated.as_deref().unwrap(),
+            added.updated.as_deref().unwrap(),
+        );
+    assert_eq!(fs::read_to_string(&path).unwrap(), after_add);
+}
+
+#[test]
+fn body_replacement_preserves_frontmatter_and_line_endings() {
+    let repo = Repo::copy_of_demo("edit-body");
+    let path = repo.0.join(".tasklode/boards/main/TL-30-body.md");
+    let prefix = "\u{feff}---\r\ntype: task\r\nid: TL-30\r\ntitle: Body # keep\r\nunknown: {a: b}\r\ntask_status: todo\r\ncreated: 2026-12-10\r\nupdated: 2026-12-10T00:00:00Z # keep\r\n---\r\n";
+    let old_body = "\r\nOld line\r\n\r\n---\r\n";
+    fs::write(&path, format!("{prefix}{old_body}")).unwrap();
+    let config = repo.config();
+    let task = config.task_details(&repo.0, "main", "TL-30").unwrap();
+    assert_eq!(task.body, old_body);
+
+    let patch = serde_json::from_value(serde_json::json!({
+        "version": task.version,
+        "body": "  New line\n\nLast line  "
+    }))
+    .unwrap();
+    let edited = config.edit_task(&repo.0, "main", "TL-30", &patch).unwrap();
+    assert_eq!(edited.body, "  New line\r\n\r\nLast line  ");
+    let expected = prefix.replace(
+        "2026-12-10T00:00:00Z",
+        &format!("\"{}\"", edited.updated.as_deref().unwrap()),
+    );
+    assert_eq!(fs::read_to_string(&path).unwrap(), expected + &edited.body);
+}

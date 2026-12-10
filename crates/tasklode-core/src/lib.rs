@@ -10,7 +10,7 @@ mod tasks;
 pub use board::{Board, BoardDef, COLORS, Card, Config, Invalid, Status, User};
 pub use edit::{Edit, EditError};
 pub use settings::{Direction, NewStatus, StatusPatch, WriteError};
-pub use tasks::{Created, NewTask};
+pub use tasks::{Created, NewTask, TaskDetails, TaskFields, TaskPatch};
 
 /// A task file split into parts that are written back exactly as read.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -74,14 +74,25 @@ impl TaskFile {
         &self.body
     }
 
-    /// Change one top-level frontmatter key; on error the file is unchanged.
-    pub fn apply(&mut self, edit: Edit<'_>) -> Result<(), EditError> {
-        let eol = if self.head.ends_with("\r\n") {
+    fn eol(&self) -> &'static str {
+        if self.head.ends_with("\r\n") {
             "\r\n"
         } else {
             "\n"
-        };
-        self.frontmatter = edit::apply(&self.frontmatter, edit, eol)?;
+        }
+    }
+
+    /// Replace the Markdown body, using the file's line endings.
+    pub fn set_body(&mut self, body: &str) {
+        if !body.is_empty() && !self.close.ends_with('\n') {
+            self.close.push_str(self.eol());
+        }
+        self.body = body.replace("\r\n", "\n").replace('\n', self.eol());
+    }
+
+    /// Change one top-level frontmatter key; on error the file is unchanged.
+    pub fn apply(&mut self, edit: Edit<'_>) -> Result<(), EditError> {
+        self.frontmatter = edit::apply(&self.frontmatter, edit, self.eol())?;
         Ok(())
     }
 

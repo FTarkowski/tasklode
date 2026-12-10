@@ -13,7 +13,7 @@ use saphyr::{LoadableYamlNode, Mapping, Scalar, Yaml};
 ///
 /// `value` is YAML text in the style to write, with `\n` line breaks; a value
 /// starting with `\n` goes below the key (block list or mapping).
-// shortcut: callers pass rendered YAML; choose quoting and list style from the existing file when the card editor starts writing.
+// shortcut: callers render YAML and choose list style; detect scalar quote style if preserving it becomes necessary.
 #[derive(Clone, Copy, Debug)]
 pub enum Edit<'a> {
     Set { key: &'a str, value: &'a str },
@@ -139,7 +139,13 @@ fn splice(
             let old_trivia = protected_trivia(&old_tail[..tail], block_indent.is_some());
             let replacement = match value {
                 Some(value) => replace_value(header, colon, value),
-                None => String::new(),
+                None => {
+                    let value = &header[colon + 1..];
+                    comment_start(value).map_or_else(String::new, |comment| {
+                        let before = value[..comment].trim_end_matches([' ', '\t']).len();
+                        value[before..].to_owned()
+                    })
+                }
             };
             let new_tail = replacement.split_once('\n').map_or("", |(_, tail)| tail);
             let is_new_block_scalar = value.is_some_and(|value| value.starts_with(['|', '>']));
@@ -170,6 +176,18 @@ fn key_colon(line: &str, key: &str) -> Option<usize> {
     } else {
         None
     }
+}
+
+/// Indent of the first item of a block list, including indentless lists.
+pub(crate) fn block_list_indent(yaml: &str, key: &str) -> Option<usize> {
+    let mut lines = yaml.lines();
+    let (line, colon) = lines.find_map(|line| key_colon(line, key).map(|colon| (line, colon)))?;
+    let value = &line[colon + 1..];
+    if !inline_value(value).is_empty() {
+        return None;
+    }
+    let item = lines.find(|line| !is_trivia(line.trim()))?;
+    sequence_item(item.trim_start()).map(|_| indentation(item))
 }
 
 fn block_scalar_indent(header_value: &str, tail: &str) -> Option<usize> {

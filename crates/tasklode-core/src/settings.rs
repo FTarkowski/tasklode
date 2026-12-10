@@ -40,7 +40,7 @@ pub enum Direction {
 }
 
 // Tells a field sent as `null` (Some(None)) apart from a missing field (None).
-fn present<'de, D, T>(d: D) -> Result<Option<T>, D::Error>
+pub(crate) fn present<'de, D, T>(d: D) -> Result<Option<T>, D::Error>
 where
     D: serde::Deserializer<'de>,
     T: Deserialize<'de>,
@@ -50,6 +50,8 @@ where
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WriteError {
+    /// The requested task or board does not exist.
+    NotFound(String),
     /// The request is not valid (unknown status, bad color, empty name, ...).
     Invalid(String),
     /// The board's content does not allow it (e.g. a column still in use).
@@ -63,7 +65,9 @@ pub enum WriteError {
 impl std::fmt::Display for WriteError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Invalid(m) | Self::Refused(m) | Self::File(m) => f.write_str(m),
+            Self::NotFound(m) | Self::Invalid(m) | Self::Refused(m) | Self::File(m) => {
+                f.write_str(m)
+            }
             Self::Conflict => f.write_str("the file changed on disk; reload and try again"),
         }
     }
@@ -242,6 +246,8 @@ pub(crate) fn quote(s: &str) -> String {
     // Letters, digits, spaces and `-_.` need no quotes, unless the text starts
     // with `-`, ends with a space or reads as a bool, null or number.
     let plain = s.starts_with(|c: char| c.is_alphanumeric())
+        && !s.starts_with("0x")
+        && !s.starts_with("0o")
         && !s.ends_with(' ')
         && s.chars()
             .all(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_' | '.'))
@@ -352,6 +358,7 @@ mod tests {
         for (raw, quoted) in [
             ("yes", "\"yes\""),
             ("1.5", "\"1.5\""),
+            ("0x2a", "\"0x2a\""),
             ("a: b", "\"a: b\""),
             ("-x", "\"-x\""),
             ("x #y", "\"x #y\""),

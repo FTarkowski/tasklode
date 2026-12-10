@@ -218,6 +218,14 @@ impl Config {
 
     pub(crate) fn card(&self, path: String, text: &str) -> Result<Card, String> {
         let file = TaskFile::parse(text).map_err(|e| e.to_string())?;
+        self.card_with_dates(path, &file).map(|(card, _, _)| card)
+    }
+
+    pub(crate) fn card_with_dates(
+        &self,
+        path: String,
+        file: &TaskFile,
+    ) -> Result<(Card, String, Option<String>), String> {
         let docs = Yaml::load_from_str(file.frontmatter()).map_err(|e| e.to_string())?;
         let doc = docs
             .first()
@@ -231,12 +239,12 @@ impl Config {
         if !self.statuses.iter().any(|s| s.id == status) {
             return Err(format!("unknown status `{status}`"));
         }
-        required("created")?;
+        let created = required("created")?;
         let list = |key: &str| match get(doc, key) {
             None => Ok(Vec::new()),
             Some(v) => strings(Some(v)).ok_or(format!("`{key}` must be a list of strings")),
         };
-        Ok(Card {
+        let card = Card {
             path,
             id: required("id")?,
             title: required("title")?,
@@ -247,7 +255,8 @@ impl Config {
             due: text_of(doc, "due"),
             rank: text_of(doc, "rank"),
             archived: text_of(doc, "archived").as_deref() == Some("true"),
-        })
+        };
+        Ok((card, created, text_of(doc, "updated")))
     }
 }
 

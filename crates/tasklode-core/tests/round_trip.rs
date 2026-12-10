@@ -55,3 +55,20 @@ fn status_change_touches_only_the_status_line() {
         );
     }
 }
+
+#[test]
+fn set_body_does_not_change_frontmatter() {
+    let prefix = "\u{feff}---\r\n# Keep me\r\nmeta: {x: 'one'}\r\n---";
+    let mut file = TaskFile::parse(&format!("{prefix}\r\nOld body\r\n")).unwrap();
+    file.set_body("First line\nSecond line");
+    assert_eq!(
+        file.to_text(),
+        format!("{prefix}\r\nFirst line\r\nSecond line")
+    );
+    file.set_body("");
+    assert_eq!(file.to_text(), format!("{prefix}\r\n"));
+
+    let mut file = TaskFile::parse(prefix).unwrap();
+    file.set_body("New body");
+    assert_eq!(file.to_text(), format!("{prefix}\r\nNew body"));
+}

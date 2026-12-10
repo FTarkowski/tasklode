@@ -165,10 +165,10 @@ const CASES: &[Case] = &[
         "---\nstate: nice\n\n# Section\n\n # Kept\nother: >-\n  new\n  text\n---\n"
     ),
     case!(
-        "remove sole key",
+        "remove sole key and keep its inline comment",
         remove("obsolete"),
         "---\n# Keep me\nobsolete: yes # attached\n\n---\n",
-        "---\n# Keep me\n\n---\n"
+        "---\n# Keep me\n # attached\n\n---\n"
     ),
     case!(
         "CRLF scalar and untouched Markdown",

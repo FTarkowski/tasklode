@@ -1,4 +1,4 @@
-//! Creating task files and archiving a column.
+//! Reading, creating and editing task files.
 
 use std::fs;
 use std::io::Write;
@@ -7,8 +7,8 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use crate::board::{BoardDef, Config};
-use crate::edit::Edit;
-use crate::settings::{WriteError, quote, write_if_unchanged};
+use crate::edit::{Edit, block_list_indent};
+use crate::settings::{WriteError, present, quote, write_if_unchanged};
 use crate::{Card, TaskFile};
 
 /// Fields of a task created from the board.
@@ -32,6 +32,43 @@ pub struct Created {
     pub path: String,
 }
 
+#[derive(Debug, Serialize)]
+pub struct TaskDetails {
+    #[serde(flatten)]
+    pub card: Card,
+    pub created: String,
+    pub updated: Option<String>,
+    pub body: String,
+    pub version: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TaskPatch {
+    pub version: String,
+    #[serde(default, deserialize_with = "present")]
+    pub fields: Option<TaskFields>,
+    #[serde(default, deserialize_with = "present")]
+    pub body: Option<String>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TaskFields {
+    #[serde(default, deserialize_with = "present")]
+    pub title: Option<String>,
+    #[serde(default, deserialize_with = "present")]
+    pub status: Option<String>,
+    #[serde(default, deserialize_with = "present")]
+    pub priority: Option<Option<String>>,
+    #[serde(default, deserialize_with = "present")]
+    pub assignees: Option<Vec<String>>,
+    #[serde(default, deserialize_with = "present")]
+    pub tags: Option<Vec<String>>,
+    #[serde(default, deserialize_with = "present")]
+    pub due: Option<Option<String>>,
+}
+
 const TITLE_MAX: usize = 200;
 const DESCRIPTION_MAX: usize = 20_000;
 
@@ -45,40 +82,15 @@ impl Config {
     ) -> Result<Created, WriteError> {
         let invalid = |m: String| Err(WriteError::Invalid(m));
         let def = self.board(board)?;
-        let title = task.title.trim();
-        if title.is_empty() || title.chars().count() > TITLE_MAX || title.contains(['\n', '\r']) {
-            return invalid("title must be one line of 1 to 200 characters".into());
+        let title = valid_title(&task.title)?;
+        self.validate_status(&task.status)?;
+        if let Some(priority) = &task.priority {
+            self.validate_priority(priority)?;
         }
-        if !self.statuses.iter().any(|s| s.id == task.status) {
-            return invalid(format!("no status `{}`", task.status));
-        }
-        if let Some(p) = &task.priority
-            && !self.priorities.is_empty()
-            && !self.priorities.contains(p)
-        {
-            return invalid(format!("unknown priority `{p}`"));
-        }
-        let (users, _) = crate::board::load_users(root);
-        if let Some(a) = task
-            .assignees
-            .iter()
-            .find(|a| !users.iter().any(|u| &u.id == *a))
-        {
-            return invalid(format!("unknown user `{a}`"));
-        }
-        let tags: Vec<&str> = task
-            .tags
-            .iter()
-            .map(|t| t.trim())
-            .filter(|t| !t.is_empty())
-            .collect();
-        if tags.iter().any(|t| t.contains(['\n', '\r'])) {
-            return invalid("tags must be one line each".into());
-        }
-        if let Some(d) = &task.due
-            && !is_date(d)
-        {
-            return invalid("due must be a date like 2026-12-31".into());
+        validate_assignees(root, &task.assignees)?;
+        let tags = valid_tags(&task.tags)?;
+        if let Some(due) = &task.due {
+            validate_due(due)?;
         }
         let description = task
             .description
@@ -90,10 +102,6 @@ impl Config {
         }
 
         let id = format!("{}-{}", self.id_prefix, self.next_number(root));
-        let list = |items: &[&str]| {
-            let quoted: Vec<String> = items.iter().map(|i| quote(i)).collect();
-            format!("[{}]", quoted.join(", "))
-        };
         let mut text = format!(
             "---\ntype: task\nid: {id}\ntitle: {}\n{}: {}\n",
             quote(title),
@@ -102,13 +110,13 @@ impl Config {
         );
         if !task.assignees.is_empty() {
             let a: Vec<&str> = task.assignees.iter().map(String::as_str).collect();
-            text += &format!("assignees: {}\n", list(&a));
+            text += &format!("assignees: {}\n", render_list(&a, None));
         }
         if let Some(p) = &task.priority {
             text += &format!("priority: {}\n", quote(p));
         }
         if !tags.is_empty() {
-            text += &format!("tags: {}\n", list(&tags));
+            text += &format!("tags: {}\n", render_list(&tags, None));
         }
         if let Some(d) = &task.due {
             text += &format!("due: {d}\n");
@@ -138,6 +146,186 @@ impl Config {
             id,
             path: rel.to_string_lossy().replace('\\', "/"),
         })
+    }
+
+    pub fn task_details(
+        &self,
+        root: &Path,
+        board: &str,
+        id: &str,
+    ) -> Result<TaskDetails, WriteError> {
+        let (path, text) = self.read_task(root, board, id)?;
+        let file = TaskFile::parse(&text).map_err(|e| WriteError::Invalid(e.to_string()))?;
+        let details = self.details(path, &file, &text)?;
+        if details.card.id != id || details.card.archived {
+            return Err(WriteError::NotFound(format!("no task `{id}`")));
+        }
+        Ok(details)
+    }
+
+    pub fn edit_task(
+        &self,
+        root: &Path,
+        board: &str,
+        id: &str,
+        patch: &TaskPatch,
+    ) -> Result<TaskDetails, WriteError> {
+        let (path, text) = self.read_task(root, board, id)?;
+        if version(&text) != patch.version {
+            return Err(WriteError::Conflict);
+        }
+        let mut file = TaskFile::parse(&text).map_err(|e| WriteError::Invalid(e.to_string()))?;
+        let original = self.details(path.clone(), &file, &text)?;
+        if original.card.id != id || original.card.archived {
+            return Err(WriteError::Conflict);
+        }
+
+        if let Some(fields) = &patch.fields {
+            self.edit_task_fields(root, &mut file, fields)?;
+        }
+        if let Some(body) = &patch.body
+            && body != file.body()
+        {
+            file.set_body(body);
+        }
+        if file.to_text() == text {
+            return Ok(original);
+        }
+
+        apply(
+            &mut file,
+            Edit::Set {
+                key: "updated",
+                value: &quote(&now()),
+            },
+        )?;
+        let new = file.to_text();
+        let details = self.details(path.clone(), &file, &new)?;
+        if details.card.id != id || details.card.archived {
+            return Err(WriteError::Invalid(
+                "an edit must keep the task ID and archive state".into(),
+            ));
+        }
+        write_if_unchanged(&root.join(path), &text, &new)?;
+        Ok(details)
+    }
+
+    // Use the board's duplicate and archive checks before resolving an ID to a path.
+    fn read_task(
+        &self,
+        root: &Path,
+        board: &str,
+        id: &str,
+    ) -> Result<(String, String), WriteError> {
+        let card = self
+            .load_board(root, board)
+            .ok_or_else(|| WriteError::NotFound(format!("no board `{board}`")))?
+            .cards
+            .into_iter()
+            .find(|c| c.id == id)
+            .ok_or_else(|| WriteError::NotFound(format!("no task `{id}`")))?;
+        let text = fs::read_to_string(root.join(&card.path)).map_err(|e| {
+            if e.kind() == std::io::ErrorKind::NotFound {
+                WriteError::NotFound(format!("no task `{id}`"))
+            } else {
+                WriteError::File(format!("{}: {e}", card.path))
+            }
+        })?;
+        Ok((card.path, text))
+    }
+
+    fn details(
+        &self,
+        path: String,
+        file: &TaskFile,
+        text: &str,
+    ) -> Result<TaskDetails, WriteError> {
+        let (card, created, updated) = self
+            .card_with_dates(path, file)
+            .map_err(WriteError::Invalid)?;
+        Ok(TaskDetails {
+            card,
+            created,
+            updated,
+            body: file.body().into(),
+            version: version(text),
+        })
+    }
+
+    fn edit_task_fields(
+        &self,
+        root: &Path,
+        file: &mut TaskFile,
+        fields: &TaskFields,
+    ) -> Result<(), WriteError> {
+        if let Some(title) = &fields.title {
+            let value = quote(valid_title(title)?);
+            apply(
+                file,
+                Edit::Set {
+                    key: "title",
+                    value: &value,
+                },
+            )?;
+        }
+        if let Some(status) = &fields.status {
+            self.validate_status(status)?;
+            apply(
+                file,
+                Edit::Set {
+                    key: &self.status_field,
+                    value: &quote(status),
+                },
+            )?;
+        }
+        for (key, field) in [("priority", &fields.priority), ("due", &fields.due)] {
+            match field {
+                Some(Some(value)) => {
+                    if key == "priority" {
+                        self.validate_priority(value)?;
+                    } else {
+                        validate_due(value)?;
+                    }
+                    apply(
+                        file,
+                        Edit::Set {
+                            key,
+                            value: &quote(value),
+                        },
+                    )?;
+                }
+                Some(None) => apply(file, Edit::Remove { key })?,
+                None => {}
+            }
+        }
+        if let Some(assignees) = &fields.assignees {
+            validate_assignees(root, assignees)?;
+            let users: Vec<&str> = assignees.iter().map(String::as_str).collect();
+            apply_list(file, "assignees", &users)?;
+        }
+        if let Some(tags) = &fields.tags {
+            apply_list(file, "tags", &valid_tags(tags)?)?;
+        }
+        Ok(())
+    }
+
+    fn validate_status(&self, status: &str) -> Result<(), WriteError> {
+        if self.statuses.iter().any(|s| s.id == status) {
+            Ok(())
+        } else {
+            Err(WriteError::Invalid(format!("no status `{status}`")))
+        }
+    }
+
+    fn validate_priority(&self, priority: &str) -> Result<(), WriteError> {
+        // An empty list in config.yml means any priority is allowed.
+        if self.priorities.is_empty() || self.priorities.iter().any(|p| p == priority) {
+            Ok(())
+        } else {
+            Err(WriteError::Invalid(format!(
+                "unknown priority `{priority}`"
+            )))
+        }
     }
 
     /// Set `archived: true` on every task of `status` in `board`; returns how many.
@@ -182,9 +370,7 @@ impl Config {
         before: Option<&str>,
     ) -> Result<(), WriteError> {
         let invalid = |m: String| WriteError::Invalid(m);
-        if !self.statuses.iter().any(|s| s.id == status) {
-            return Err(invalid(format!("no status `{status}`")));
-        }
+        self.validate_status(status)?;
         let cards = self
             .load_board(root, board)
             .ok_or_else(|| invalid(format!("no board `{board}`")))?
@@ -261,6 +447,84 @@ impl Config {
     }
 }
 
+fn apply(file: &mut TaskFile, edit: Edit<'_>) -> Result<(), WriteError> {
+    file.apply(edit)
+        .map_err(|e| WriteError::Invalid(e.to_string()))
+}
+
+fn apply_list(file: &mut TaskFile, key: &str, items: &[&str]) -> Result<(), WriteError> {
+    let value = render_list(items, block_list_indent(file.frontmatter(), key));
+    apply(file, Edit::Set { key, value: &value })
+}
+
+fn render_list(items: &[&str], block_indent: Option<usize>) -> String {
+    if let Some(indent) = block_indent
+        && !items.is_empty()
+    {
+        let padding = " ".repeat(indent);
+        return items
+            .iter()
+            .map(|item| format!("\n{padding}- {}", quote(item)))
+            .collect();
+    }
+    let quoted: Vec<_> = items.iter().map(|item| quote(item)).collect();
+    format!("[{}]", quoted.join(", "))
+}
+
+fn version(text: &str) -> String {
+    let mut hash = 0xcbf29ce484222325u64;
+    for byte in text.bytes() {
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    format!("{hash:016x}")
+}
+
+fn valid_title(title: &str) -> Result<&str, WriteError> {
+    let trimmed = title.trim();
+    if trimmed.is_empty() || trimmed.chars().count() > TITLE_MAX || title.contains(['\n', '\r']) {
+        return Err(WriteError::Invalid(
+            "title must be one line of 1 to 200 characters".into(),
+        ));
+    }
+    Ok(trimmed)
+}
+
+fn validate_assignees(root: &Path, assignees: &[String]) -> Result<(), WriteError> {
+    if assignees.is_empty() {
+        return Ok(());
+    }
+    let (users, _) = crate::board::load_users(root);
+    if let Some(a) = assignees
+        .iter()
+        .find(|a| !users.iter().any(|u| &u.id == *a))
+    {
+        return Err(WriteError::Invalid(format!("unknown user `{a}`")));
+    }
+    Ok(())
+}
+
+fn valid_tags(tags: &[String]) -> Result<Vec<&str>, WriteError> {
+    if tags.iter().any(|tag| tag.contains(['\n', '\r'])) {
+        return Err(WriteError::Invalid("tags must be one line each".into()));
+    }
+    Ok(tags
+        .iter()
+        .map(|tag| tag.trim())
+        .filter(|tag| !tag.is_empty())
+        .collect())
+}
+
+fn validate_due(due: &str) -> Result<(), WriteError> {
+    if is_date(due) {
+        Ok(())
+    } else {
+        Err(WriteError::Invalid(
+            "due must be a date like 2026-12-31".into(),
+        ))
+    }
+}
+
 /// Set top-level keys of one task file, refusing if it changed on disk.
 fn set_fields(root: &Path, card: &Card, fields: &[(&str, &str)]) -> Result<(), WriteError> {
     let path = root.join(&card.path);
@@ -330,14 +594,28 @@ mod rank {
 
 fn is_date(s: &str) -> bool {
     let b = s.as_bytes();
-    b.len() == 10
+    let valid_format = b.len() == 10
         && b[4] == b'-'
         && b[7] == b'-'
         && b.iter()
             .enumerate()
-            .all(|(i, c)| i == 4 || i == 7 || c.is_ascii_digit())
-        && (1..=12).contains(&s[5..7].parse::<u8>().unwrap_or(0))
-        && (1..=31).contains(&s[8..10].parse::<u8>().unwrap_or(0))
+            .all(|(i, c)| i == 4 || i == 7 || c.is_ascii_digit());
+    if !valid_format {
+        return false;
+    }
+    let year: u16 = s[..4].parse().unwrap();
+    let month: u8 = s[5..7].parse().unwrap();
+    let day: u8 = s[8..].parse().unwrap();
+    let days = match month {
+        2 if year.is_multiple_of(4) && (!year.is_multiple_of(100) || year.is_multiple_of(400)) => {
+            29
+        }
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        1..=12 => 31,
+        _ => return false,
+    };
+    year > 0 && (1..=days).contains(&day)
 }
 
 /// File-name part from a title: lowercase ASCII letters and digits joined by `-`.
@@ -459,5 +737,12 @@ mod tests {
         assert_eq!(civil_date(20_797), "2026-12-10");
         assert_eq!(civil_date(11_016), "2000-02-29");
         assert!(is_date("2026-12-31") && !is_date("2026-13-01") && !is_date("26-12-31"));
+        assert!(is_date("2000-02-29") && !is_date("1900-02-29") && !is_date("2026-04-31"));
+    }
+
+    #[test]
+    fn hashes_full_file_text_with_fnv1a() {
+        assert_eq!(version("hello"), "a430d84680aabd0b");
+        assert_ne!(version("hello\n"), version("hello\r\n"));
     }
 }

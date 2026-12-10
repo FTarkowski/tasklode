@@ -75,19 +75,19 @@ Notes:
 
 ## 4. Body sections
 
-Tasklode only touches sections it owns, by heading:
+The MVP card panel can replace the whole Markdown body when the user explicitly saves a body edit. Field edits leave the body untouched. Section-specific operations use the headings below:
 
 | Heading | Who writes | Rule |
 |---|---|---|
-| `## Description` | humans, agents | edited as a whole from the card editor |
+| `## Description` | humans, agents | replace the description section |
 | `## Proof of work` | agents, humans | may be required by a rule before a status change |
 | `## Notes` | anyone | append-only from the UI/CLI/MCP (`- <date> @user: text`) |
-| any other heading | — | never modified, shown read-only in the card |
+| any other heading | — | left intact by section-specific operations |
 
 ## 5. Writing rules (round-trip guarantees)
 
 1. Change only the keys that were edited; keep the order of all other keys, comments and formatting in the frontmatter.
-2. Never rewrite the body except the owned section being edited.
+2. Rewrite the body only on an explicit body edit. Section-specific operations change only the section being edited.
 3. Write atomically (temporary file + rename) and refuse the write if the file changed since it was read (version check by content hash).
 4. An invalid file (bad YAML, unknown status, duplicate ID) is shown on the board with a diagnostic and is **read-only** until fixed. Other cards keep working.
 

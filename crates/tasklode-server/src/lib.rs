@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use axum::Json;
 use axum::Router;
+use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, Request, State};
 use axum::http::{Method, StatusCode, Uri, header};
 use axum::middleware::{self, Next};
@@ -13,7 +14,9 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, patch, post};
 use rust_embed::Embed;
 use serde::Deserialize;
-use tasklode_core::{BoardDef, Config, Direction, NewStatus, NewTask, StatusPatch, WriteError};
+use tasklode_core::{
+    BoardDef, Config, Direction, NewStatus, NewTask, StatusPatch, TaskPatch, WriteError,
+};
 use tokio::sync::Mutex;
 
 #[derive(Embed)]
@@ -51,6 +54,10 @@ fn router(root: PathBuf, port: u16, read_only: bool) -> Router {
         .route("/api/boards", get(boards))
         .route("/api/boards/{id}", get(board))
         .route("/api/boards/{id}/tasks", post(create_task))
+        .route(
+            "/api/boards/{board}/tasks/{id}",
+            get(task_details).patch(edit_task),
+        )
         .route(
             "/api/boards/{id}/columns/{status}/archive",
             post(archive_column),
@@ -131,6 +138,7 @@ fn written(result: Result<impl IntoResponse, WriteError>, ok: StatusCode) -> Res
         Err(e) => e,
     };
     let status = match e {
+        WriteError::NotFound(_) => StatusCode::NOT_FOUND,
         WriteError::Invalid(_) => StatusCode::BAD_REQUEST,
         WriteError::Refused(_) | WriteError::Conflict => StatusCode::CONFLICT,
         WriteError::File(_) => StatusCode::INTERNAL_SERVER_ERROR,
@@ -212,6 +220,31 @@ async fn create_task(
         .and_then(|c| c.create_task(&app.root, &board, &task))
         .map(Json);
     written(result, StatusCode::CREATED)
+}
+
+async fn task_details(
+    State(app): State<App>,
+    Path((board, id)): Path<(String, String)>,
+) -> Result<Response, Response> {
+    let result = config(&app)?.task_details(&app.root, &board, &id).map(Json);
+    Ok(written(result, StatusCode::OK))
+}
+
+async fn edit_task(
+    State(app): State<App>,
+    Path((board, id)): Path<(String, String)>,
+    patch: Result<Json<TaskPatch>, JsonRejection>,
+) -> Result<Response, Response> {
+    let Json(patch) = patch.map_err(|e| match e {
+        JsonRejection::JsonDataError(_) => (StatusCode::BAD_REQUEST, e.body_text()).into_response(),
+        _ => e.into_response(),
+    })?;
+    let _guard = app.writer.lock().await;
+    let result = config(&app)?.edit_task(&app.root, &board, &id, &patch);
+    if matches!(result, Err(WriteError::Conflict)) {
+        return Ok((StatusCode::CONFLICT, "the task changed on disk; reload it").into_response());
+    }
+    Ok(written(result.map(Json), StatusCode::OK))
 }
 
 async fn archive_column(
@@ -398,11 +431,140 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn edits_task_details_and_refuses_stale_or_invalid_requests() {
+        let dir =
+            std::env::temp_dir().join(format!("tasklode-server-detail-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join(".tasklode/b")).unwrap();
+        std::fs::write(
+            dir.join(".tasklode/config.yml"),
+            "statuses: [todo, done]\npriorities: [high]\nboards:\n  - id: main\n    path: .tasklode/b\n",
+        ).unwrap();
+        let file = dir.join(".tasklode/b/TL-1-first.md");
+        let text = "---\ntype: task\nid: TL-1\ntitle: First\ntask_status: todo\ncreated: 2026-12-10\n---\n\nOld Markdown\n";
+        std::fs::write(&file, text).unwrap();
+        std::fs::write(
+            dir.join(".tasklode/b/TL-2-archived.md"),
+            text.replace("TL-1", "TL-2")
+                .replace("created:", "archived: true\ncreated:"),
+        )
+        .unwrap();
+        let app = router(dir.clone(), 4280, false);
+        let path = "/api/boards/main/tasks/TL-1";
+
+        for id in ["TL-2", "TL-404"] {
+            let req = write(Method::GET, &format!("/api/boards/main/tasks/{id}"), "");
+            assert_eq!(
+                app.clone().oneshot(req).await.unwrap().status(),
+                StatusCode::NOT_FOUND
+            );
+        }
+
+        let res = app
+            .clone()
+            .oneshot(write(Method::GET, path, ""))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let body = to_bytes(res.into_body(), usize::MAX).await.unwrap();
+        let details: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(details["id"], "TL-1");
+        assert_eq!(details["body"], "\nOld Markdown\n");
+        assert_eq!(details["created"], "2026-12-10");
+        assert!(details["updated"].is_null());
+        let version = details["version"].as_str().unwrap();
+        assert_eq!(version.len(), 16);
+
+        for fields in [
+            serde_json::json!({ "priority": "unknown" }),
+            serde_json::json!({ "assignees": ["@unknown"] }),
+            serde_json::json!({ "title": "Never written", "status": "unknown" }),
+            serde_json::json!({ "title": null }),
+            serde_json::json!({ "tags": ["first\nsecond"] }),
+        ] {
+            let payload = serde_json::json!({ "version": version, "fields": fields }).to_string();
+            assert_eq!(
+                app.clone()
+                    .oneshot(write(Method::PATCH, path, &payload))
+                    .await
+                    .unwrap()
+                    .status(),
+                StatusCode::BAD_REQUEST
+            );
+            assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
+        }
+
+        let external = text.replace("Old Markdown", "External edit");
+        std::fs::write(&file, &external).unwrap();
+        let payload = serde_json::json!({ "version": version, "body": "Panel edit" }).to_string();
+        let res = app
+            .clone()
+            .oneshot(write(Method::PATCH, path, &payload))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::CONFLICT);
+        assert_eq!(
+            &to_bytes(res.into_body(), usize::MAX).await.unwrap()[..],
+            b"the task changed on disk; reload it"
+        );
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), external);
+
+        let details = Config::load(&dir)
+            .unwrap()
+            .task_details(&dir, "main", "TL-1")
+            .unwrap();
+        let payload = serde_json::json!({
+            "version": details.version,
+            "fields": { "title": "Renamed", "priority": "high" },
+            "body": "Panel edit"
+        })
+        .to_string();
+        let res = app
+            .clone()
+            .oneshot(write(Method::PATCH, path, &payload))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let body = to_bytes(res.into_body(), usize::MAX).await.unwrap();
+        let after: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(after["title"], "Renamed");
+        assert_eq!(after["priority"], "high");
+        assert_eq!(after["body"], "Panel edit");
+        assert_eq!(after["path"], ".tasklode/b/TL-1-first.md");
+        assert_ne!(after["version"], details.version);
+        let res = app.oneshot(write(Method::GET, path, "")).await.unwrap();
+        assert_eq!(to_bytes(res.into_body(), usize::MAX).await.unwrap(), body);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[tokio::test]
     async fn read_only_refuses_changes() {
         let root = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/demo"));
         let req = write(Method::POST, "/api/statuses", r#"{"id": "x"}"#);
         let res = router(root.clone(), 4280, true).oneshot(req).await.unwrap();
         assert_eq!(res.status(), StatusCode::FORBIDDEN);
+        let path = "/api/boards/main/tasks/TL-3";
+        let req = write(Method::GET, path, "");
+        assert_eq!(
+            router(root.clone(), 4280, true)
+                .oneshot(req)
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::OK
+        );
+        let req = write(
+            Method::PATCH,
+            path,
+            r#"{"version":"0000000000000000","fields":{"title":"First"}}"#,
+        );
+        assert_eq!(
+            router(root.clone(), 4280, true)
+                .oneshot(req)
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::FORBIDDEN
+        );
         let req = Request::get("/api/boards/main")
             .header(header::HOST, "127.0.0.1:4280")
             .body(Body::empty())
