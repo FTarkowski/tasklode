@@ -1,8 +1,14 @@
-import { useEffect, useState } from 'react'
+import { Fragment, useEffect, useState } from 'react'
 import { getBoard, getBoards } from './api.ts'
 import type { Board, BoardSummary, Card } from './api.ts'
 
 type LoadResult<T> = { data: T } | { error: string }
+
+const dueDateFormat = new Intl.DateTimeFormat('en-US', {
+  month: 'short',
+  day: 'numeric',
+  timeZone: 'UTC',
+})
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : 'An unexpected error occurred.'
@@ -17,27 +23,46 @@ function localDate(): string {
 
 function TaskCard({ card, today }: { card: Card; today: string }) {
   const overdue = card.due !== null && card.due < today
+  const dueDate = card.due ? new Date(`${card.due}T00:00:00Z`) : null
+  const details = [
+    { key: 'assignees', content: card.assignees.join(', ') },
+    { key: 'tags', content: card.tags.join(', ') },
+    {
+      key: 'due',
+      content: card.due && (
+        <span className={overdue ? 'overdue' : undefined}>
+          {overdue && 'Overdue '}
+          <time dateTime={card.due} title={card.due}>
+            {dueDate && Number.isFinite(dueDate.getTime()) ? dueDateFormat.format(dueDate) : card.due}
+          </time>
+        </span>
+      ),
+    },
+  ].filter(({ content }) => content)
 
   return (
     <li className="card">
       <div className="card-heading">
-        <span className="card-id">{card.id}</span>
-        {card.priority !== null && (
-          <span className="priority" data-priority={card.priority}>{card.priority} priority</span>
+        <span className="card-id">
+          <span className="status-dot" aria-hidden="true" />
+          {card.id}
+        </span>
+        {card.priority && (
+          <span className="priority" data-priority={card.priority}>
+            <span className="visually-hidden">Priority: </span>
+            {card.priority}
+          </span>
         )}
       </div>
-      <h4>{card.title}</h4>
-      {card.assignees.length > 0 && (
-        <p className="assignees">{card.assignees.join(', ')}</p>
-      )}
-      {card.tags.length > 0 && (
-        <ul className="tags" role="list" aria-label="Tags">
-          {card.tags.map((tag, index) => <li key={index}>{tag}</li>)}
-        </ul>
-      )}
-      {card.due !== null && (
-        <p className={overdue ? 'due overdue' : 'due'}>
-          {overdue ? 'Overdue' : 'Due'} <time dateTime={card.due}>{card.due}</time>
+      <h3>{card.title}</h3>
+      {details.length > 0 && (
+        <p className="card-details">
+          {details.map(({ key, content }, index) => (
+            <Fragment key={key}>
+              {index > 0 && ' · '}
+              {content}
+            </Fragment>
+          ))}
         </p>
       )}
     </li>
@@ -77,22 +102,38 @@ function BoardView({ boardId }: { boardId: string }) {
 
   return (
     <>
-      <h2 className="board-title">{board.id}</h2>
+      {board.invalid.length > 0 && (
+        <section className="problems" aria-labelledby="problems-heading">
+          <h2 id="problems-heading">Invalid files ({board.invalid.length}, read-only)</h2>
+          <ul aria-labelledby="problems-heading" tabIndex={0}>
+            {board.invalid.map(({ path, error }, index) => (
+              <li key={`${path}-${index}`}>
+                <code>{path}</code> · <span>{error}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {board.columns.length === 0 ? (
         <p className="notice">This board has no columns.</p>
       ) : (
-        <div className="columns" role="region" aria-label="Board columns" tabIndex={0}>
+        <div className="columns" role="region" aria-label={`Board columns: ${board.id}`} tabIndex={0}>
           {board.columns.map((status) => {
             const cards = cardsByStatus.get(status) ?? []
+            const complete = /^(done|complete|completed|closed|resolved|cancelled|canceled)$/i.test(status.trim())
 
             return (
-              <section className="column" key={status}>
+              <section className="column" data-complete={complete} key={status}>
                 <header className="column-heading">
-                  <h3>{status}</h3>
-                  <span className="count">{cards.length} {cards.length === 1 ? 'task' : 'tasks'}</span>
+                  <span className="status-dot" aria-hidden="true" />
+                  <h2>{status}</h2>
+                  <span className="count">
+                    {cards.length}
+                    <span className="visually-hidden">{cards.length === 1 ? ' task' : ' tasks'}</span>
+                  </span>
                 </header>
                 {cards.length > 0 && (
-                  <ul className="cards" role="list">
+                  <ul className="cards" role="list" aria-label={`${status} tasks`} tabIndex={0}>
                     {cards.map((card) => <TaskCard key={card.path} card={card} today={today} />)}
                   </ul>
                 )}
@@ -101,19 +142,49 @@ function BoardView({ boardId }: { boardId: string }) {
           })}
         </div>
       )}
-      {board.invalid.length > 0 && (
-        <section className="problems" aria-labelledby="problems-heading">
-          <h3 id="problems-heading">Read-only file problems</h3>
-          <ul>
-            {board.invalid.map(({ path, error }, index) => (
-              <li key={`${path}-${index}`}>
-                <code>{path}</code>
-                <p>{error}</p>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
+    </>
+  )
+}
+
+function ThemeControls() {
+  const root = document.documentElement
+  const [theme, setTheme] = useState(() => root.dataset.theme ?? 'tasklode')
+  const [mode, setMode] = useState(() => root.dataset.mode ?? 'system')
+
+  function applyPreference(name: 'theme' | 'mode', value: string) {
+    root.dataset[name] = value
+    try {
+      localStorage.setItem(`tasklode-${name}`, value)
+    } catch {
+      // The preference still applies for this page.
+    }
+  }
+
+  return (
+    <>
+      <select
+        aria-label="Theme"
+        value={theme}
+        onChange={(event) => {
+          setTheme(event.target.value)
+          applyPreference('theme', event.target.value)
+        }}
+      >
+        <option value="tasklode">Tasklode</option>
+        <option value="github">GitHub</option>
+      </select>
+      <select
+        aria-label="Color mode"
+        value={mode}
+        onChange={(event) => {
+          setMode(event.target.value)
+          applyPreference('mode', event.target.value)
+        }}
+      >
+        <option value="system">System</option>
+        <option value="dark">Dark</option>
+        <option value="light">Light</option>
+      </select>
     </>
   )
 }
@@ -147,16 +218,15 @@ export default function App() {
         <h1>Tasklode</h1>
         <div className="controls">
           {options.length > 1 && (
-            <label>
-              Board
-              <select
-                value={selectedBoard?.id}
-                onChange={(event) => setPreferredBoardId(event.target.value)}
-              >
-                {options.map(({ id }) => <option key={id} value={id}>{id}</option>)}
-              </select>
-            </label>
+            <select
+              aria-label="Board"
+              value={selectedBoard?.id}
+              onChange={(event) => setPreferredBoardId(event.target.value)}
+            >
+              {options.map(({ id }) => <option key={id} value={id}>{id}</option>)}
+            </select>
           )}
+          <ThemeControls />
           <button type="button" onClick={() => setReload((count) => count + 1)}>Reload</button>
         </div>
       </header>
