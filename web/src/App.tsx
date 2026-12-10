@@ -9,6 +9,11 @@ import { withUrlParam } from './cardPanel.ts'
 import { applyCardMove } from './cardMove.ts'
 import { AlertIcon, ChevronDownIcon, LockIcon, SearchIcon } from './icons.tsx'
 import { deferReload, retryDelay } from './liveReload.ts'
+import { parseTableSort } from './tableSort.ts'
+import type { TableSort } from './tableSort.ts'
+import TableView from './TableView.tsx'
+import ViewTabs from './ViewTabs.tsx'
+import type { View } from './ViewTabs.tsx'
 
 type Snapshot = {
   options: BoardSummary[]
@@ -38,6 +43,24 @@ function storedHiddenColumns(boardId: string): string[] {
 
 function queryFromUrl(): string {
   return new URLSearchParams(location.search).get('q') ?? ''
+}
+
+function viewFromUrl(params: URLSearchParams): View | null {
+  const view = params.get('view')
+  return view === 'board' || view === 'table' ? view : null
+}
+
+function viewStorageKey(boardId: string): string {
+  return `tasklode-view:${boardId}`
+}
+
+function storedView(boardId: string | undefined): View {
+  try {
+    if (boardId !== undefined && localStorage.getItem(viewStorageKey(boardId)) === 'table') return 'table'
+  } catch {
+    // The preference is optional when storage is disabled.
+  }
+  return 'board'
 }
 
 function storedEditLock(): boolean {
@@ -125,11 +148,14 @@ export default function App() {
   const [showProblems, setShowProblems] = useState(false)
   const [query, setQuery] = useState(queryFromUrl)
   const [cardId, setCardId] = useState(() => new URLSearchParams(location.search).get('card'))
+  const [viewParam, setViewParam] = useState(() => viewFromUrl(new URLSearchParams(location.search)))
+  const [sort, setSort] = useState(() => parseTableSort(new URLSearchParams(location.search).get('sort')))
   const previouslyOpen = useRef<string | null>(null)
   const closingCard = useRef(false)
   const [hiddenByBoard, setHiddenByBoard] = useState(() => new Map<string, string[]>())
   const [highlighted, setHighlighted] = useState<{ boardId: string; id: string } | null>(null)
   const filterRef = useRef<HTMLInputElement>(null)
+  const viewsId = useId()
   const problemsId = useId()
   const problemsHeadingId = useId()
 
@@ -201,6 +227,7 @@ export default function App() {
 
   const options = snapshot?.options ?? []
   const boardId = (options.find(({ id }) => id === preferredBoardId) ?? options[0])?.id
+  const view = viewParam ?? storedView(boardId)
   const loadedBoard = snapshot?.board?.id === boardId ? snapshot?.board : undefined
   const board = useMemo(() => {
     if (!loadedBoard || pendingMove?.boardId !== loadedBoard.id) return loadedBoard
@@ -217,7 +244,7 @@ export default function App() {
 
   useLayoutEffect(() => {
     dragging.current = false
-  }, [boardId])
+  }, [boardId, view])
 
   useLayoutEffect(() => {
     const url = new URL(location.href)
@@ -228,6 +255,12 @@ export default function App() {
     history.pushState({ tasklodeCard: id }, '', url)
   }, [])
 
+  useLayoutEffect(() => {
+    if (boardId !== undefined && view === 'table' && viewParam === null) {
+      history.replaceState(history.state, '', withUrlParam(location.href, 'view', view))
+    }
+  }, [boardId, view, viewParam])
+
   useEffect(() => {
     function syncUrl() {
       closingCard.current = false
@@ -235,6 +268,8 @@ export default function App() {
       setQuery(params.get('q') ?? '')
       setPreferredBoardId(params.get('board'))
       setCardId(params.get('card'))
+      setViewParam(viewFromUrl(params))
+      setSort(parseTableSort(params.get('sort')))
     }
 
     function focusFilter(event: KeyboardEvent) {
@@ -261,7 +296,7 @@ export default function App() {
     previouslyOpen.current = cardId
     if (cardId || !previous) return
 
-    const card = document.querySelector<HTMLElement>(`.columns [data-card-id="${CSS.escape(previous)}"]`)
+    const card = document.querySelector<HTMLElement>(`.view-panel:not([hidden]) [data-card-id="${CSS.escape(previous)}"]`)
     if (card) card.focus()
     else filterRef.current?.focus({ preventScroll: true })
   }, [cardId])
@@ -316,6 +351,22 @@ export default function App() {
     history.replaceState(history.state, '', withUrlParam(location.href, 'q', value))
   }
 
+  function updateView(next: View) {
+    if (boardId === undefined) return
+    setViewParam(next)
+    history.replaceState(history.state, '', withUrlParam(location.href, 'view', next === 'table' ? next : null))
+    try {
+      localStorage.setItem(viewStorageKey(boardId), next)
+    } catch {
+      // The preference still applies for this page.
+    }
+  }
+
+  function updateSort(next: TableSort) {
+    setSort(next)
+    history.replaceState(history.state, '', withUrlParam(location.href, 'sort', next))
+  }
+
   function openCard(id: string) {
     if (new URLSearchParams(location.search).has('card')) return
     history.pushState({ tasklodeCard: id }, '', withUrlParam(location.href, 'card', id))
@@ -357,8 +408,11 @@ export default function App() {
               value={boardId}
               onChange={(event) => {
                 const id = event.target.value
-                history.replaceState(history.state, '', withUrlParam(location.href, 'board', id === options[0]?.id ? null : id))
+                const url = withUrlParam(location.href, 'board', id === options[0]?.id ? null : id)
+                url.searchParams.delete('view')
+                history.replaceState(history.state, '', url)
                 setPreferredBoardId(id)
+                setViewParam(null)
                 setShowProblems(false)
               }}
             >
@@ -424,6 +478,8 @@ export default function App() {
         )}
       </header>
 
+      {boardId !== undefined && <ViewTabs id={viewsId} view={view} onChange={updateView} />}
+
       <label className="filter-bar">
         <SearchIcon />
         <input
@@ -449,24 +505,48 @@ export default function App() {
       {snapshot?.error && (
         <p className="notice error" role="alert">Could not load board. {snapshot.error}</p>
       )}
-      {board && (
-        <BoardView
-          key={board.id}
-          board={board}
-          locked={locked}
-          dragDisabled={pendingMove !== null}
-          onDragChange={(active) => { dragging.current = active }}
-          query={query}
-          hidden={hidden}
-          highlightedId={highlightedId}
-          onSaved={(createdId) => {
-            if (createdId) setHighlighted({ boardId: board.id, id: createdId })
-          }}
-          onHide={(id) => updateHidden(id, true)}
-          onMove={saveMove}
-          onOpenCard={openCard}
-          removalFocus={() => filterRef.current}
-        />
+      {boardId !== undefined && (
+        <>
+          <div className="view-panel" id={`${viewsId}-board-panel`} role="tabpanel"
+            aria-labelledby={`${viewsId}-board-tab`} hidden={view !== 'board'}>
+            {board && view === 'board' && (
+              <BoardView
+                key={board.id}
+                board={board}
+                locked={locked}
+                dragDisabled={pendingMove !== null}
+                onDragChange={(active) => { dragging.current = active }}
+                query={query}
+                hidden={hidden}
+                highlightedId={highlightedId}
+                onSaved={(createdId) => {
+                  if (createdId) setHighlighted({ boardId: board.id, id: createdId })
+                }}
+                onHide={(id) => updateHidden(id, true)}
+                onMove={saveMove}
+                onOpenCard={openCard}
+                removalFocus={() => filterRef.current}
+              />
+            )}
+          </div>
+          <div className="view-panel" id={`${viewsId}-table-panel`} role="tabpanel"
+            aria-labelledby={`${viewsId}-table-tab`} hidden={view !== 'table'}>
+            {board && view === 'table' && (
+              <TableView
+                key={board.id}
+                board={board}
+                query={query}
+                sort={sort}
+                onSortChange={updateSort}
+                onClearFilter={() => {
+                  updateQuery('')
+                  filterRef.current?.focus()
+                }}
+                onOpenCard={openCard}
+              />
+            )}
+          </div>
+        </>
       )}
       {board && cardId && (
         <CardPanel

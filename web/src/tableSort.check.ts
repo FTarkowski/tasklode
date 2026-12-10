@@ -1,0 +1,59 @@
+import type { BoardColumn, Card } from './api.ts'
+import { nextTableSort, parseTableSort, sortTableCards } from './tableSort.ts'
+import type { TableSort } from './tableSort.ts'
+
+function card(id: string, fields: Partial<Card>): Card {
+  return { id, path: `${id}.md`, title: id, status: 'todo', assignees: [], tags: [], due: null, priority: null, rank: null, ...fields }
+}
+
+const columns: BoardColumn[] = ['todo', 'review'].map((id) => ({
+  id, name: id, color: null, description: null, limit: null,
+}))
+const board = { columns, priorities: ['urgent', 'high', 'low'] }
+const a = card('TL-10', { title: 'Gamma', rank: 'a', priority: 'low', tags: ['ui'], assignees: ['@amy'] })
+const b = card('TL-2', { title: 'Alpha', rank: 'b', priority: 'urgent', tags: ['api'], assignees: ['@zoe'], due: '2026-12-10' })
+const c = card('TL-3', { title: 'Beta', rank: 'a', status: 'review', tags: ['docs'], due: '2026-12-01' })
+const d = card('TL-4', { title: 'Gamma', rank: 'b', status: 'review', priority: 'urgent', due: '2026-12-10' })
+const cards = [a, b, c, d]
+
+const cases: [TableSort, Card[]][] = [
+  [null, [a, b, c, d]],
+  ['id', [b, c, d, a]],
+  ['title', [b, c, a, d]],
+  ['status', [a, b, c, d]],
+  ['-status', [c, d, a, b]],
+  ['priority', [b, d, a, c]],
+  ['-priority', [a, b, d, c]],
+  ['assignees', [c, d, a, b]],
+  ['-tags', [a, c, b, d]],
+  ['due', [c, b, d, a]],
+  ['-due', [b, d, c, a]],
+]
+
+function expectOrder(actual: Card[], expected: Card[], label: string) {
+  if (actual.length !== expected.length || actual.some((card, index) => card !== expected[index])) {
+    throw new Error(`${label}: expected ${expected.map(({ id }) => id)}, got ${actual.map(({ id }) => id)}.`)
+  }
+}
+
+for (const [sort, expected] of cases) expectOrder(sortTableCards(cards, board, sort), expected, sort ?? 'board order')
+expectOrder(cards, [a, b, c, d], 'source order')
+// Optimistic moves update array order before the card's new rank comes back from the API.
+expectOrder(sortTableCards([b, c, d, a], board, null), [b, a, c, d], 'optimistic move')
+
+const sortCases: [TableSort, TableSort][] = [
+  [parseTableSort('priority'), 'priority'],
+  [parseTableSort('-due'), '-due'],
+  [parseTableSort('updated'), null],
+  [parseTableSort(null), null],
+  [nextTableSort(null, 'due'), 'due'],
+  [nextTableSort('due', 'due'), '-due'],
+  [nextTableSort('-due', 'due'), null],
+  [nextTableSort('-due', 'priority'), 'priority'],
+]
+
+for (const [actual, expected] of sortCases) {
+  if (actual !== expected) throw new Error(`Expected sort ${expected}, got ${actual}.`)
+}
+
+console.log(`Table sort checks passed (${cases.length + sortCases.length + 2} cases).`)

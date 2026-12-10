@@ -90,6 +90,44 @@ h1, h2, h3 {
   border-block-end: 1px solid var(--border);
 }
 
+.view-tabs {
+  display: flex;
+  flex: none;
+  gap: 4px;
+  padding-inline: 12px;
+  border-block-end: 1px solid var(--border);
+}
+
+.view-tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-block-size: 32px;
+  padding-inline: 9px;
+  border: 0;
+  border-block-end: 2px solid var(--tab-underline, transparent);
+  border-radius: 0;
+  font-weight: 600;
+}
+
+.view-tabs button[aria-selected='true'] {
+  --tab-underline: var(--accent);
+
+  color: var(--text);
+}
+
+.view-tabs svg {
+  inline-size: 14px;
+  block-size: 14px;
+}
+
+.view-panel:not([hidden]) {
+  display: flex;
+  flex: 1;
+  min-block-size: 0;
+  min-inline-size: 0;
+}
+
 .filter-bar {
   display: flex;
   align-items: center;
@@ -223,6 +261,143 @@ button:disabled {
   min-inline-size: 0;
   overflow: auto;
   padding: 8px 12px;
+}
+
+.table-scroll {
+  --table-id-width: 5.5rem;
+
+  flex: 1;
+  min-inline-size: 0;
+  margin: 8px 12px;
+  overflow: auto;
+  overscroll-behavior-inline: contain;
+  scroll-padding-block-start: 32px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--card);
+}
+
+.task-table {
+  inline-size: 100%;
+  min-inline-size: 64rem;
+  border-spacing: 0;
+  table-layout: fixed;
+  font-size: 12px;
+}
+
+.table-col-id { inline-size: var(--table-id-width); }
+.table-col-status { inline-size: 9rem; }
+.table-col-priority { inline-size: 7rem; }
+.table-col-assignees, .table-col-tags { inline-size: 10rem; }
+.table-col-due { inline-size: 8.5rem; }
+
+.task-table thead {
+  --table-row-bg: var(--column);
+}
+
+.task-table :is(th, td) {
+  block-size: 32px;
+  padding: 0 8px;
+  overflow: hidden;
+  border-block-end: 1px solid var(--border);
+  background: var(--table-row-bg, var(--card));
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.task-table th {
+  position: sticky;
+  z-index: 2;
+  inset-block-start: 0;
+}
+
+.task-table :is(th, td):nth-child(-n+2) {
+  position: sticky;
+  inset-inline-start: 0;
+}
+
+.task-table :is(th, td):nth-child(2) {
+  inset-inline-start: var(--table-id-width);
+  border-inline-end: 1px solid var(--border);
+}
+
+.task-table th:nth-child(-n+2) {
+  z-index: 3;
+}
+
+.task-table td:nth-child(-n+2) {
+  z-index: 1;
+}
+
+.task-table :is(th, td:nth-child(2)) {
+  padding: 0;
+}
+
+.task-table tbody {
+  color: var(--muted);
+}
+
+.task-table tbody tr {
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.task-table tbody tr[aria-selected='true'] {
+  --table-row-bg: color-mix(in srgb, var(--card), var(--accent) 9%);
+}
+
+.task-table td:first-child {
+  font-variant-numeric: tabular-nums;
+}
+
+.task-table .status-dot {
+  display: inline-block;
+  margin-inline-end: 6px;
+  vertical-align: 1px;
+}
+
+.task-table button {
+  inline-size: 100%;
+  min-block-size: 31px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 0;
+  text-align: start;
+}
+
+.task-table th button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-weight: 600;
+}
+
+.task-table th[aria-sort] button {
+  color: var(--text);
+}
+
+.task-table th svg {
+  flex: none;
+  inline-size: 13px;
+  block-size: 13px;
+}
+
+.table-task-title {
+  display: block;
+  overflow: hidden;
+  color: var(--text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.table-empty {
+  display: flex;
+  flex-wrap: wrap;
+  align-self: flex-start;
+  align-items: center;
+  gap: 6px 12px;
 }
 
 .column {
@@ -986,6 +1161,15 @@ button:enabled:focus-visible, select:focus-visible {
   background: var(--card);
 }
 
+.view-tabs button:focus-visible, .task-table button:focus-visible {
+  outline-offset: -2px;
+  background: transparent;
+}
+
+.view-tabs button:focus-visible {
+  border-block-end-color: var(--tab-underline, transparent);
+}
+
 .card:focus-visible {
   outline-width: 1px;
   outline-offset: -1px;
@@ -1015,6 +1199,24 @@ button:enabled:focus-visible, select:focus-visible {
 
   button:enabled:not([aria-disabled='true']):hover {
     translate: 0 -1px;
+  }
+
+  .view-tabs button:enabled:hover, .task-table button:enabled:hover {
+    translate: none;
+    background: transparent;
+    color: var(--text);
+  }
+
+  .view-tabs button:enabled:hover {
+    border-block-end-color: var(--tab-underline, transparent);
+  }
+
+  .task-table th button:enabled:hover {
+    background: color-mix(in srgb, var(--column), var(--text) 5%);
+  }
+
+  .task-table tbody tr[aria-selected='false']:hover {
+    --table-row-bg: color-mix(in srgb, var(--card), var(--text) 4%);
   }
 }
 

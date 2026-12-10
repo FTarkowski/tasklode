@@ -1,53 +1,25 @@
 import { Fragment, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { CSSProperties } from 'react'
 import { DragDropProvider, DragOverlay, useDroppable } from '@dnd-kit/react'
 import { useSortable } from '@dnd-kit/react/sortable'
 import { archiveColumn, deleteStatus, moveStatus } from './api.ts'
 import type { Board, BoardColumn as Column, Card, CardMove, MoveDirection } from './api.ts'
 import ActionMenu from './ActionMenu.tsx'
+import { localDate, statusStyle } from './cardDisplay.ts'
 import { dropSlot, resolveCardMove } from './cardMove.ts'
 import { opensCard } from './cardPanel.ts'
 import ColumnEditor from './ColumnEditor.tsx'
+import DueDate from './DueDate.tsx'
 import EditorDialog from './EditorDialog.tsx'
 import { createCardFilter } from './filter.ts'
 import { MoreIcon, PlusIcon } from './icons.tsx'
 import TaskEditor from './TaskEditor.tsx'
 import { boardPlugins, boardSensors, useBoardDrag } from './useBoardDrag.ts'
 
-const dueDateFormat = new Intl.DateTimeFormat('en-US', {
-  month: 'short',
-  day: 'numeric',
-  timeZone: 'UTC',
-})
-
-function localDate(): string {
-  const date = new Date()
-  const month = String(date.getMonth() + 1).padStart(2, '0')
-  const day = String(date.getDate()).padStart(2, '0')
-  return `${date.getFullYear()}-${month}-${day}`
-}
-
-function statusStyle(color: Column['color']): CSSProperties {
-  return { '--status': color?.startsWith('#') ? color : `var(--color-${color ?? 'gray'})` } as CSSProperties
-}
-
 function CardContent({ card, today }: { card: Card; today: string }) {
-  const overdue = card.due !== null && card.due < today
-  const dueDate = card.due ? new Date(`${card.due}T00:00:00Z`) : null
   const details = [
     { key: 'assignees', content: card.assignees.join(', ') },
     { key: 'tags', content: card.tags.join(', ') },
-    {
-      key: 'due',
-      content: card.due && (
-        <span className={overdue ? 'overdue' : undefined}>
-          {overdue && 'Overdue '}
-          <time dateTime={card.due} title={card.due}>
-            {dueDate && Number.isFinite(dueDate.getTime()) ? dueDateFormat.format(dueDate) : card.due}
-          </time>
-        </span>
-      ),
-    },
+    { key: 'due', content: card.due && <DueDate due={card.due} today={today} /> },
   ].filter(({ content }) => content)
 
   return (

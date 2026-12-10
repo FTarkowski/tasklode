@@ -39,6 +39,21 @@ export function SearchIcon() {
   return <Icon><circle cx="7" cy="7" r="4" /><path d="m10 10 3 3" /></Icon>
 }
 
+export function BoardIcon() {
+  return <Icon><rect x="2" y="3" width="12" height="10" rx="1" /><path d="M6 3v10M10 3v10" /></Icon>
+}
+
+export function TableIcon() {
+  return <Icon><rect x="2" y="3" width="12" height="10" rx="1" /><path d="M2 6.5h12M2 10h12M6 6.5V13" /></Icon>
+}
+
+export function SortIcon({ direction }: { direction?: 'ascending' | 'descending' }) {
+  const path = direction === 'ascending' ? 'm4.5 9.5 3.5-3.5 3.5 3.5'
+    : direction === 'descending' ? 'm4.5 6.5 3.5 3.5 3.5-3.5'
+    : 'm5 8 3-3 3 3-3 3Z'
+  return <Icon><path d={path} /></Icon>
+}
+
 export function AlertIcon() {
   return <Icon><circle cx="8" cy="8" r="6" /><path d="M8 5v3.5m0 2.5h.01" /></Icon>
 }

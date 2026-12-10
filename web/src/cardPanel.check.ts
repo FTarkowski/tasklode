@@ -7,11 +7,17 @@ function equal(actual: unknown, expected: unknown) {
   }
 }
 
-const url = 'http://localhost:4280/?q=tag%3Aui&board=main#board'
+const url = 'http://localhost:4280/?q=tag%3Aui&board=main&view=table&sort=-due#board'
 const opened = withUrlParam(url, 'card', 'TL-3')
 equal(opened.searchParams.get('card'), 'TL-3')
 equal(opened.searchParams.get('q'), 'tag:ui')
+equal(opened.searchParams.get('view'), 'table')
+equal(opened.searchParams.get('sort'), '-due')
 equal(withUrlParam(opened.href, 'card', null).href, url)
+const boardView = withUrlParam(opened.href, 'view', null)
+equal(boardView.search, '?q=tag%3Aui&board=main&sort=-due&card=TL-3')
+const boardOrder = withUrlParam(opened.href, 'sort', null)
+equal(boardOrder.search, '?q=tag%3Aui&board=main&view=table&card=TL-3')
 
 const task: TaskDetails = {
   id: 'TL-3', path: 'TL-3.md', version: '123abc', title: 'Fix nav', status: 'todo',
@@ -37,4 +43,4 @@ equal(editDraft(external, draft, 'title', 'Local title'), { base: task, body: 'L
 equal(draft && bodyPatch(draft.base, draft.body ?? ''), { version: task.version, body: 'Local edit' })
 equal(editDraft(external, draft, 'body', '\nLine\n'), null)
 
-console.log('Card panel checks passed (18 assertions).')
+console.log('Card panel checks passed (22 assertions).')

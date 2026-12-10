@@ -14,6 +14,7 @@
 
 - [ ] `tasklode serve` — opens the board for the current repository on `localhost`
 - [ ] Board view: columns from `config.yml`, cards with title, assignees, priority, tags, due date
+- [x] Table view: sortable list of the same board, with Board and Table tabs
 - [ ] Drag and drop between columns and within a column (`rank`) → file written immediately
 - [ ] Edit lock: padlock in the top bar (per browser) and `tasklode serve --read-only`
 - [x] Card panel: linkable details, title, status, tags, priority, assignees (from `users.yml`), due date, and plain-text Markdown body editing
@@ -41,7 +42,7 @@
 - [ ] MCP server (stdio) with the same operations and validation
 - [ ] Rules engine: allowed transitions, required sections (proof of work), human-only actions
 - [ ] Card history from git (who changed what, when)
-- [ ] Views: Board, Table (sortable list of the same board); Roadmap later (needs start dates)
+- [ ] Roadmap view (needs start dates)
 
 **Exit criteria:** two clones and one agent working on the same board for a week; no lost or duplicated changes; every change attributable.
 

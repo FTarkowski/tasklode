@@ -59,7 +59,19 @@ The padlock in the top bar locks editing in this browser: no dragging, no adding
 
 ### Filter bar
 
-A full-width input under the top bar filters the loaded board (press `/` to focus, `Esc` to clear). Free words match ID, title, tags and assignees; fields narrow it down: `tag:ui`, `assignee:@anna`, `priority:high`, `status:review`, `due:overdue`, `due:none`; a leading `-` negates (`-tag:ui`); values with spaces go in quotes. The query is kept in the URL (`?q=`), so a filtered board can be shared as a link.
+A full-width input under the view tabs filters both views (press `/` to focus, `Esc` to clear). Free words match ID, title, tags and assignees; fields narrow it down: `tag:ui`, `assignee:@anna`, `priority:high`, `status:review`, `due:overdue`, `due:none`; a leading `-` negates (`-tag:ui`); values with spaces go in quotes. The query is kept in the URL (`?q=`), so a filtered board can be shared as a link.
+
+### Views
+
+The **Board** and **Table** tabs sit between the top bar and the filter. The active tab has an accent underline. Left and Right switch tabs. Home and End go to the first and last tab.
+
+Table lists one row per task, including tasks in columns hidden from Board. It shows ID, title, status with a colored dot, priority, assignees, tags, and due date. Overdue dates are red. The header stays visible while scrolling, and ID and title stay pinned when scrolling sideways on narrow screens. Long titles are truncated and show the full text on hover. When no tasks match, **Clear filter** clears the query and focuses the filter.
+
+Click a row to select it and double-click or press Enter to open the edit window. One tap opens it on touch. Up and Down move the selection. Live updates retain the selected task by ID while it remains visible and keep the current sort.
+
+Select a column header to sort ascending, descending, then return to board order (column order, then rank). Status uses column order, priority uses the configured priority order, and tasks without a due date stay last in both directions. Ties keep board order.
+
+The URL uses `?view=table` for Table and omits the view parameter for Board. Without a view parameter, the browser uses the last tab selected for that board, with Board as the initial default. Table sorting uses `sort=priority` for ascending or `sort=-due` for descending. Default sorting omits `sort`. A link can combine these parameters with `q` and `card`, for example `?view=table&sort=-due&q=priority%3Ahigh&card=TL-3`.
 
 ### Edit window
 
@@ -67,9 +79,9 @@ Click a card once to select and focus it. Click empty board space to clear the s
 
 The centered modal has a dimmed backdrop and a header with the ID, file path, and **⋯ Card actions**. The title spans the top. Below it, the Markdown body sits to the left of the task fields (status, priority, assignees, tags, due date, and timestamps). On screens narrower than 600 px, the window fills the screen and the fields come before the body.
 
-The menu offers **Copy ID**, **Copy link**, **Copy file path**, **Open in editor**, and **Archive**. The copied link keeps the current filter and adds `?card=TL-3`. Opening a task uses the operating system's default app for Markdown. Archiving asks for confirmation, hides the card, and keeps its file in place. The edit lock and read-only server leave the copy actions available.
+The menu offers **Copy ID**, **Copy link**, **Copy file path**, **Open in editor**, and **Archive**. The copied link keeps the current URL parameters, including the filter, view and sort, and sets `card=TL-3`. Opening a task uses the operating system's default app for Markdown. Archiving asks for confirmation, hides the card, and keeps its file in place. The edit lock and read-only server leave the copy actions available.
 
-Close with Escape, the close button, browser Back, or a click on the backdrop. Escape, the close button, and the backdrop ask before discarding a draft. Focus stays in the window until it closes, then returns to the card if it is visible.
+Close with Escape, the close button, browser Back, or a click on the backdrop. Escape, the close button, and the backdrop ask before discarding a draft. Focus stays in the window until it closes, then returns to the card or row if it is visible.
 
 Press Enter to save the title. The other fields save as they change. Edit the plain-text Markdown body with Save and Cancel. Open cards refresh in place. If there is a draft when the task changes on disk, **Reload** loads the latest version and discards the draft, while **Keep editing** preserves the draft and the original version for the next save. A stale save offers **Reload**. If the task is deleted or archived, the window reports that it no longer exists and disables editing.
 

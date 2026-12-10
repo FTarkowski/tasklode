@@ -1,0 +1,56 @@
+import type { Board, Card } from './api.ts'
+
+export const tableFields = ['id', 'title', 'status', 'priority', 'assignees', 'tags', 'due'] as const
+export type TableField = (typeof tableFields)[number]
+export type TableSort = TableField | `-${TableField}` | null
+
+const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
+
+export function parseTableSort(value: string | null): TableSort {
+  const field = tableFields.find((field) => value === field || value === `-${field}`)
+  return field && value === `-${field}` ? `-${field}` : field ?? null
+}
+
+export function nextTableSort(sort: TableSort, field: TableField): TableSort {
+  if (sort === field) return `-${field}`
+  return sort === `-${field}` ? null : field
+}
+
+export function sortTableCards(cards: Card[], board: Pick<Board, 'columns' | 'priorities'>, sort: TableSort): Card[] {
+  const columns = new Map(board.columns.map(({ id }, index) => [id, index]))
+  const priorities = new Map(board.priorities.map((id, index) => [id, index]))
+  const descending = sort?.startsWith('-') ?? false
+  const field = descending ? sort?.slice(1) : sort
+  const direction = descending ? -1 : 1
+
+  function columnOrder(a: Card, b: Card): number {
+    return (columns.get(a.status) ?? columns.size) - (columns.get(b.status) ?? columns.size)
+  }
+
+  function compare(a: Card, b: Card): number {
+    switch (field) {
+      case 'status':
+        return direction * columnOrder(a, b)
+      case 'priority': {
+        const left = priorities.get(a.priority ?? '')
+        const right = priorities.get(b.priority ?? '')
+        if (left === undefined || right === undefined) return Number(left === undefined) - Number(right === undefined)
+        return direction * (left - right)
+      }
+      case 'due':
+        if (!a.due || !b.due) return Number(!a.due) - Number(!b.due)
+        return direction * (a.due > b.due ? 1 : a.due < b.due ? -1 : 0)
+      case 'assignees':
+      case 'tags':
+        return direction * collator.compare(a[field].join(', '), b[field].join(', '))
+      case 'id':
+      case 'title':
+        return direction * collator.compare(a[field], b[field])
+      default:
+        return 0
+    }
+  }
+
+  // The API and optimistic moves already put cards in order within each column.
+  return cards.toSorted((a, b) => compare(a, b) || columnOrder(a, b))
+}

@@ -33,4 +33,5 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: node --experimental-strip-types src/filter.check.ts && node --experimental-strip-types src/cardMove.check.ts && node --experimental-strip-types src/cardPanel.check.ts && node --experimental-strip-types src/liveReload.check.ts
+      - run: node --experimental-strip-types src/tableSort.check.ts
       - run: npm run build
