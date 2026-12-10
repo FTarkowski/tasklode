@@ -57,6 +57,9 @@ pub enum Command {
     /// Archive a task in place
     #[command(after_help = "Example: tasklode archive TL-1")]
     Archive { id: String },
+    /// Restore an archived task to its column
+    #[command(after_help = "Example: tasklode restore TL-1")]
+    Restore { id: String },
     /// Check task files on every configured board
     #[command(after_help = "Example: tasklode validate --json")]
     Validate,

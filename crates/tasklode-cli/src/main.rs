@@ -168,6 +168,14 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
                 emit(output::single_line(&format!("{id}: archived")))?;
             }
         }
+        Command::Restore { id } => {
+            let status = config.restore_task(&root, board, &id)?;
+            if json {
+                emit(json!({ "id": id, "status": status, "archived": false }))?;
+            } else {
+                emit(output::single_line(&format!("{id}: restored to {status}")))?;
+            }
+        }
         Command::Serve { .. } | Command::Validate => unreachable!(),
     }
     Ok(ExitCode::SUCCESS)

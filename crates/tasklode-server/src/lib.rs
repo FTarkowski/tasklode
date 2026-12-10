@@ -10,14 +10,14 @@ use axum::Json;
 use axum::Router;
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, Query, Request, State};
-use axum::http::{Method, StatusCode, Uri, header};
+use axum::http::{HeaderValue, Method, StatusCode, Uri, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, patch, post};
 use rust_embed::Embed;
 use serde::Deserialize;
 use tasklode_core::{
-    BoardDef, CardPosition, Config, Direction, NewStatus, NewTask, StatusPatch, TaskPatch,
+    BoardDef, Card, CardPosition, Config, Direction, NewStatus, NewTask, StatusPatch, TaskPatch,
     WriteError, board_fingerprint,
 };
 use tokio::sync::Mutex;
@@ -26,6 +26,13 @@ use tokio::sync::Mutex;
 #[folder = "../../web/dist"]
 #[allow_missing = true]
 struct Assets;
+
+// dnd-kit inserts a style element for drag behavior, so styles allow inline CSS.
+const CONTENT_SECURITY_POLICY: &str = concat!(
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; ",
+    "img-src 'self' data:; connect-src 'self'; font-src 'self'; object-src 'none'; ",
+    "base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+);
 
 #[derive(Clone)]
 struct App {
@@ -61,12 +68,14 @@ fn router(root: PathBuf, port: u16, read_only: bool) -> Router {
         .route("/api/changes", get(changes))
         .route("/api/boards", get(boards))
         .route("/api/boards/{id}", get(board))
+        .route("/api/boards/{id}/archived", get(archived_cards))
         .route("/api/boards/{id}/tasks", post(create_task))
         .route(
             "/api/boards/{board}/tasks/{id}",
             get(task_details).patch(edit_task),
         )
         .route("/api/boards/{board}/tasks/{id}/archive", post(archive_task))
+        .route("/api/boards/{board}/tasks/{id}/restore", post(restore_task))
         .route("/api/boards/{board}/tasks/{id}/open", post(open_task))
         .route(
             "/api/boards/{id}/columns/{status}/archive",
@@ -81,7 +90,22 @@ fn router(root: PathBuf, port: u16, read_only: bool) -> Router {
         .route("/api/boards/{id}/move", post(move_card))
         .fallback(asset)
         .layer(middleware::from_fn_with_state(app.clone(), local_host_only))
+        .layer(middleware::from_fn(security_headers))
         .with_state(app)
+}
+
+async fn security_headers(req: Request, next: Next) -> Response {
+    let mut response = next.run(req).await;
+    let headers = response.headers_mut();
+    for (name, value) in [
+        (header::CONTENT_SECURITY_POLICY, CONTENT_SECURITY_POLICY),
+        (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        (header::REFERRER_POLICY, "no-referrer"),
+        (header::X_FRAME_OPTIONS, "DENY"),
+    ] {
+        headers.insert(name, HeaderValue::from_static(value));
+    }
+    response
 }
 
 /// Refuse requests whose `Host` is not this server, so a web page cannot reach
@@ -179,6 +203,16 @@ async fn board(State(app): State<App>, Path(id): Path<String>) -> Result<Respons
         }
         None => (StatusCode::NOT_FOUND, format!("no board `{id}`")).into_response(),
     })
+}
+
+async fn archived_cards(
+    State(app): State<App>,
+    Path(id): Path<String>,
+) -> Result<Json<Vec<Card>>, Response> {
+    config(&app)?
+        .load_board_with_archive_state(&app.root, &id, true)
+        .map(|board| Json(board.cards))
+        .ok_or_else(|| (StatusCode::NOT_FOUND, format!("no board `{id}`")).into_response())
 }
 
 // Handlers that change files hold the writer lock and re-read what they edit.
@@ -326,6 +360,15 @@ async fn archive_task(
     Ok(written(result, StatusCode::NO_CONTENT))
 }
 
+async fn restore_task(
+    State(app): State<App>,
+    Path((board, id)): Path<(String, String)>,
+) -> Result<Response, Response> {
+    let _guard = app.writer.lock().await;
+    let result = config(&app)?.restore_task(&app.root, &board, &id);
+    Ok(written(result.map(|_| ()), StatusCode::NO_CONTENT))
+}
+
 async fn open_task(
     State(app): State<App>,
     Path((board, id)): Path<(String, String)>,
@@ -409,7 +452,15 @@ fn open_file(path: &FsPath) -> std::io::Result<()> {
 
 async fn asset(uri: Uri) -> Response {
     let path = uri.path().trim_start_matches('/');
-    let Some((file, path)) = Assets::get(path)
+    let file = Assets::get(path);
+    if path == "theme.js" && file.is_none() {
+        return (
+            [(header::CONTENT_TYPE, "text/javascript")],
+            include_str!("../../../web/public/theme.js"),
+        )
+            .into_response();
+    }
+    let Some((file, path)) = file
         .map(|f| (f, path))
         .or_else(|| Assets::get("index.html").map(|f| (f, "index.html")))
     else {
@@ -462,6 +513,48 @@ mod tests {
             get("/api/boards/x", "127.0.0.1:4280").await.0,
             StatusCode::NOT_FOUND
         );
+    }
+
+    #[tokio::test]
+    async fn adds_security_headers_to_assets_and_api_responses() {
+        let root = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/demo"));
+        let app = router(root, 4280, false);
+        for (path, host, status, mime) in [
+            (
+                "/theme.js",
+                "localhost:4280",
+                StatusCode::OK,
+                "text/javascript",
+            ),
+            (
+                "/api/boards",
+                "localhost:4280",
+                StatusCode::OK,
+                "application/json",
+            ),
+            (
+                "/api/boards",
+                "foreign.example",
+                StatusCode::FORBIDDEN,
+                "text/plain; charset=utf-8",
+            ),
+        ] {
+            let req = Request::get(path)
+                .header(header::HOST, host)
+                .body(Body::empty())
+                .unwrap();
+            let response = app.clone().oneshot(req).await.unwrap();
+            assert_eq!(response.status(), status);
+            let headers = response.headers();
+            assert_eq!(headers[header::CONTENT_TYPE], mime);
+            assert_eq!(
+                headers[header::CONTENT_SECURITY_POLICY],
+                CONTENT_SECURITY_POLICY
+            );
+            assert_eq!(headers[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
+            assert_eq!(headers[header::REFERRER_POLICY], "no-referrer");
+            assert_eq!(headers[header::X_FRAME_OPTIONS], "DENY");
+        }
     }
 
     #[tokio::test]
@@ -599,6 +692,58 @@ mod tests {
         assert!(archived.contains("\narchived: true\nupdated: \""));
         assert!(archived.ends_with("\n---\n\nBody\n"));
         assert_eq!(std::fs::read_to_string(other_path).unwrap(), other);
+
+        let archived_url = "/api/boards/main/archived";
+        let restore = "/api/boards/main/tasks/TL-1/restore";
+        let read_only = router(dir.clone(), 4280, true);
+        let res = read_only
+            .clone()
+            .oneshot(write(Method::GET, archived_url, ""))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let body = to_bytes(res.into_body(), usize::MAX).await.unwrap();
+        let cards: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(cards.as_array().unwrap().len(), 1);
+        assert_eq!(cards[0]["id"], "TL-1");
+        assert_eq!(cards[0]["status"], "todo");
+        assert!(cards[0]["updated"].as_str().is_some());
+        assert_eq!(
+            read_only
+                .oneshot(write(Method::POST, restore, ""))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::FORBIDDEN
+        );
+        assert_eq!(
+            send(dir.clone(), write(Method::POST, restore, "")).await,
+            StatusCode::NO_CONTENT
+        );
+        assert_eq!(
+            send(dir.clone(), write(Method::POST, restore, "")).await,
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            send(
+                dir.clone(),
+                write(Method::GET, "/api/boards/unknown/archived", "")
+            )
+            .await,
+            StatusCode::NOT_FOUND
+        );
+        let res = app
+            .oneshot(write(Method::GET, "/api/boards/main", ""))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let body = to_bytes(res.into_body(), usize::MAX).await.unwrap();
+        let board: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(board["archived_count"], 0);
+        let mut restored = board["cards"][0].clone();
+        assert!(restored["updated"].as_str().is_some());
+        restored["updated"] = cards[0]["updated"].clone();
+        assert_eq!(restored, cards[0]);
         std::fs::remove_dir_all(dir).unwrap();
     }
 

@@ -22,6 +22,7 @@ Global options may appear before or after a command. Run `tasklode <command> --h
 | `move ID --status S` | Put a task in column `S`. Choose `--before ID`, `--top`, or `--bottom`. The default is the bottom. If the destination has cards without usable ranks, the core assigns them ranks before moving the task. |
 | `edit ID` | Set `--title T`, `--status S`, `--priority p`, `--due YYYY-MM-DD`, repeatable `--assignee @x`, or the Markdown body. Use `--no-priority`, `--no-due`, or `--no-assignees` to clear those fields. Repeat `--remove-tag t` and `--add-tag t` to update tags, applying removals first. Omitted fields are left alone. |
 | `archive ID` | Hide one active task by setting `archived: true` in its existing file. |
+| `restore ID` | Remove the archive flag, update `updated` and return the task to its previous column. Prints `TL-3: restored to todo` for a task in `todo`. Unknown and active task IDs fail. |
 | `validate` | Check every configured board, including archived tasks. Report invalid files, duplicate IDs across boards, unknown assignees and unknown priorities. Prints `ok: N tasks in M boards` on success. Validation is read-only. |
 | `serve` | Open the local board at `http://127.0.0.1:4280/`. Set `--port N` to change the port, `--port 0` for a free port, or `--read-only` to refuse edits through the server. With no repository discovered, the server uses the current directory. |
 
@@ -49,10 +50,11 @@ Each diagnostic is one line on stderr beginning with `error: `. It includes the 
 | `new` | `{ "id": string, "path": string }` |
 | `move` | `{ "id": string, "status": string, "previous_status": string }` |
 | `archive` | `{ "id": string, "archived": true }` |
+| `restore` | `{ "id": string, "status": string, "archived": false }` |
 | `validate` | `{ "ok": boolean, "tasks": number, "problems": [{ "path": string, "error": string }] }` |
 | `serve` | `{ "url": string, "read_only": boolean }` at startup |
 
-A card has string fields `id`, `path`, `title` and `status`, string arrays `assignees` and `tags`, and nullable string fields `priority`, `due` and `rank`. Task details add the strings `created`, `body` and `version`, and nullable `updated`. Paths are relative to the repository for boards configured with relative paths. `validate` counts each successfully parsed task file once, including archived tasks and tasks with duplicate IDs or unknown references. It emits its JSON report even when it finds problems.
+A card has string fields `id`, `path`, `title` and `status`, string arrays `assignees` and `tags`, and nullable string fields `priority`, `due`, `rank` and `updated`. Task details add the strings `created`, `body` and `version`. Paths are relative to the repository for boards configured with relative paths. `validate` counts each successfully parsed task file once, including archived tasks and tasks with duplicate IDs or unknown references. It emits its JSON report even when it finds problems.
 
 ## Agent workflow
 

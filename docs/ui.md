@@ -65,13 +65,17 @@ A full-width input under the view tabs filters both views (press `/` to focus, `
 
 The **Board** and **Table** tabs sit between the top bar and the filter. The active tab has an accent underline. Left and Right switch tabs. Home and End go to the first and last tab.
 
-Table lists one row per task, including tasks in columns hidden from Board. It shows ID, title, status with a colored dot, priority, assignees, tags, and due date. Overdue dates are red. The header stays visible while scrolling, and ID and title stay pinned when scrolling sideways on narrow screens. Long titles are truncated and show the full text on hover. When no tasks match, **Clear filter** clears the query and focuses the filter.
+Table lists one row per task, including tasks in columns hidden from Board. It shows ID, title, status with a colored dot, priority, assignees, tags, due date, and last update. Overdue dates are red. **Updated** shows a short time such as `2h ago` or `Dec 10`, with the full timestamp available on hover. The header stays visible while scrolling, and ID and title stay pinned when scrolling sideways on narrow screens. Long titles are truncated and show the full text on hover. When no tasks match, **Clear filter** clears the query and focuses the filter.
 
 Click a row to select it and double-click or press Enter to open the edit window. One tap opens it on touch. Up and Down move the selection. Live updates retain the selected task by ID while it remains visible and keep the current sort.
 
-Select a column header to sort ascending, descending, then return to board order (column order, then rank). Status uses column order, priority uses the configured priority order, and tasks without a due date stay last in both directions. Ties keep board order.
+Select a column header to sort ascending, descending, then return to board order (column order, then rank). Status uses column order and priority uses the configured priority order. When sorting by **Due** or **Updated**, empty values stay last in both directions. Ties keep board order.
 
 The URL uses `?view=table` for Table and omits the view parameter for Board. Without a view parameter, the browser uses the last tab selected for that board, with Board as the initial default. Table sorting uses `sort=priority` for ascending or `sort=-due` for descending. Default sorting omits `sort`. A link can combine these parameters with `q` and `card`, for example `?view=table&sort=-due&q=priority%3Ahigh&card=TL-3`.
+
+### Archived tasks
+
+When the board has archived tasks, **Archived** beside the view tabs shows their count. It opens a filterable dialog with task IDs, titles, statuses, and the archive date when `updated` is available. **Restore** closes the dialog and returns the task to its original column. The restored task briefly highlights in the current view when visible. With editing locked or the server in read-only mode, the archive remains available for browsing.
 
 ### Edit window
 

@@ -122,9 +122,12 @@ Candidate libraries (to evaluate, not decided): `axum` (HTTP), `notify` (file wa
 | Threat | Mitigation |
 |---|---|
 | Another website calls the local API (DNS rebinding, CSRF) | bind to `127.0.0.1`, validate `Host` and `Origin`, per-session token for writes |
+| Script injection, MIME sniffing, referrer leaks, and framing | every response sets Content Security Policy, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, and `X-Frame-Options: DENY` |
 | Malicious Markdown (XSS) | sanitised rendering, no raw HTML by default |
 | Path traversal via `related` links | resolve paths and allow only inside the repository |
 | Opening a task in the default app | POST resolves the active task ID through the board and requires a Markdown target inside the repository |
 | Prompt injection through task text | task content is data; rules are evaluated by the backend, never by the model |
 | Agent bypasses rules by writing files directly | out of scope locally (documented); in server mode agents get API/MCP access only |
 | Leaked agent token (server mode) | per-agent tokens with scopes, expiry and revocation; tokens never in the repo |
+
+The Content Security Policy allows scripts from the same origin. The theme script loads from `/theme.js` in the document head before the first paint. Inline CSS is allowed in `style-src` because the drag-and-drop library inserts a style element at runtime.

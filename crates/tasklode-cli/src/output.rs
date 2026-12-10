@@ -107,7 +107,7 @@ pub fn details(task: &TaskDetails) -> String {
         ("Due", card.due.as_deref().unwrap_or("-")),
         ("Rank", card.rank.as_deref().unwrap_or("-")),
         ("Created", &task.created),
-        ("Updated", task.updated.as_deref().unwrap_or("-")),
+        ("Updated", card.updated.as_deref().unwrap_or("-")),
         ("Version", &task.version),
     ];
     let mut text = fields

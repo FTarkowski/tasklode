@@ -3,6 +3,7 @@ import type { SelectHTMLAttributes } from 'react'
 import { getBoard, getBoards, getChanges, moveCard, RequestError, writeActivity } from './api.ts'
 import type { Board, BoardSummary, CardMove } from './api.ts'
 import ActionMenu from './ActionMenu.tsx'
+import ArchiveDialog from './ArchiveDialog.tsx'
 import BoardView from './BoardView.tsx'
 import CardPanel from './CardPanel.tsx'
 import { withUrlParam } from './cardPanel.ts'
@@ -478,7 +479,21 @@ export default function App() {
         )}
       </header>
 
-      {boardId !== undefined && <ViewTabs id={viewsId} view={view} onChange={updateView} />}
+      {boardId !== undefined && (
+        <div className="view-bar">
+          <ViewTabs id={viewsId} view={view} onChange={updateView} />
+          {board && (
+            <ArchiveDialog
+              key={board.id}
+              board={board}
+              fingerprint={snapshot?.fingerprint}
+              locked={locked}
+              focusFilter={() => filterRef.current?.focus({ preventScroll: true })}
+              onRestored={(id) => setHighlighted({ boardId: board.id, id })}
+            />
+          )}
+        </div>
+      )}
 
       <label className="filter-bar">
         <SearchIcon />
@@ -537,6 +552,7 @@ export default function App() {
                 board={board}
                 query={query}
                 sort={sort}
+                highlightedId={highlightedId}
                 onSortChange={updateSort}
                 onClearFilter={() => {
                   updateQuery('')

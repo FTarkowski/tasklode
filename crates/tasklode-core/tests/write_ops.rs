@@ -189,6 +189,49 @@ fn archives_only_the_requested_task_and_preserves_its_bytes() {
 }
 
 #[test]
+fn restores_only_the_requested_task_and_preserves_its_bytes() {
+    let repo = Repo::copy_of_demo("restore");
+    let path = repo.0.join(".tasklode/boards/main/TL-30-example.md");
+    let original = "\u{feff}---\r\ntype: task\r\nid: TL-30\r\ntitle: Example # keep\r\nunknown: {archived: true}\r\ntask_status: review\r\n# Keep this note\r\narchived: true\r\ncreated: 2026-12-10\r\nupdated: 2026-12-10T00:00:00+01:00 # keep\r\n---\r\n\r\narchived: true in the body";
+    fs::write(&path, original).unwrap();
+    let config = repo.config();
+
+    let archived = config
+        .load_board_with_archive_state(&repo.0, "main", true)
+        .unwrap();
+    assert_eq!(archived.cards.len(), 1);
+    assert_eq!(archived.cards[0].id, "TL-30");
+    assert_eq!(
+        archived.cards[0].updated.as_deref(),
+        Some("2026-12-10T00:00:00+01:00")
+    );
+    let fingerprint = board_fingerprint(&repo.0);
+    assert_eq!(
+        config.restore_task(&repo.0, "main", "TL-30").unwrap(),
+        "review"
+    );
+    assert_ne!(board_fingerprint(&repo.0), fingerprint);
+
+    let board = config.load_board(&repo.0, "main").unwrap();
+    assert_eq!(board.archived_count, 0);
+    let restored = board.cards.iter().find(|c| c.id == "TL-30").unwrap();
+    let updated = restored.updated.as_deref().unwrap();
+    assert!(updated.contains('T') && updated.ends_with('Z'));
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        original
+            .replace("archived: true\r\n", "")
+            .replace("2026-12-10T00:00:00+01:00", &format!("\"{updated}\""))
+    );
+    for id in ["TL-30", "TL-404"] {
+        assert!(matches!(
+            config.restore_task(&repo.0, "main", id),
+            Err(WriteError::NotFound(_))
+        ));
+    }
+}
+
+#[test]
 fn fingerprints_file_changes_including_adopted_boards() {
     let repo = Repo::copy_of_demo("fingerprint");
     let fingerprint = || board_fingerprint(&repo.0);
@@ -371,7 +414,7 @@ fn edits_only_the_requested_task_fields_and_updated() {
         .replace("title: Original", "title: New title")
         .replace(
             "2026-12-10T00:00:00Z",
-            &format!("\"{}\"", edited.updated.as_deref().unwrap()),
+            &format!("\"{}\"", edited.card.updated.as_deref().unwrap()),
         );
     assert_eq!(fs::read_to_string(&path).unwrap(), after_title);
     assert_eq!(edited.card.path, relative);
@@ -393,8 +436,8 @@ fn edits_only_the_requested_task_fields_and_updated() {
         .replace(r#"["@anna"]"#, r#"["@anna", "@coder-bot"]"#)
         .replace("  - ui\n", "  - needs review\n  - \"two, three\"\n")
         .replace(
-            edited.updated.as_deref().unwrap(),
-            lists.updated.as_deref().unwrap(),
+            edited.card.updated.as_deref().unwrap(),
+            lists.card.updated.as_deref().unwrap(),
         );
     assert_eq!(fs::read_to_string(&path).unwrap(), after_lists);
 
@@ -414,8 +457,8 @@ fn edits_only_the_requested_task_fields_and_updated() {
         )
         .replace("due: 2026-12-24\n", "")
         .replace(
-            lists.updated.as_deref().unwrap(),
-            cleared.updated.as_deref().unwrap(),
+            lists.card.updated.as_deref().unwrap(),
+            cleared.card.updated.as_deref().unwrap(),
         );
     assert_eq!(fs::read_to_string(&path).unwrap(), after_clear);
     let unchanged = patch(
@@ -434,8 +477,8 @@ fn edits_only_the_requested_task_fields_and_updated() {
         .replace("task_status: todo", "task_status: done")
         .replace("\n---\n", "\ndue: 2026-12-31\n---\n")
         .replace(
-            cleared.updated.as_deref().unwrap(),
-            added.updated.as_deref().unwrap(),
+            cleared.card.updated.as_deref().unwrap(),
+            added.card.updated.as_deref().unwrap(),
         );
     assert_eq!(fs::read_to_string(&path).unwrap(), after_add);
 }
@@ -460,7 +503,7 @@ fn body_replacement_preserves_frontmatter_and_line_endings() {
     assert_eq!(edited.body, "  New line\r\n\r\nLast line  ");
     let expected = prefix.replace(
         "2026-12-10T00:00:00Z",
-        &format!("\"{}\"", edited.updated.as_deref().unwrap()),
+        &format!("\"{}\"", edited.card.updated.as_deref().unwrap()),
     );
     assert_eq!(fs::read_to_string(&path).unwrap(), expected + &edited.body);
 }

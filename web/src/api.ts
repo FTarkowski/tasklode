@@ -12,11 +12,11 @@ export interface Card {
   tags: string[]
   due: string | null
   rank: string | null
+  updated: string | null
 }
 
 export interface TaskDetails extends Card {
   created: string
-  updated: string | null
   body: string
   version: string
 }
@@ -87,6 +87,7 @@ export interface Board extends BoardSummary {
   read_only: boolean
   columns: BoardColumn[]
   cards: Card[]
+  archived_count: number
   invalid: InvalidFile[]
   priorities: string[]
   users: BoardUser[]
@@ -123,6 +124,10 @@ export function getBoards(signal?: AbortSignal): Promise<BoardSummary[]> {
 
 export function getBoard(id: string, signal?: AbortSignal): Promise<Board> {
   return getJson(`/api/boards/${encodeURIComponent(id)}`, signal)
+}
+
+export function getArchivedCards(id: string, signal: AbortSignal): Promise<Card[]> {
+  return getJson(`/api/boards/${encodeURIComponent(id)}/archived`, signal)
 }
 
 export function getChanges(since: string | undefined, signal: AbortSignal): Promise<{ fingerprint: string }> {
@@ -195,6 +200,10 @@ export async function updateTask(board: string, id: string, patch: TaskPatch): P
 
 export async function archiveTask(board: string, id: string): Promise<void> {
   await write(`${taskPath(board, id)}/archive`, 'POST')
+}
+
+export async function restoreTask(board: string, id: string): Promise<void> {
+  await write(`${taskPath(board, id)}/restore`, 'POST')
 }
 
 export async function openTaskFile(board: string, id: string): Promise<void> {

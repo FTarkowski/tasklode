@@ -2,7 +2,7 @@ import type { Card } from './api.ts'
 import { applyCardMove, dropSlot, resolveCardMove } from './cardMove.ts'
 
 function card(id: string, status = 'todo'): Card {
-  return { id, path: `${id}.md`, status, title: id, assignees: [], tags: [], due: null, priority: null, rank: null }
+  return { id, path: `${id}.md`, status, title: id, assignees: [], tags: [], due: null, priority: null, rank: null, updated: null }
 }
 
 const first = card('TL-1')

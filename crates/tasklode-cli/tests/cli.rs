@@ -109,7 +109,7 @@ fn lists_in_column_order_and_combines_filters() {
         json!({
             "id": "TL-2", "title": "Login form", "status": "in-progress",
             "path": format!("{MAIN}/{TL2}"), "assignees": ["@coder-bot"], "tags": ["ui", "auth"],
-            "priority": "high", "due": "2026-12-18", "rank": "0|i00000"
+            "priority": "high", "due": "2026-12-18", "rank": "0|i00000", "updated": null
         })
     );
     assert_eq!(
@@ -322,6 +322,22 @@ fn archives_without_moving_or_reformatting_the_file() {
     );
     assert_eq!(ids(&repo.json(&["list"])), ["TL-3", "TL-5", "TL-4", "TL-1"]);
     assert_eq!(ids(&repo.json(&["list", "--archived"])), ["TL-2"]);
+}
+
+#[test]
+fn restores_a_task_to_its_original_status() {
+    let repo = Repo::demo();
+    assert_eq!(repo.text(&["archive", "TL-3"]), "TL-3: archived\n");
+    assert_eq!(ids(&repo.json(&["list", "--archived"])), ["TL-3"]);
+    assert_eq!(repo.text(&["restore", "TL-3"]), "TL-3: restored to todo\n");
+    assert!(ids(&repo.json(&["list", "--archived"])).is_empty());
+    assert_eq!(repo.json(&["show", "TL-3"])["status"], "todo");
+    assert_eq!(repo.run(&["restore", "TL-3"]).status.code(), Some(1));
+    repo.text(&["archive", "TL-3"]);
+    assert_eq!(
+        repo.json(&["restore", "TL-3"]),
+        json!({"id": "TL-3", "status": "todo", "archived": false})
+    );
 }
 
 #[test]

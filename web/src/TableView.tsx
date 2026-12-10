@@ -1,6 +1,6 @@
 import { useId, useMemo, useRef, useState } from 'react'
 import type { Board } from './api.ts'
-import { localDate, statusStyle } from './cardDisplay.ts'
+import { formatUpdated, localDate, statusStyle } from './cardDisplay.ts'
 import { opensCard } from './cardPanel.ts'
 import DueDate from './DueDate.tsx'
 import { createCardFilter } from './filter.ts'
@@ -16,12 +16,14 @@ const labels: Record<TableField, string> = {
   assignees: 'Assignees',
   tags: 'Tags',
   due: 'Due',
+  updated: 'Updated',
 }
 
-export default function TableView({ board, query, sort, onSortChange, onClearFilter, onOpenCard }: {
+export default function TableView({ board, query, sort, highlightedId, onSortChange, onClearFilter, onOpenCard }: {
   board: Board
   query: string
   sort: TableSort
+  highlightedId?: string
   onSortChange: (sort: TableSort) => void
   onClearFilter: () => void
   onOpenCard: (id: string) => void
@@ -82,6 +84,7 @@ export default function TableView({ board, query, sort, onSortChange, onClearFil
             return (
               <tr
                 key={card.id}
+                className={highlightedId === card.id ? 'highlighted-card' : undefined}
                 aria-selected={selectedId === card.id}
                 onClick={(event) => {
                   const open = opensCard(event.detail, pointerType.current, matchMedia('(pointer: coarse)').matches, firstClick.current === card.id)
@@ -127,6 +130,9 @@ export default function TableView({ board, query, sort, onSortChange, onClearFil
                 <td title={assignees || undefined}>{assignees}</td>
                 <td title={tags || undefined}>{tags}</td>
                 <td>{card.due && <DueDate due={card.due} today={today} />}</td>
+                <td>{card.updated && (
+                  <time dateTime={card.updated} title={card.updated}>{formatUpdated(card.updated)}</time>
+                )}</td>
               </tr>
             )
           })}

@@ -1,6 +1,24 @@
 import type { CSSProperties } from 'react'
 import type { BoardColumn } from './api.ts'
 
+const updatedDateFormat = new Intl.DateTimeFormat('en-US', {
+  month: 'short',
+  day: 'numeric',
+  timeZone: 'UTC',
+})
+
+export function formatUpdated(value: string, now = Date.now()): string {
+  const timestamp = Date.parse(value)
+  if (!Number.isFinite(timestamp)) return value
+
+  const minutes = Math.floor((now - timestamp) / 60_000)
+  if (minutes < 0 || minutes >= 24 * 60 || /^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    return updatedDateFormat.format(timestamp)
+  }
+  if (minutes >= 60) return `${Math.floor(minutes / 60)}h ago`
+  return minutes === 0 ? 'just now' : `${minutes}m ago`
+}
+
 export function localDate(): string {
   const date = new Date()
   const month = String(date.getMonth() + 1).padStart(2, '0')

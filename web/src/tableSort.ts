@@ -1,6 +1,6 @@
 import type { Board, Card } from './api.ts'
 
-export const tableFields = ['id', 'title', 'status', 'priority', 'assignees', 'tags', 'due'] as const
+export const tableFields = ['id', 'title', 'status', 'priority', 'assignees', 'tags', 'due', 'updated'] as const
 export type TableField = (typeof tableFields)[number]
 export type TableSort = TableField | `-${TableField}` | null
 
@@ -40,6 +40,14 @@ export function sortTableCards(cards: Card[], board: Pick<Board, 'columns' | 'pr
       case 'due':
         if (!a.due || !b.due) return Number(!a.due) - Number(!b.due)
         return direction * (a.due > b.due ? 1 : a.due < b.due ? -1 : 0)
+      case 'updated': {
+        const left = Date.parse(a.updated ?? '')
+        const right = Date.parse(b.updated ?? '')
+        const leftMissing = Number.isNaN(left)
+        const rightMissing = Number.isNaN(right)
+        if (leftMissing || rightMissing) return Number(leftMissing) - Number(rightMissing)
+        return direction * (left - right)
+      }
       case 'assignees':
       case 'tags':
         return direction * collator.compare(a[field].join(', '), b[field].join(', '))

@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { KeyboardEvent, MouseEvent, ReactNode } from 'react'
 import { archiveTask, getTask, openTaskFile, RequestError, updateTask } from './api.ts'
 import type { Board, TaskDetails, TaskFields, TaskPatch } from './api.ts'
@@ -6,7 +6,13 @@ import ActionMenu from './ActionMenu.tsx'
 import { bodyPatch, editDraft, fieldPatch, withUrlParam } from './cardPanel.ts'
 import type { TaskDraft } from './cardPanel.ts'
 import { CloseIcon, MoreIcon } from './icons.tsx'
-import Markdown from 'react-markdown'
+
+function PlainMarkdown({ children }: { children?: string | null }) {
+  return <div className="markdown-plain">{children}</div>
+}
+
+// shortcut: a failed chunk leaves the preview as plain text until the page reloads, add a retry if needed.
+const Markdown = lazy(() => import('react-markdown').catch(() => ({ default: PlainMarkdown })))
 
 type Field = keyof TaskFields | 'body'
 
@@ -478,9 +484,11 @@ function CardDetails({ task, board, locked, disabled, body, onBodyChange, title,
           ) : (
             // Task text is untrusted: raw HTML is not rendered, unsafe URLs are dropped, and remote images are not loaded.
             <div className="card-body-text markdown">
-              {task.body.trim()
-                ? <Markdown skipHtml disallowedElements={['img']} components={{ a: ({ node: _node, ...link }) => <a {...link} target="_blank" rel="noreferrer noopener" /> }}>{task.body}</Markdown>
-                : <p>No body yet.</p>}
+              {task.body.trim() ? (
+                <Suspense fallback={<PlainMarkdown>{task.body}</PlainMarkdown>}>
+                  <Markdown skipHtml disallowedElements={['img']} components={{ a: ({ node: _node, ...link }) => <a {...link} target="_blank" rel="noreferrer noopener" /> }}>{task.body}</Markdown>
+                </Suspense>
+              ) : <p>No body yet.</p>}
             </div>
           )}
           {feedback('body')}

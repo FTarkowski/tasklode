@@ -1,9 +1,10 @@
 import type { BoardColumn, Card } from './api.ts'
+import { formatUpdated } from './cardDisplay.ts'
 import { nextTableSort, parseTableSort, sortTableCards } from './tableSort.ts'
 import type { TableSort } from './tableSort.ts'
 
 function card(id: string, fields: Partial<Card>): Card {
-  return { id, path: `${id}.md`, title: id, status: 'todo', assignees: [], tags: [], due: null, priority: null, rank: null, ...fields }
+  return { id, path: `${id}.md`, title: id, status: 'todo', assignees: [], tags: [], due: null, priority: null, rank: null, updated: null, ...fields }
 }
 
 const columns: BoardColumn[] = ['todo', 'review'].map((id) => ({
@@ -11,9 +12,9 @@ const columns: BoardColumn[] = ['todo', 'review'].map((id) => ({
 }))
 const board = { columns, priorities: ['urgent', 'high', 'low'] }
 const a = card('TL-10', { title: 'Gamma', rank: 'a', priority: 'low', tags: ['ui'], assignees: ['@amy'] })
-const b = card('TL-2', { title: 'Alpha', rank: 'b', priority: 'urgent', tags: ['api'], assignees: ['@zoe'], due: '2026-12-10' })
-const c = card('TL-3', { title: 'Beta', rank: 'a', status: 'review', tags: ['docs'], due: '2026-12-01' })
-const d = card('TL-4', { title: 'Gamma', rank: 'b', status: 'review', priority: 'urgent', due: '2026-12-10' })
+const b = card('TL-2', { title: 'Alpha', rank: 'b', priority: 'urgent', tags: ['api'], assignees: ['@zoe'], due: '2026-12-10', updated: '2026-12-10T12:00:00+02:00' })
+const c = card('TL-3', { title: 'Beta', rank: 'a', status: 'review', tags: ['docs'], due: '2026-12-01', updated: '2026-12-10T11:00:00Z' })
+const d = card('TL-4', { title: 'Gamma', rank: 'b', status: 'review', priority: 'urgent', due: '2026-12-10', updated: '2026-12-10T10:00:00Z' })
 const cards = [a, b, c, d]
 
 const cases: [TableSort, Card[]][] = [
@@ -28,6 +29,8 @@ const cases: [TableSort, Card[]][] = [
   ['-tags', [a, c, b, d]],
   ['due', [c, b, d, a]],
   ['-due', [b, d, c, a]],
+  ['updated', [b, d, c, a]],
+  ['-updated', [c, b, d, a]],
 ]
 
 function expectOrder(actual: Card[], expected: Card[], label: string) {
@@ -44,7 +47,9 @@ expectOrder(sortTableCards([b, c, d, a], board, null), [b, a, c, d], 'optimistic
 const sortCases: [TableSort, TableSort][] = [
   [parseTableSort('priority'), 'priority'],
   [parseTableSort('-due'), '-due'],
-  [parseTableSort('updated'), null],
+  [parseTableSort('updated'), 'updated'],
+  [parseTableSort('-updated'), '-updated'],
+  [parseTableSort('created'), null],
   [parseTableSort(null), null],
   [nextTableSort(null, 'due'), 'due'],
   [nextTableSort('due', 'due'), '-due'],
@@ -56,4 +61,17 @@ for (const [actual, expected] of sortCases) {
   if (actual !== expected) throw new Error(`Expected sort ${expected}, got ${actual}.`)
 }
 
-console.log(`Table sort checks passed (${cases.length + sortCases.length + 2} cases).`)
+const now = Date.parse('2026-12-11T12:00:00Z')
+const dates = [
+  ['2026-12-11T12:00:00+02:00', '2h ago'],
+  ['2026-12-11T11:45:00Z', '15m ago'],
+  ['2026-12-10', 'Dec 10'],
+  ['unknown', 'unknown'],
+]
+
+for (const [value, expected] of dates) {
+  const actual = formatUpdated(value, now)
+  if (actual !== expected) throw new Error(`Expected updated date ${expected}, got ${actual}.`)
+}
+
+console.log(`Table sort and date checks passed (${cases.length + sortCases.length + dates.length + 2} cases).`)

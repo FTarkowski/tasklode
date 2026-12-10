@@ -73,6 +73,7 @@ pub struct Board {
     pub users: Vec<User>,
     /// Sorted by column order, then rank, then ID number.
     pub cards: Vec<Card>,
+    pub archived_count: usize,
     pub invalid: Vec<Invalid>,
 }
 
@@ -88,6 +89,7 @@ pub struct Card {
     pub tags: Vec<String>,
     pub due: Option<String>,
     pub rank: Option<String>,
+    pub updated: Option<String>,
     #[serde(skip)]
     pub archived: bool,
 }
@@ -218,6 +220,7 @@ impl Config {
     ) -> Option<Board> {
         let def = self.boards.iter().find(|b| b.id == id)?;
         let (mut cards, mut invalid) = self.read_board(root, def);
+        let mut archived_count = 0;
         if !cards.is_empty() {
             // shortcut: rescan other boards for duplicate IDs, share an index if multi-board scans become slow.
             let other_cards: Vec<_> = self
@@ -232,6 +235,7 @@ impl Config {
                     invalid.push(problem);
                     false
                 } else {
+                    archived_count += usize::from(card.archived);
                     card.archived == archived
                 }
             });
@@ -256,6 +260,7 @@ impl Config {
             priorities: self.priorities.clone(),
             users,
             cards,
+            archived_count,
             invalid,
         })
     }
@@ -299,14 +304,14 @@ impl Config {
 
     pub(crate) fn card(&self, path: String, text: &str) -> Result<Card, String> {
         let file = TaskFile::parse(text).map_err(|e| e.to_string())?;
-        self.card_with_dates(path, &file).map(|(card, _, _)| card)
+        self.card_with_created(path, &file).map(|(card, _)| card)
     }
 
-    pub(crate) fn card_with_dates(
+    pub(crate) fn card_with_created(
         &self,
         path: String,
         file: &TaskFile,
-    ) -> Result<(Card, String, Option<String>), String> {
+    ) -> Result<(Card, String), String> {
         let docs = Yaml::load_from_str(file.frontmatter()).map_err(|e| e.to_string())?;
         let doc = docs
             .first()
@@ -335,9 +340,10 @@ impl Config {
             tags: list("tags")?,
             due: text_of(doc, "due"),
             rank: text_of(doc, "rank"),
+            updated: text_of(doc, "updated"),
             archived: text_of(doc, "archived").as_deref() == Some("true"),
         };
-        Ok((card, created, text_of(doc, "updated")))
+        Ok((card, created))
     }
 }
 

@@ -41,7 +41,6 @@ pub struct TaskDetails {
     #[serde(flatten)]
     pub card: Card,
     pub created: String,
-    pub updated: Option<String>,
     pub body: String,
     pub version: String,
 }
@@ -239,13 +238,19 @@ impl Config {
         board: &str,
         id: &str,
     ) -> Result<(String, String), WriteError> {
-        let card = self.active_task(root, board, id)?;
+        let card = self.find_task(root, board, id, false)?;
         let text = read_task_file(root, &card)?;
         Ok((card.path, text))
     }
 
-    fn active_task(&self, root: &Path, board: &str, id: &str) -> Result<Card, WriteError> {
-        self.load_board(root, board)
+    fn find_task(
+        &self,
+        root: &Path,
+        board: &str,
+        id: &str,
+        archived: bool,
+    ) -> Result<Card, WriteError> {
+        self.load_board_with_archive_state(root, board, archived)
             .ok_or_else(|| WriteError::NotFound(format!("no board `{board}`")))?
             .cards
             .into_iter()
@@ -259,13 +264,12 @@ impl Config {
         file: &TaskFile,
         text: &str,
     ) -> Result<TaskDetails, WriteError> {
-        let (card, created, updated) = self
-            .card_with_dates(path, file)
+        let (card, created) = self
+            .card_with_created(path, file)
             .map_err(WriteError::Invalid)?;
         Ok(TaskDetails {
             card,
             created,
-            updated,
             body: file.body().into(),
             version: version(text.as_bytes()),
         })
@@ -348,11 +352,17 @@ impl Config {
     }
 
     pub fn archive_task(&self, root: &Path, board: &str, id: &str) -> Result<(), WriteError> {
-        let card = self.active_task(root, board, id)?;
-        self.archive_card(root, &card)
+        let card = self.find_task(root, board, id, false)?;
+        self.change_archive_state(root, &card).map(|_| ())
     }
 
-    fn archive_card(&self, root: &Path, card: &Card) -> Result<(), WriteError> {
+    /// Restore a card to its existing column and return its status.
+    pub fn restore_task(&self, root: &Path, board: &str, id: &str) -> Result<String, WriteError> {
+        let card = self.find_task(root, board, id, true)?;
+        self.change_archive_state(root, &card)
+    }
+
+    fn change_archive_state(&self, root: &Path, card: &Card) -> Result<String, WriteError> {
         let conflict = || WriteError::Conflict(root.join(&card.path));
         let text = read_task_file(root, card).map_err(|e| match e {
             WriteError::NotFound(_) => conflict(),
@@ -360,20 +370,24 @@ impl Config {
         })?;
         let mut file = TaskFile::parse(&text).map_err(|_| conflict())?;
         let current = self
-            .card_with_dates(card.path.clone(), &file)
+            .card_with_created(card.path.clone(), &file)
             .map_err(|_| conflict())?
             .0;
-        if current.id != card.id || current.status != card.status || current.archived {
+        if current.id != card.id
+            || current.status != card.status
+            || current.archived != card.archived
+        {
             return Err(conflict());
         }
-        apply(
-            &mut file,
+        let edit = if current.archived {
+            Edit::Remove { key: "archived" }
+        } else {
             Edit::Set {
                 key: "archived",
                 value: "true",
-            },
-        )
-        .map_err(|e| WriteError::Invalid(format!("{}: {e}", card.path)))?;
+            }
+        };
+        apply(&mut file, edit).map_err(|e| WriteError::Invalid(format!("{}: {e}", card.path)))?;
         apply(
             &mut file,
             Edit::Set {
@@ -383,15 +397,19 @@ impl Config {
         )
         .map_err(|e| WriteError::Invalid(format!("{}: {e}", card.path)))?;
         let updated = self
-            .card_with_dates(card.path.clone(), &file)
+            .card_with_created(card.path.clone(), &file)
             .map_err(WriteError::Invalid)?
             .0;
-        if updated.status != current.status {
+        if updated.id != current.id
+            || updated.status != current.status
+            || updated.archived == current.archived
+        {
             return Err(WriteError::Invalid(
-                "archiving must keep the task status".into(),
+                "changing archive state must keep the task ID and status".into(),
             ));
         }
-        write_if_unchanged(&root.join(&card.path), &text, &file.to_text())
+        write_if_unchanged(&root.join(&card.path), &text, &file.to_text())?;
+        Ok(updated.status)
     }
 
     /// Set `archived: true` on every valid task of `status` in `board`; returns how many.
@@ -409,7 +427,7 @@ impl Config {
             .filter(|c| c.status == status)
             .collect();
         for card in &cards {
-            self.archive_card(root, card)?;
+            self.change_archive_state(root, card)?;
         }
         Ok(cards.len())
     }
@@ -482,8 +500,8 @@ impl Config {
             _ => e,
         })?;
         let mut file = TaskFile::parse(&text).map_err(|_| conflict())?;
-        let (current, _, _) = self
-            .card_with_dates(card.path.clone(), &file)
+        let (current, _) = self
+            .card_with_created(card.path.clone(), &file)
             .map_err(|_| conflict())?;
         if current.id != card.id
             || current.status != card.status
