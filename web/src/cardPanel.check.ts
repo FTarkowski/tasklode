@@ -1,5 +1,5 @@
 import type { TaskDetails } from './api.ts'
-import { bodyPatch, fieldPatch, withUrlParam } from './cardPanel.ts'
+import { bodyPatch, fieldPatch, opensCard, withUrlParam } from './cardPanel.ts'
 
 function equal(actual: unknown, expected: unknown) {
   if (JSON.stringify(actual) !== JSON.stringify(expected)) {
@@ -24,5 +24,11 @@ equal(fieldPatch(task, 'assignees', []), { version: task.version, fields: { assi
 equal(fieldPatch(task, 'due', null), { version: task.version, fields: { due: null } })
 equal(bodyPatch(task, '\nLine\n'), undefined)
 equal(bodyPatch(task, ''), { version: task.version, body: '' })
+equal(opensCard(0, '', false, false), true)
+equal(opensCard(1, 'touch', false, false), true)
+equal(opensCard(1, '', true, false), true)
+equal(opensCard(1, 'mouse', true, true), false)
+equal(opensCard(2, 'mouse', false, true), true)
+equal(opensCard(2, 'mouse', false, false), false)
 
-console.log('Card panel checks passed (9 assertions).')
+console.log('Card panel checks passed (15 assertions).')

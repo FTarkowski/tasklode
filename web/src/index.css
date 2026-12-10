@@ -14,6 +14,8 @@
   --on-accent: light-dark(#fafafa, #18181b);
   --danger: light-dark(#cf222e, #f85149);
   --warning: light-dark(#9a6700, #d29922);
+  --scrim: rgb(0 0 0 / 48%);
+  --dialog-shadow: 0 12px 40px rgb(0 0 0 / 28%);
   --color-gray: light-dark(#62646b, #9b9ca3);
   --color-blue: light-dark(#0969da, #69a8ff);
   --color-green: light-dark(#1a7f37, #3fb950);
@@ -673,49 +675,59 @@ button.danger-action {
 
 .card-panel {
   position: fixed;
-  inset: 0 0 0 auto;
-  inline-size: min(440px, 100%);
-  block-size: 100dvh;
+  inset: 0;
+  inline-size: min(720px, calc(100vw - 32px));
+  block-size: fit-content;
   max-inline-size: 100%;
-  max-block-size: 100dvh;
-  margin: 0;
-  padding: 14px 16px 24px;
-  overflow: auto;
-  overscroll-behavior: contain;
-  border: 0;
-  border-inline-start: 1px solid var(--border);
+  max-block-size: 85dvh;
+  margin: auto;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 10px;
   background: var(--card);
   color: var(--text);
+  box-shadow: var(--dialog-shadow);
 }
 
 .card-panel[open] {
-  animation: card-panel-in 180ms ease-out;
+  display: flex;
+  flex-direction: column;
+  animation: card-panel-in 160ms ease-out;
 }
 
 .card-panel::backdrop {
-  background: transparent;
+  background: var(--scrim);
 }
 
 @keyframes card-panel-in {
-  from { transform: translateX(100%); }
+  from {
+    opacity: 0;
+    transform: scale(0.98);
+  }
 }
 
-.card-panel-header, .card-panel-path, .card-panel-conflict, .card-title-form, .card-field-actions, .card-body > header {
+.card-panel-conflict, .card-panel-discard, .card-title-form, .card-field-actions, .card-body > header {
   display: flex;
   align-items: center;
   gap: 6px;
 }
 
-.card-panel-header, .card-body > header {
+.card-panel-conflict, .card-panel-discard, .card-body > header {
   justify-content: space-between;
 }
 
 .card-panel-header {
-  position: sticky;
-  inset-block-start: -14px;
-  z-index: 1;
-  padding-block: 4px;
-  background: var(--card);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-block-end: 1px solid var(--border);
+}
+
+.card-panel-header > .icon-button {
+  grid-column: 3;
 }
 
 .card-panel-header h2, .card-panel-path, .card-property-label, .card-field-feedback {
@@ -723,19 +735,42 @@ button.danger-action {
   font-size: 12px;
 }
 
-.card-panel h2, .card-panel h3, .card-panel p {
-  margin: 0;
+.card-panel-path {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 3px 6px;
 }
 
-.card-panel-path {
+.card-file-path {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.card-copy-status {
+  grid-column: 1 / -1;
+}
+
+.card-panel-discard {
   flex-wrap: wrap;
-  margin-block: 4px 12px;
-  overflow-wrap: anywhere;
+  padding: 6px 14px;
+  border-block-end: 1px solid var(--border);
+  background: var(--column);
+}
+
+.card-panel-content {
+  padding: 12px 14px 16px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.card-panel-content:focus-visible {
+  outline-offset: -2px;
 }
 
 .card-panel-conflict {
-  justify-content: space-between;
-  margin-block: 8px;
+  margin-block-end: 8px;
   padding: 6px 8px;
   border: 1px solid var(--border);
   border-radius: 4px;
@@ -743,6 +778,11 @@ button.danger-action {
 }
 
 .card-panel-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 220px;
+  grid-template-areas: 'title title' 'body properties';
+  align-items: start;
+  gap: 12px 16px;
   min-inline-size: 0;
   margin: 0;
   padding: 0;
@@ -758,31 +798,32 @@ button.danger-action {
 }
 
 .card-title-form {
+  grid-area: title;
   flex-wrap: wrap;
 }
 
+h3.card-panel-title {
+  grid-area: title;
+}
+
 .card-properties {
+  grid-area: properties;
   display: grid;
-  gap: 5px;
-  margin-block: 12px;
+  gap: 7px;
+  min-inline-size: 0;
+  padding-inline-start: 12px;
+  border-inline-start: 1px solid var(--border);
 }
 
 .card-property {
   display: grid;
-  grid-template-columns: 76px minmax(0, 1fr);
-  align-items: start;
-  gap: 8px;
-}
-
-.card-property-label {
-  padding-block: 5px;
+  gap: 2px;
 }
 
 .card-property-value {
   display: grid;
   align-items: start;
   gap: 3px;
-  min-block-size: 28px;
   align-content: center;
   overflow-wrap: anywhere;
   font-size: 12px;
@@ -853,10 +894,10 @@ button.danger-action {
 }
 
 .card-body {
+  grid-area: body;
   display: grid;
   gap: 6px;
-  padding-block-start: 10px;
-  border-block-start: 1px solid var(--border);
+  min-inline-size: 0;
 }
 
 .card-body h3 {
@@ -894,10 +935,39 @@ button.danger-action {
 .markdown pre code { padding: 0; background: none; }
 .markdown blockquote { padding-inline-start: 10px; border-inline-start: 2px solid var(--border); color: var(--muted); }
 
-@media (max-width: 600px) {
+@media (width < 600px) {
   .card-panel {
     inline-size: 100%;
+    block-size: 100dvh;
+    max-block-size: 100dvh;
     border: 0;
+    border-radius: 0;
+  }
+
+  .card-panel-header > .icon-button {
+    inline-size: 44px;
+    min-block-size: 44px;
+  }
+
+  .card-panel-fields {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: 'title' 'properties' 'body';
+  }
+
+  .card-properties {
+    padding-inline-start: 0;
+    border-inline-start: 0;
+  }
+
+  .card-property {
+    grid-template-columns: 76px minmax(0, 1fr);
+    align-items: baseline;
+    gap: 8px;
+  }
+
+  .card-body {
+    padding-block-start: 10px;
+    border-block-start: 1px solid var(--border);
   }
 
   .card-panel input, .card-panel select, .card-panel textarea {
@@ -918,7 +988,8 @@ button:enabled:focus-visible, select:focus-visible {
 }
 
 .card:focus-visible {
-  outline-offset: -2px;
+  outline-width: 1px;
+  outline-offset: -1px;
 }
 
 /* Containers focused by a click or by code (not reachable with Tab) get no ring. */
@@ -937,7 +1008,7 @@ button:enabled:focus-visible, select:focus-visible {
     background: var(--column);
   }
 
-  .columns:not([data-dragging='true']) .card:hover {
+  .columns:not([data-dragging='true']) .card:where(:hover) {
     border-color: var(--muted);
     background: color-mix(in srgb, var(--card), var(--text) 3%);
     translate: 0 -1px;
@@ -946,6 +1017,11 @@ button:enabled:focus-visible, select:focus-visible {
   button:enabled:not([aria-disabled='true']):hover {
     translate: 0 -1px;
   }
+}
+
+.card[data-selected='true']:not([data-placeholder='true']) {
+  border-color: color-mix(in srgb, var(--border), var(--accent) 45%);
+  background: color-mix(in srgb, var(--card), var(--accent) 9%);
 }
 
 @keyframes panel-in {

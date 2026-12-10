@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
-import type { KeyboardEvent, ReactNode } from 'react'
+import type { KeyboardEvent, MouseEvent, ReactNode } from 'react'
 import { getTask, RequestError, updateTask } from './api.ts'
 import type { Board, TaskDetails, TaskFields, TaskPatch } from './api.ts'
 import { bodyPatch, fieldPatch } from './cardPanel.ts'
@@ -21,11 +21,18 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : 'The request could not be completed.'
 }
 
+function hitsBackdrop({ target, currentTarget, clientX, clientY }: MouseEvent<HTMLDialogElement>) {
+  if (target !== currentTarget) return false
+  const { left, right, top, bottom } = currentTarget.getBoundingClientRect()
+  return clientX < left || clientX >= right || clientY < top || clientY >= bottom
+}
+
 function keepFocus(event: KeyboardEvent<HTMLDialogElement>) {
   if (event.key !== 'Tab') return
   const controls = Array.from(event.currentTarget.querySelectorAll<HTMLElement>(
-    'button:enabled, input:enabled, select:enabled, textarea:enabled, summary',
-  )).filter((control) => control.getClientRects().length > 0)
+    'button:enabled, input:enabled, select:enabled, textarea:enabled, summary, a[href], [tabindex="0"]',
+  )).filter((control) => control.getClientRects().length > 0 &&
+    (control.localName === 'summary' || !control.closest('details:not([open])')))
   const edge = event.shiftKey ? controls[0] : controls.at(-1)
   if (document.activeElement === edge) {
     event.preventDefault()
@@ -45,9 +52,17 @@ export default function CardPanel({
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null)
   const closeRef = useRef<HTMLButtonElement>(null)
+  const keepEditingRef = useRef<HTMLButtonElement>(null)
+  const pointerDownOnBackdrop = useRef(false)
   const headingId = useId()
+  const discardId = useId()
   const [reload, setReload] = useState(0)
   const [result, setResult] = useState<{ task: TaskDetails } | { error: string } | null>(null)
+  const [body, setBody] = useState<string | null>(null)
+  const [saving, setSaving] = useState<Field | null>(null)
+  const [confirmClose, setConfirmClose] = useState(false)
+  const [copyStatus, setCopyStatus] = useState('')
+  const task = result && 'task' in result ? result.task : undefined
 
   useLayoutEffect(() => {
     const dialog = dialogRef.current
@@ -56,6 +71,10 @@ export default function CardPanel({
     closeRef.current?.focus()
     return () => { dialog.close() }
   }, [])
+
+  useLayoutEffect(() => {
+    if (confirmClose) keepEditingRef.current?.focus()
+  }, [confirmClose])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -68,9 +87,34 @@ export default function CardPanel({
 
   function reloadTask() {
     closeRef.current?.focus()
+    changeBody(null)
+    setCopyStatus('')
     setResult(null)
     setReload((count) => count + 1)
     onSaved()
+  }
+
+  function changeBody(next: string | null) {
+    setBody(next)
+    setConfirmClose(false)
+  }
+
+  function requestClose() {
+    if (saving === 'body') return
+    if (task && body !== null && bodyPatch(task, body)) {
+      setConfirmClose(true)
+      return
+    }
+    onClose()
+  }
+
+  async function copyPath(path: string) {
+    try {
+      await navigator.clipboard.writeText(path)
+      setCopyStatus('Copied')
+    } catch {
+      setCopyStatus('Select the path to copy it.')
+    }
   }
 
   return (
@@ -81,44 +125,79 @@ export default function CardPanel({
       aria-modal="true"
       onCancel={(event) => {
         event.preventDefault()
-        onClose()
+        requestClose()
+      }}
+      onPointerDownCapture={(event) => {
+        pointerDownOnBackdrop.current = event.button === 0 && hitsBackdrop(event)
+      }}
+      onClick={(event) => {
+        const fromBackdrop = pointerDownOnBackdrop.current
+        pointerDownOnBackdrop.current = false
+        if (fromBackdrop && hitsBackdrop(event)) requestClose()
       }}
       onKeyDown={keepFocus}
     >
       <header className="card-panel-header">
         <h2 id={headingId}>{id}</h2>
-        <button ref={closeRef} type="button" className="icon-button" aria-label="Close card details" title="Close card details" onClick={onClose}>
+        {task && (
+          <div className="card-panel-path">
+            <span className="card-file-path" title={task.path}>{task.path}</span>
+            <button type="button" onClick={() => void copyPath(task.path)} aria-label="Copy file path">Copy</button>
+            {copyStatus && <span className="card-copy-status" role="status">{copyStatus}</span>}
+          </div>
+        )}
+        <button ref={closeRef} type="button" className="icon-button" aria-label="Close card details" title="Close card details"
+          disabled={saving === 'body'} onClick={requestClose}>
           <CloseIcon />
         </button>
       </header>
-      {result === null && <p role="status">Loading task…</p>}
-      {result && 'error' in result && (
-        <div className="card-panel-conflict">
-          <p role="alert">{result.error}</p>
-          <button type="button" onClick={reloadTask}>Reload</button>
+      {confirmClose && (
+        <div className="card-panel-discard" role="group" aria-labelledby={discardId}>
+          <p id={discardId}>Discard changes?</p>
+          <div className="editor-actions">
+            <button ref={keepEditingRef} type="button" onClick={() => {
+              setConfirmClose(false)
+              const target = dialogRef.current?.querySelector<HTMLTextAreaElement>('textarea:enabled') ?? closeRef.current
+              target?.focus()
+            }}>Keep editing</button>
+            <button type="button" className="danger-action" onClick={onClose}>Discard</button>
+          </div>
         </div>
       )}
-      {result && 'task' in result && (
-        <CardDetails initial={result.task} board={board} locked={locked} onSaved={onSaved} onReload={reloadTask} />
-      )}
+      <div className="card-panel-content" role="region" aria-label="Task content" tabIndex={0}>
+        {result === null && <p role="status">Loading task…</p>}
+        {result && 'error' in result && (
+          <div className="card-panel-conflict">
+            <p role="alert">{result.error}</p>
+            <button type="button" onClick={reloadTask}>Reload</button>
+          </div>
+        )}
+        {task && <CardDetails task={task} board={board} locked={locked} body={body} onBodyChange={changeBody} saving={saving}
+          onSavingChange={(field) => {
+            if (field === 'body') setConfirmClose(false)
+            setSaving(field)
+          }}
+          onTaskChange={(next) => setResult({ task: next })} onSaved={onSaved} onReload={reloadTask} />}
+      </div>
     </dialog>
   )
 }
 
-function CardDetails({ initial, board, locked, onSaved, onReload }: {
-  initial: TaskDetails
+function CardDetails({ task, board, locked, body, onBodyChange, saving, onSavingChange, onTaskChange, onSaved, onReload }: {
+  task: TaskDetails
   board: Board
   locked: boolean
+  body: string | null
+  onBodyChange: (body: string | null) => void
+  saving: Field | null
+  onSavingChange: (field: Field | null) => void
+  onTaskChange: (task: TaskDetails) => void
   onSaved: () => void
   onReload: () => void
 }) {
-  const [task, setTask] = useState(initial)
   const [title, setTitle] = useState<string | null>(null)
   const [tag, setTag] = useState('')
-  const [body, setBody] = useState<string | null>(null)
-  const [saving, setSaving] = useState<Field | null>(null)
   const [failure, setFailure] = useState<{ field: Field; message: string; stale: boolean } | null>(null)
-  const [copyStatus, setCopyStatus] = useState('')
   const writing = useRef(false)
   const reloadRef = useRef<HTMLButtonElement>(null)
   const titleRef = useRef<HTMLInputElement>(null)
@@ -164,17 +243,17 @@ function CardDetails({ initial, board, locked, onSaved, onReload }: {
 
     writing.current = true
     restoreFocus.current = { control: document.activeElement instanceof HTMLElement ? document.activeElement : null, field }
-    setSaving(field)
+    onSavingChange(field)
     setFailure(null)
     try {
-      setTask(await updateTask(board.id, task.id, patch))
+      onTaskChange(await updateTask(board.id, task.id, patch))
       afterSave?.()
       onSaved()
     } catch (error) {
       setFailure({ field, message: errorMessage(error), stale: error instanceof RequestError && error.status === 409 })
     } finally {
       writing.current = false
-      setSaving(null)
+      onSavingChange(null)
     }
   }
 
@@ -187,15 +266,6 @@ function CardDetails({ initial, board, locked, onSaved, onReload }: {
     if (failure?.field === field && !stale) return <small className="card-field-feedback editor-error" role="alert">{failure.message}</small>
   }
 
-  async function copyPath() {
-    try {
-      await navigator.clipboard.writeText(task.path)
-      setCopyStatus('Copied')
-    } catch {
-      setCopyStatus('Select the path to copy it.')
-    }
-  }
-
   function addTag() {
     const next = tag.trim()
     if (!next) return
@@ -204,11 +274,6 @@ function CardDetails({ initial, board, locked, onSaved, onReload }: {
 
   return (
     <>
-      <div className="card-panel-path">
-        <span>{task.path}</span>
-        <button type="button" onClick={() => void copyPath()} aria-label="Copy file path">Copy</button>
-        {copyStatus && <span role="status">{copyStatus}</span>}
-      </div>
       {stale && (
         <div className="card-panel-conflict">
           <p role="alert">This task changed on disk</p>
@@ -308,19 +373,19 @@ function CardDetails({ initial, board, locked, onSaved, onReload }: {
           <header>
             <h3>Body</h3>
             {!locked && !editingBody && (
-              <button ref={bodyEditRef} type="button" onClick={() => setBody(task.body.replace(/\r\n/g, '\n'))}>Edit</button>
+              <button ref={bodyEditRef} type="button" onClick={() => onBodyChange(task.body.replace(/\r\n/g, '\n'))}>Edit</button>
             )}
           </header>
           {!locked && body !== null ? (
             <form onSubmit={(event) => {
               event.preventDefault()
               const patch = bodyPatch(task, body)
-              if (patch) void save('body', patch, () => setBody(null))
-              else setBody(null)
+              if (patch) void save('body', patch, () => onBodyChange(null))
+              else onBodyChange(null)
             }}>
-              <textarea ref={bodyRef} aria-label="Task body" value={body} onChange={(event) => setBody(event.target.value)} />
+              <textarea ref={bodyRef} aria-label="Task body" value={body} onChange={(event) => onBodyChange(event.target.value)} />
               <div className="editor-actions">
-                <button type="button" onClick={() => setBody(null)}>Cancel</button>
+                <button type="button" onClick={() => onBodyChange(null)}>Cancel</button>
                 <button type="submit" className="card-panel-save">Save</button>
               </div>
             </form>

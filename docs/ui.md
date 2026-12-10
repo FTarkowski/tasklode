@@ -55,11 +55,15 @@ The padlock in the top bar locks editing in this browser: no dragging, no adding
 
 A full-width input under the top bar filters the loaded board (press `/` to focus, `Esc` to clear). Free words match ID, title, tags and assignees; fields narrow it down: `tag:ui`, `assignee:@anna`, `priority:high`, `status:review`, `due:overdue`, `due:none`; a leading `-` negates (`-tag:ui`); values with spaces go in quotes. The query is kept in the URL (`?q=`), so a filtered board can be shared as a link.
 
-### Card panel
+### Edit window
 
-Click a card or press Enter on it to open a right-side panel. On narrow screens the panel covers the screen. The link keeps the current filter and adds `?card=TL-3`. Close with Escape, the close button, or browser Back. Focus stays in the panel until it closes, then returns to the card if it is visible.
+Click a card once to select and focus it. Click empty board space to clear the selection. Double-click a card or press Enter while it has focus to open the edit window. On touch, tap once to open it and press and hold to drag.
 
-The panel shows the ID, a copyable file path, status, priority, assignees, tags, due date, and timestamps. Press Enter to save the title. The other fields save as they change. Edit the plain-text Markdown body with Save and Cancel. A stale version offers Reload. The edit lock and read-only server both make the panel view-only.
+The centered modal has a dimmed backdrop and a header with the ID and copyable file path. The title spans the top. Below it, the Markdown body sits to the left of the task fields (status, priority, assignees, tags, due date, and timestamps). On screens narrower than 600 px, the window fills the screen and the fields come before the body.
+
+The link keeps the current filter and adds `?card=TL-3`. Close with Escape, the close button, browser Back, or a click on the backdrop. Escape, the close button, and the backdrop ask before discarding unsaved Markdown edits. Focus stays in the window until it closes, then returns to the card if it is visible.
+
+Press Enter to save the title. The other fields save as they change. Edit the plain-text Markdown body with Save and Cancel. A stale version offers Reload. The edit lock and read-only server both make the window view-only.
 
 ## 2. Themes
 

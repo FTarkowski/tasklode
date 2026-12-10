@@ -6,6 +6,7 @@ import { archiveColumn, deleteStatus, moveStatus } from './api.ts'
 import type { Board, BoardColumn as Column, Card, CardMove, MoveDirection } from './api.ts'
 import ActionMenu from './ActionMenu.tsx'
 import { dropSlot, resolveCardMove } from './cardMove.ts'
+import { opensCard } from './cardPanel.ts'
 import ColumnEditor from './ColumnEditor.tsx'
 import EditorDialog from './EditorDialog.tsx'
 import { createCardFilter } from './filter.ts'
@@ -78,17 +79,20 @@ function CardContent({ card, today }: { card: Card; today: string }) {
   )
 }
 
-function TaskCard({ card, today, index, highlighted, disabled, placeholder, shift, drop, instructionsId, onOpen }: {
+type CardActivation = (id: string, element: HTMLElement, clickCount: number) => void
+
+function TaskCard({ card, today, index, highlighted, selected, disabled, placeholder, shift, drop, instructionsId, onActivate }: {
   card: Card
   today: string
   index: number
   highlighted: boolean
+  selected: boolean
   disabled: boolean
   placeholder: boolean
   shift: boolean
   drop: boolean
   instructionsId: string
-  onOpen: (id: string, pointerClick: boolean) => void
+  onActivate: CardActivation
 }) {
   // Keep the source slot in place and let the board render the projected gap.
   const { ref } = useSortable({
@@ -105,17 +109,18 @@ function TaskCard({ card, today, index, highlighted, disabled, placeholder, shif
         role="button"
         aria-haspopup="dialog"
         onClick={(event) => {
-          if (!event.defaultPrevented) onOpen(card.id, event.detail > 0)
+          if (!event.defaultPrevented) onActivate(card.id, event.currentTarget, event.detail)
         }}
         onKeyDown={(event) => {
           if (event.defaultPrevented || event.repeat || (event.key !== 'Enter' && !(disabled && event.key === ' '))) return
           event.preventDefault()
-          onOpen(card.id, false)
+          onActivate(card.id, event.currentTarget, 0)
         }}
         aria-describedby={disabled ? undefined : instructionsId}
         data-card-id={card.id}
         data-sortable={!disabled}
         data-placeholder={placeholder}
+        data-selected={selected}
       >
         <CardContent card={card} today={today} />
       </div>
@@ -124,8 +129,8 @@ function TaskCard({ card, today, index, highlighted, disabled, placeholder, shif
 }
 
 function BoardColumn({
-  board, column, index, cards, visibleCards, today, highlightedId, locked, dragDisabled, previewId, dropIndex,
-  instructionsId, onSaved, onHide, onOpenCard, removalFocus,
+  board, column, index, cards, visibleCards, today, highlightedId, selectedId, locked, dragDisabled, previewId, dropIndex,
+  instructionsId, onSaved, onHide, onActivateCard, removalFocus,
 }: {
   board: Board
   column: Column
@@ -134,13 +139,14 @@ function BoardColumn({
   visibleCards: Card[]
   today: string
   highlightedId?: string
+  selectedId: string | null
   locked: boolean
   dragDisabled: boolean
   previewId?: string
   dropIndex?: number
   instructionsId: string
   onSaved: (createdId?: string) => void
-  onOpenCard: (id: string, pointerClick: boolean) => void
+  onActivateCard: CardActivation
   onHide: () => void
   removalFocus: () => HTMLElement | null
 }) {
@@ -243,12 +249,13 @@ function BoardColumn({
             today={today}
             index={cardIndex}
             highlighted={card.id === highlightedId}
+            selected={card.id === selectedId}
             disabled={dragDisabled}
             placeholder={card.id === previewId}
             shift={dropIndex !== undefined && cardIndex >= dropIndex && card.id !== previewId}
             drop={cardIndex === dropIndex}
             instructionsId={instructionsId}
-            onOpen={onOpenCard}
+            onActivate={onActivateCard}
           />
         ))}
         <li className="drop-tail" role="presentation" aria-hidden="true" data-drop-line={dropIndex === count} />
@@ -309,6 +316,9 @@ export default function BoardView({
   removalFocus: () => HTMLElement | null
 }) {
   const [addTrigger, setAddTrigger] = useState<HTMLButtonElement>()
+  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const pointerType = useRef('')
+  const firstClick = useRef<string | null>(null)
   const instructionsId = useId()
   const disabled = locked || dragDisabled
   if (locked && addTrigger) setAddTrigger(undefined)
@@ -344,11 +354,36 @@ export default function BoardView({
   const draggedCard = preview && board.cards.find(({ id }) => id === preview.id)
   const draggedColumn = preview && board.columns.find(({ id }) => id === (preview.position?.status ?? preview.origin.status))
 
+  function activateCard(id: string, element: HTMLElement, clickCount: number) {
+    if (!canOpenCard(clickCount > 0)) return
+
+    const coarsePointer = matchMedia('(pointer: coarse)').matches
+    const open = opensCard(clickCount, pointerType.current, coarsePointer, firstClick.current === id)
+    firstClick.current = !open && clickCount === 1 ? id : null
+    setSelectedId(id)
+    element.focus({ preventScroll: true })
+    if (open) onOpenCard(id)
+  }
+
   return (
-    <DragDropProvider sensors={disabled ? [] : boardSensors} plugins={boardPlugins} {...dragHandlers}>
+    <DragDropProvider sensors={disabled ? [] : boardSensors} plugins={boardPlugins} {...dragHandlers}
+      onDragStart={(event, manager) => {
+        firstClick.current = null
+        dragHandlers.onDragStart(event, manager)
+      }}
+    >
       <div className="columns" ref={boardRef} role="region" aria-label={`Board columns: ${board.id}`}
         tabIndex={-1} data-dragging={preview !== null} onScrollCapture={updateAfterScroll}
-        onPointerDownCapture={resetPointerDrag}
+        onPointerDownCapture={(event) => {
+          pointerType.current = event.pointerType
+          resetPointerDrag()
+        }}
+        onClick={(event) => {
+          if (!canOpenCard(event.detail > 0) || !(event.target instanceof Element) ||
+            event.target.closest('[data-card-id], button, dialog, [popover]')) return
+          firstClick.current = null
+          setSelectedId(null)
+        }}
       >
         {board.columns.map((column, index) => !hidden.includes(column.id) && (
           <BoardColumn
@@ -360,15 +395,14 @@ export default function BoardView({
             visibleCards={visibleCards.get(column.id) ?? []}
             today={today}
             highlightedId={highlightedId}
+            selectedId={selectedId}
             locked={locked}
             dragDisabled={disabled}
             previewId={preview?.id}
             dropIndex={preview?.position?.status === column.id ? dropSlot(preview.position, preview.origin) : undefined}
             instructionsId={instructionsId}
             onSaved={onSaved}
-            onOpenCard={(id, pointerClick) => {
-              if (canOpenCard(pointerClick)) onOpenCard(id)
-            }}
+            onActivateCard={activateCard}
             onHide={() => onHide(column.id)}
             removalFocus={removalFocus}
           />
