@@ -21,3 +21,37 @@ fn corpus_round_trips_byte_for_byte() {
     }
     assert!(count >= 8, "corpus has only {count} files");
 }
+
+#[test]
+fn status_change_touches_only_the_status_line() {
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/corpus");
+    for entry in fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        let src = fs::read_to_string(&path).unwrap();
+        let mut file = TaskFile::parse(&src).unwrap();
+        let set = tasklode_core::Edit::Set {
+            key: "task_status",
+            value: "blocked",
+        };
+        file.apply(set)
+            .unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        let out = file.to_text();
+        let changed: Vec<_> = src
+            .split_inclusive('\n')
+            .zip(out.split_inclusive('\n'))
+            .filter(|(a, b)| a != b)
+            .collect();
+        assert_eq!(changed.len(), 1, "{}: {changed:?}", path.display());
+        let (before, after) = changed[0];
+        let old = before["task_status:".len()..]
+            .split_whitespace()
+            .next()
+            .unwrap();
+        assert_eq!(
+            after,
+            before.replacen(old, "blocked", 1),
+            "{}",
+            path.display()
+        );
+    }
+}

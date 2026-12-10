@@ -2,6 +2,10 @@
 
 use std::fmt;
 
+mod edit;
+
+pub use edit::{Edit, EditError};
+
 /// A task file split into parts that are written back exactly as read.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TaskFile {
@@ -62,6 +66,17 @@ impl TaskFile {
 
     pub fn body(&self) -> &str {
         &self.body
+    }
+
+    /// Change one top-level frontmatter key; on error the file is unchanged.
+    pub fn apply(&mut self, edit: Edit<'_>) -> Result<(), EditError> {
+        let eol = if self.head.ends_with("\r\n") {
+            "\r\n"
+        } else {
+            "\n"
+        };
+        self.frontmatter = edit::apply(&self.frontmatter, edit, eol)?;
+        Ok(())
     }
 
     /// The file contents to write to disk.
