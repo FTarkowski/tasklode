@@ -1,9 +1,11 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { SelectHTMLAttributes } from 'react'
 import { getBoard, getBoards, moveCard } from './api.ts'
 import type { Board, BoardSummary, CardMove } from './api.ts'
 import ActionMenu from './ActionMenu.tsx'
 import BoardView from './BoardView.tsx'
+import CardPanel from './CardPanel.tsx'
+import { withUrlParam } from './cardPanel.ts'
 import { applyCardMove } from './cardMove.ts'
 import { AlertIcon, ChevronDownIcon, LockIcon, ReloadIcon, SearchIcon } from './icons.tsx'
 
@@ -116,7 +118,7 @@ function ThemeControls() {
 
 export default function App() {
   const [result, setResult] = useState<{ reload: number; value: LoadResult<BoardSummary[]> } | null>(null)
-  const [preferredBoardId, setPreferredBoardId] = useState<string>()
+  const [preferredBoardId, setPreferredBoardId] = useState(() => new URLSearchParams(location.search).get('board'))
   const [reload, setReload] = useState(0)
   const [refresh, setRefresh] = useState(0)
   const [boardResult, setBoardResult] = useState<{
@@ -128,6 +130,9 @@ export default function App() {
   const [moveError, setMoveError] = useState<{ boardId: string; message: string } | null>(null)
   const [showProblems, setShowProblems] = useState(false)
   const [query, setQuery] = useState(queryFromUrl)
+  const [cardId, setCardId] = useState(() => new URLSearchParams(location.search).get('card'))
+  const previouslyOpen = useRef<string | null>(null)
+  const closingCard = useRef(false)
   const [hiddenByBoard, setHiddenByBoard] = useState(() => new Map<string, string[]>())
   const [highlighted, setHighlighted] = useState<{ boardId: string; id: string } | null>(null)
   const filterRef = useRef<HTMLInputElement>(null)
@@ -193,9 +198,22 @@ export default function App() {
   const highlightedId = highlighted?.boardId === board?.id ? highlighted?.id : undefined
   const hasHighlightedCard = Boolean(highlightedId && board?.cards.some(({ id }) => highlightedId === id))
 
+  useLayoutEffect(() => {
+    const url = new URL(location.href)
+    const id = url.searchParams.get('card')
+    if (!id || history.state?.tasklodeCard === id) return
+    // Let Back close a card opened from a shared link, too.
+    history.replaceState(history.state, '', withUrlParam(url.href, 'card', null))
+    history.pushState({ tasklodeCard: id }, '', url)
+  }, [])
+
   useEffect(() => {
-    function syncQuery() {
-      setQuery(queryFromUrl())
+    function syncUrl() {
+      closingCard.current = false
+      const params = new URLSearchParams(location.search)
+      setQuery(params.get('q') ?? '')
+      setPreferredBoardId(params.get('board'))
+      setCardId(params.get('card'))
     }
 
     function focusFilter(event: KeyboardEvent) {
@@ -210,12 +228,22 @@ export default function App() {
     }
 
     window.addEventListener('keydown', focusFilter)
-    window.addEventListener('popstate', syncQuery)
+    window.addEventListener('popstate', syncUrl)
     return () => {
       window.removeEventListener('keydown', focusFilter)
-      window.removeEventListener('popstate', syncQuery)
+      window.removeEventListener('popstate', syncUrl)
     }
   }, [])
+
+  useLayoutEffect(() => {
+    const previous = previouslyOpen.current
+    previouslyOpen.current = cardId
+    if (cardId || !previous) return
+
+    const card = document.querySelector<HTMLElement>(`.columns [data-card-id="${CSS.escape(previous)}"]`)
+    if (card) card.focus()
+    else filterRef.current?.focus({ preventScroll: true })
+  }, [cardId])
 
   useEffect(() => {
     if (!hasHighlightedCard) return
@@ -265,10 +293,24 @@ export default function App() {
 
   function updateQuery(value: string) {
     setQuery(value)
-    const url = new URL(location.href)
-    if (value) url.searchParams.set('q', value)
-    else url.searchParams.delete('q')
-    history.replaceState(history.state, '', url)
+    history.replaceState(history.state, '', withUrlParam(location.href, 'q', value))
+  }
+
+  function openCard(id: string) {
+    if (new URLSearchParams(location.search).has('card')) return
+    history.pushState({ tasklodeCard: id }, '', withUrlParam(location.href, 'card', id))
+    setCardId(id)
+  }
+
+  function closeCard() {
+    if (closingCard.current) return
+    if (history.state?.tasklodeCard === cardId) {
+      closingCard.current = true
+      history.back()
+    } else {
+      history.replaceState(history.state, '', withUrlParam(location.href, 'card', null))
+      setCardId(null)
+    }
   }
 
   function updateHidden(columnId: string, hide: boolean) {
@@ -294,7 +336,9 @@ export default function App() {
               aria-label="Board"
               value={boardId}
               onChange={(event) => {
-                setPreferredBoardId(event.target.value)
+                const id = event.target.value
+                history.replaceState(history.state, '', withUrlParam(location.href, 'board', id === options[0]?.id ? null : id))
+                setPreferredBoardId(id)
                 setBoardResult(null)
                 setShowProblems(false)
               }}
@@ -410,7 +454,18 @@ export default function App() {
           }}
           onHide={(id) => updateHidden(id, true)}
           onMove={saveMove}
+          onOpenCard={openCard}
           removalFocus={() => filterRef.current}
+        />
+      )}
+      {board && cardId && (
+        <CardPanel
+          key={JSON.stringify([board.id, cardId])}
+          board={board}
+          id={cardId}
+          locked={locked}
+          onClose={closeCard}
+          onSaved={() => setRefresh((count) => count + 1)}
         />
       )}
       {moveError && moveError.boardId === boardId && <p className="move-toast" role="alert">{moveError.message}</p>}

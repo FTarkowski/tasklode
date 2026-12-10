@@ -78,7 +78,7 @@ function CardContent({ card, today }: { card: Card; today: string }) {
   )
 }
 
-function TaskCard({ card, today, index, highlighted, disabled, placeholder, shift, drop, instructionsId }: {
+function TaskCard({ card, today, index, highlighted, disabled, placeholder, shift, drop, instructionsId, onOpen }: {
   card: Card
   today: string
   index: number
@@ -88,6 +88,7 @@ function TaskCard({ card, today, index, highlighted, disabled, placeholder, shif
   shift: boolean
   drop: boolean
   instructionsId: string
+  onOpen: (id: string, pointerClick: boolean) => void
 }) {
   // Keep the source slot in place and let the board render the projected gap.
   const { ref } = useSortable({
@@ -101,9 +102,17 @@ function TaskCard({ card, today, index, highlighted, disabled, placeholder, shif
         className={highlighted ? 'card highlighted-card' : 'card'}
         style={{ animationDelay: `${Math.min(index, 6) * 8}ms` }}
         tabIndex={0}
-        role={disabled ? undefined : 'button'}
+        role="button"
+        aria-haspopup="dialog"
+        onClick={(event) => {
+          if (!event.defaultPrevented) onOpen(card.id, event.detail > 0)
+        }}
+        onKeyDown={(event) => {
+          if (event.defaultPrevented || event.repeat || (event.key !== 'Enter' && !(disabled && event.key === ' '))) return
+          event.preventDefault()
+          onOpen(card.id, false)
+        }}
         aria-describedby={disabled ? undefined : instructionsId}
-        aria-pressed={disabled ? undefined : placeholder}
         data-card-id={card.id}
         data-sortable={!disabled}
         data-placeholder={placeholder}
@@ -116,7 +125,7 @@ function TaskCard({ card, today, index, highlighted, disabled, placeholder, shif
 
 function BoardColumn({
   board, column, index, cards, visibleCards, today, highlightedId, locked, dragDisabled, previewId, dropIndex,
-  instructionsId, onSaved, onHide, removalFocus,
+  instructionsId, onSaved, onHide, onOpenCard, removalFocus,
 }: {
   board: Board
   column: Column
@@ -131,6 +140,7 @@ function BoardColumn({
   dropIndex?: number
   instructionsId: string
   onSaved: (createdId?: string) => void
+  onOpenCard: (id: string, pointerClick: boolean) => void
   onHide: () => void
   removalFocus: () => HTMLElement | null
 }) {
@@ -238,6 +248,7 @@ function BoardColumn({
             shift={dropIndex !== undefined && cardIndex >= dropIndex && card.id !== previewId}
             drop={cardIndex === dropIndex}
             instructionsId={instructionsId}
+            onOpen={onOpenCard}
           />
         ))}
         <li className="drop-tail" role="presentation" aria-hidden="true" data-drop-line={dropIndex === count} />
@@ -283,7 +294,7 @@ function BoardColumn({
 }
 
 export default function BoardView({
-  board, query, hidden, highlightedId, locked, dragDisabled, onSaved, onHide, onMove, removalFocus,
+  board, query, hidden, highlightedId, locked, dragDisabled, onSaved, onHide, onMove, onOpenCard, removalFocus,
 }: {
   board: Board
   query: string
@@ -294,6 +305,7 @@ export default function BoardView({
   onSaved: (createdId?: string) => void
   onHide: (id: string) => void
   onMove: (move: CardMove) => Promise<void>
+  onOpenCard: (id: string) => void
   removalFocus: () => HTMLElement | null
 }) {
   const [addTrigger, setAddTrigger] = useState<HTMLButtonElement>()
@@ -316,7 +328,7 @@ export default function BoardView({
     }
     return { cardsByStatus, visibleCards }
   }, [board.cards, board.columns, query, today])
-  const { boardRef, preview, announcement, dragHandlers, updateAfterScroll } = useBoardDrag({
+  const { boardRef, preview, announcement, dragHandlers, updateAfterScroll, canOpenCard, resetPointerDrag } = useBoardDrag({
     cards: board.cards,
     disabled,
     onDrop(id, origin, position) {
@@ -336,6 +348,7 @@ export default function BoardView({
     <DragDropProvider sensors={disabled ? [] : boardSensors} plugins={boardPlugins} {...dragHandlers}>
       <div className="columns" ref={boardRef} role="region" aria-label={`Board columns: ${board.id}`}
         tabIndex={-1} data-dragging={preview !== null} onScrollCapture={updateAfterScroll}
+        onPointerDownCapture={resetPointerDrag}
       >
         {board.columns.map((column, index) => !hidden.includes(column.id) && (
           <BoardColumn
@@ -353,6 +366,9 @@ export default function BoardView({
             dropIndex={preview?.position?.status === column.id ? dropSlot(preview.position, preview.origin) : undefined}
             instructionsId={instructionsId}
             onSaved={onSaved}
+            onOpenCard={(id, pointerClick) => {
+              if (canOpenCard(pointerClick)) onOpenCard(id)
+            }}
             onHide={() => onHide(column.id)}
             removalFocus={removalFocus}
           />
@@ -372,7 +388,7 @@ export default function BoardView({
         )}
       </DragOverlay>
       <p className="visually-hidden" id={instructionsId}>
-        Press Space or Enter to pick up this card. Use the arrow keys to move it. Press Space or Enter to drop it, or Escape to cancel.
+        Press Enter to open this card. Press Space to pick it up. Use the arrow keys to move it. Press Space or Enter to drop it, or Escape to cancel.
       </p>
       <p className="visually-hidden" role="status" aria-live="polite" aria-atomic="true">{announcement}</p>
     </DragDropProvider>

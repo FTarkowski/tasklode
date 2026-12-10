@@ -16,12 +16,13 @@
 - [ ] Board view: columns from `config.yml`, cards with title, assignees, priority, tags, due date
 - [ ] Drag and drop between columns and within a column (`rank`) → file written immediately
 - [ ] Edit lock: padlock in the top bar (per browser) and `tasklode serve --read-only`
-- [ ] Card editor: title, description, tags, priority, assignees (from `users.yml`), notes (append)
+- [x] Card panel: linkable details, title, status, tags, priority, assignees (from `users.yml`), due date, and plain-text Markdown body editing
+- [ ] Render Markdown in the card panel and support append-only notes
 - [ ] Create and archive tasks (`+` in a column, "Archive all" in the column menu)
 - [ ] Column menu: edit details, work-in-progress limit, hide from view, delete when empty, move left/right; add column
 - [ ] Filter bar: keywords and fields (`tag:`, `assignee:`, `priority:`, `status:`, `due:`), negation, kept in the URL
 - [ ] Live reload: external edits appear without refresh; invalid files shown with a diagnostic, read-only
-- [ ] Stale-write protection: refuse to overwrite a newer version, offer reload
+- [x] Card edits refuse to overwrite a newer version and offer reload
 - [ ] Git **status** panel: branch, remote changes behind/ahead, uncommitted board files; manual **Commit** button
 - [ ] Local security: localhost bind, `Host`/`Origin` checks, sanitised Markdown
 - [ ] Compact, minimal UI with themes Tasklode (default) and GitHub, each dark and light ([ui.md](ui.md))

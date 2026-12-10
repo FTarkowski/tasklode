@@ -14,6 +14,21 @@ export interface Card {
   rank: string | null
 }
 
+export interface TaskDetails extends Card {
+  created: string
+  updated: string | null
+  body: string
+  version: string
+}
+
+export type TaskFields = Pick<Card, 'title' | 'status' | 'priority' | 'assignees' | 'tags' | 'due'>
+
+export interface TaskPatch {
+  version: string
+  fields?: Partial<TaskFields>
+  body?: string
+}
+
 export interface InvalidFile {
   path: string
   error: string
@@ -77,12 +92,21 @@ export interface Board extends BoardSummary {
   users: BoardUser[]
 }
 
+export class RequestError extends Error {
+  readonly status: number
+
+  constructor(status: number, message: string) {
+    super(message)
+    this.status = status
+  }
+}
+
 async function request(path: string, options: RequestInit): Promise<Response> {
   const response = await fetch(path, options)
 
   if (!response.ok) {
     const message = (await response.text()).trim()
-    throw new Error(message || `Request failed (HTTP ${response.status}).`)
+    throw new RequestError(response.status, message || `Request failed (HTTP ${response.status}).`)
   }
 
   return response
@@ -136,5 +160,18 @@ export async function archiveColumn(boardId: string, status: string): Promise<{ 
 
 export async function createTask(boardId: string, task: NewTask): Promise<CreatedTask> {
   const response = await write(`/api/boards/${encodeURIComponent(boardId)}/tasks`, 'POST', task)
+  return response.json()
+}
+
+function taskPath(board: string, id: string): string {
+  return `/api/boards/${encodeURIComponent(board)}/tasks/${encodeURIComponent(id)}`
+}
+
+export function getTask(board: string, id: string, signal?: AbortSignal): Promise<TaskDetails> {
+  return getJson(taskPath(board, id), signal)
+}
+
+export async function updateTask(board: string, id: string, patch: TaskPatch): Promise<TaskDetails> {
+  const response = await write(taskPath(board, id), 'PATCH', patch)
   return response.json()
 }

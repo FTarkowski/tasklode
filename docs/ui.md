@@ -45,7 +45,7 @@ An "Add column" placeholder follows the last column.
 
 ### Moving cards
 
-Cards are dragged like on a GitHub Projects board: within a column or to another one. The original slot stays as a dimmed placeholder, a translucent copy follows the pointer and an accent line marks the drop position. The card moves at once; if the server refuses, it goes back and the message is shown. Touch needs a short press (so scrolling still works); keyboard: focus a card, Space or Enter to pick it up, arrows to move, Space or Enter to drop, Esc to cancel. With a filter on, a card lands right after its visible neighbour; hidden cards keep their order. A move writes only the card's own file (status, `rank`, `updated`).
+Cards are dragged like on a GitHub Projects board: within a column or to another one. The original slot stays as a dimmed placeholder, a translucent copy follows the pointer and an accent line marks the drop position. The card moves at once; if the server refuses, it goes back and the message is shown. Touch needs a short press (so scrolling still works); keyboard: focus a card, Space to pick it up, arrows to move, Space or Enter to drop, Esc to cancel. With a filter on, a card lands right after its visible neighbour; hidden cards keep their order. A move writes only the card's own file (status, `rank`, `updated`).
 
 ### Edit lock
 
@@ -54,6 +54,12 @@ The padlock in the top bar locks editing in this browser: no dragging, no adding
 ### Filter bar
 
 A full-width input under the top bar filters the loaded board (press `/` to focus, `Esc` to clear). Free words match ID, title, tags and assignees; fields narrow it down: `tag:ui`, `assignee:@anna`, `priority:high`, `status:review`, `due:overdue`, `due:none`; a leading `-` negates (`-tag:ui`); values with spaces go in quotes. The query is kept in the URL (`?q=`), so a filtered board can be shared as a link.
+
+### Card panel
+
+Click a card or press Enter on it to open a right-side panel. On narrow screens the panel covers the screen. The link keeps the current filter and adds `?card=TL-3`. Close with Escape, the close button, or browser Back. Focus stays in the panel until it closes, then returns to the card if it is visible.
+
+The panel shows the ID, a copyable file path, status, priority, assignees, tags, due date, and timestamps. Press Enter to save the title. The other fields save as they change. Edit the plain-text Markdown body with Save and Cancel. A stale version offers Reload. The edit lock and read-only server both make the panel view-only.
 
 ## 2. Themes
 

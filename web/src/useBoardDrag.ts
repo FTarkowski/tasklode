@@ -9,6 +9,12 @@ import type { CardPosition } from './cardMove.ts'
 
 // Let the keyboard sensor handle pickup, drop and cancellation. The board moves by slots.
 class BoardKeyboardSensor extends KeyboardSensor {
+  constructor(manager: DragDropManager) {
+    super(manager, {
+      preventActivation: (event, source) => event.key === 'Enter' || event.target !== (source.handle ?? source.element),
+    })
+  }
+
   protected handleMove(_direction: 'up' | 'down' | 'left' | 'right', event: KeyboardEvent) {
     event.preventDefault()
     this.manager.actions.move({ event, to: this.manager.dragOperation.position.current })
@@ -59,6 +65,7 @@ export function useBoardDrag({ cards, disabled, onDrop }: {
   const active = useRef<Preview | null>(null)
   const activeManager = useRef<DragDropManager | null>(null)
   const pointer = useRef<Point | null>(null)
+  const pointerDragged = useRef(false)
   const focusAfterMove = useRef<FocusTarget | null>(null)
   const [preview, setPreview] = useState<Preview | null>(null)
   const [announcement, setAnnouncement] = useState('')
@@ -124,6 +131,7 @@ export function useBoardDrag({ cards, disabled, onDrop }: {
     activeManager.current = manager
     active.current = { id: String(source.id), origin, position: origin, keyboard }
     pointer.current = keyboard ? null : operation.position.current
+    if (!keyboard) pointerDragged.current = true
     setPreview(active.current)
     setAnnouncement(`Picked up ${source.id}, ${describe(origin)}.`)
   }
@@ -189,6 +197,8 @@ export function useBoardDrag({ cards, disabled, onDrop }: {
 
   return {
     boardRef, preview, announcement,
+    canOpenCard: (pointerClick: boolean) => !active.current && !(pointerClick && pointerDragged.current),
+    resetPointerDrag: () => { pointerDragged.current = false },
     dragHandlers: { onBeforeDragStart, onDragStart, onDragMove, onDragEnd },
     updateAfterScroll: () => { if (pointer.current && !disabled) updatePointer(pointer.current) },
   }

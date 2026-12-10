@@ -1,0 +1,28 @@
+import type { TaskDetails } from './api.ts'
+import { bodyPatch, fieldPatch, withUrlParam } from './cardPanel.ts'
+
+function equal(actual: unknown, expected: unknown) {
+  if (JSON.stringify(actual) !== JSON.stringify(expected)) {
+    throw new Error(`Expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}.`)
+  }
+}
+
+const url = 'http://localhost:4280/?q=tag%3Aui&board=main#board'
+const opened = withUrlParam(url, 'card', 'TL-3')
+equal(opened.searchParams.get('card'), 'TL-3')
+equal(opened.searchParams.get('q'), 'tag:ui')
+equal(withUrlParam(opened.href, 'card', null).href, url)
+
+const task: TaskDetails = {
+  id: 'TL-3', path: 'TL-3.md', version: '123abc', title: 'Fix nav', status: 'todo',
+  assignees: ['@anna'], tags: [], due: '2026-12-10', priority: null, rank: null,
+  created: '2026-12-09', updated: null, body: '\r\nLine\r\n',
+}
+equal(fieldPatch(task, 'assignees', ['@anna']), undefined)
+equal(fieldPatch(task, 'title', task.title), undefined)
+equal(fieldPatch(task, 'assignees', []), { version: task.version, fields: { assignees: [] } })
+equal(fieldPatch(task, 'due', null), { version: task.version, fields: { due: null } })
+equal(bodyPatch(task, '\nLine\n'), undefined)
+equal(bodyPatch(task, ''), { version: task.version, body: '' })
+
+console.log('Card panel checks passed (9 assertions).')

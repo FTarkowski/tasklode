@@ -50,3 +50,7 @@ export function AlertIcon() {
 export function ChevronDownIcon() {
   return <Icon><path d="m4.5 6.5 3.5 3.5 3.5-3.5" /></Icon>
 }
+
+export function CloseIcon() {
+  return <Icon><path d="m4 4 8 8m0-8-8 8" /></Icon>
+}

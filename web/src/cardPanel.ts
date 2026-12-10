@@ -1,0 +1,21 @@
+import type { TaskDetails, TaskFields, TaskPatch } from './api.ts'
+
+export function withUrlParam(href: string, name: string, value: string | null): URL {
+  const url = new URL(href)
+  if (value) url.searchParams.set(name, value)
+  else url.searchParams.delete(name)
+  return url
+}
+
+export function fieldPatch<K extends keyof TaskFields>(task: TaskDetails, key: K, value: TaskFields[K]): TaskPatch | undefined {
+  const previous = task[key]
+  const unchanged = Array.isArray(previous) && Array.isArray(value)
+    ? previous.length === value.length && previous.every((item, index) => item === value[index])
+    : previous === value
+  if (!unchanged) return { version: task.version, fields: { [key]: value } }
+}
+
+export function bodyPatch(task: TaskDetails, body: string): TaskPatch | undefined {
+  // A textarea exposes LF even when the file uses CRLF.
+  if (body !== task.body.replace(/\r\n/g, '\n')) return { version: task.version, body }
+}

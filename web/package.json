@@ -12,7 +12,8 @@
   "dependencies": {
     "@dnd-kit/react": "^0.5.3",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "react-markdown": "^10.1.0"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",
