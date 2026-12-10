@@ -141,6 +141,12 @@ const CASES: &[Case] = &[
         "---\ntags:\n- teal\n- ochre\nmeta:\n  tags: [nested]\n---\n"
     ),
     case!(
+        "flow list becomes a block list without trailing spaces",
+        set("tags", "\n  - red\n  - blue"),
+        "---\ntags: [red]\nother: 1\n---\n",
+        "---\ntags:\n  - red\n  - blue\nother: 1\n---\n"
+    ),
+    case!(
         "multiline flow list",
         set("tags", "[\n  red,\n  blue\n ]"),
         "---\ntags: [\n  red\n ]\nunknown: true\n---\n",

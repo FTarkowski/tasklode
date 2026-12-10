@@ -249,11 +249,15 @@ fn replace_value(header: &str, colon: usize, value: &str) -> String {
     let (prefix, rest) = header.split_at(colon + 1);
     let span = inline_value(rest);
     let (first, continuation) = value.split_once('\n').unwrap_or((value, ""));
+    // Value moves below the key and no comment follows: leave no trailing spaces.
+    let bare = first.is_empty() && rest[span.end..].trim().is_empty();
+    let after = if bare { "" } else { &rest[span.end..] };
     let leading = match &rest[..span.start] {
+        _ if bare => "",
         "" if !first.is_empty() => " ",
         leading => leading,
     };
-    let mut output = [prefix, leading, first, &rest[span.end..], eol].concat();
+    let mut output = [prefix, leading, first, after, eol].concat();
     if !continuation.is_empty() {
         output.push_str(&continuation.replace('\n', eol));
         output.push_str(eol);
