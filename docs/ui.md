@@ -24,6 +24,18 @@ The board should feel like a calm, dense tool, not a dashboard.
 
 Rows without data are omitted, so a card with only a title is two lines high.
 
+### Responsive layout
+
+From a 360 px phone to a wide desktop. Columns keep their width and snap while scrolling sideways on small screens; the top bar wraps; dialogs become bottom sheets. The page itself never scrolls sideways.
+
+### Motion
+
+Light and quick: 120–200 ms ease-out transitions on hover and focus (at most a 1 px lift), fade/slide for popovers and lists, a short staggered fade-in of cards, smooth theme changes. Everything non-essential is off with `prefers-reduced-motion`.
+
+### Controls
+
+Top bar actions are small icon buttons with a label for screen readers and a tooltip. Column settings (name, color, description) open from an icon in the column header. Invalid files collapse into a small counter in the top bar.
+
 ## 2. Themes
 
 Every theme has a dark and a light variant. The default follows the system setting (`prefers-color-scheme`); the user's choice is stored in the browser.
@@ -48,5 +60,20 @@ Themes are sets of CSS custom properties; components use only the variables, nev
 | `--accent` | `#3fb950` | `#1a7f37` | `#4493f8` | `#0969da` |
 | `--danger` | `#f85149` | `#cf222e` | `#f85149` | `#d1242f` |
 | `--warning` | `#d29922` | `#9a6700` | `#d29922` | `#9a6700` |
+
+### Column colors
+
+Columns (status dot) use a palette name or any `#rrggbb` value ([decision 0009](decisions/0009-column-settings-in-config.md)). Each theme has its own shade of every palette color, at least 3:1 against `--column`.
+
+| Color | Tasklode Dark | Tasklode Light | GitHub Dark | GitHub Light |
+|---|---|---|---|---|
+| `gray` | `#9b9ca3` | `#62646b` | `#9198a1` | `#59636e` |
+| `blue` | `#69a8ff` | `#0969da` | `#4493f8` | `#0969da` |
+| `green` | `#3fb950` | `#1a7f37` | `#3fb950` | `#1a7f37` |
+| `yellow` | `#e5bf49` | `#8a6400` | `#d29922` | `#9a6700` |
+| `orange` | `#ed995b` | `#a84b11` | `#f0883e` | `#bc4c00` |
+| `red` | `#f85149` | `#cf222e` | `#f85149` | `#d1242f` |
+| `pink` | `#e78ab7` | `#a93671` | `#db61a2` | `#bf3989` |
+| `purple` | `#b899f2` | `#7546b5` | `#ab7df8` | `#8250df` |
 
 Font: system UI stack (`system-ui, -apple-system, "Segoe UI", sans-serif`), 14 px base, 12 px for secondary text.

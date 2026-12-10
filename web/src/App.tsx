@@ -1,6 +1,9 @@
-import { Fragment, useEffect, useState } from 'react'
+import { Fragment, useEffect, useId, useState } from 'react'
+import type { CSSProperties, SelectHTMLAttributes } from 'react'
 import { getBoard, getBoards } from './api.ts'
 import type { Board, BoardSummary, Card } from './api.ts'
+import ColumnEditor from './ColumnEditor.tsx'
+import { AlertIcon, ChevronDownIcon, ReloadIcon } from './icons.tsx'
 
 type LoadResult<T> = { data: T } | { error: string }
 
@@ -21,7 +24,7 @@ function localDate(): string {
   return `${date.getFullYear()}-${month}-${day}`
 }
 
-function TaskCard({ card, today }: { card: Card; today: string }) {
+function TaskCard({ card, today, index }: { card: Card; today: string; index: number }) {
   const overdue = card.due !== null && card.due < today
   const dueDate = card.due ? new Date(`${card.due}T00:00:00Z`) : null
   const details = [
@@ -41,7 +44,7 @@ function TaskCard({ card, today }: { card: Card; today: string }) {
   ].filter(({ content }) => content)
 
   return (
-    <li className="card">
+    <li className="card" style={{ animationDelay: `${Math.min(index, 6) * 8}ms` }}>
       <div className="card-heading">
         <span className="card-id">
           <span className="status-dot" aria-hidden="true" />
@@ -69,29 +72,9 @@ function TaskCard({ card, today }: { card: Card; today: string }) {
   )
 }
 
-function BoardView({ boardId }: { boardId: string }) {
-  const [result, setResult] = useState<LoadResult<Board> | null>(null)
+function BoardView({ board, onStatusSaved }: { board: Board; onStatusSaved: () => void }) {
+  if (board.columns.length === 0) return <p className="notice">This board has no columns.</p>
 
-  useEffect(() => {
-    const controller = new AbortController()
-    const { signal } = controller
-    getBoard(boardId, signal).then(
-      (data) => {
-        if (!signal.aborted) setResult({ data })
-      },
-      (error: unknown) => {
-        if (!signal.aborted) setResult({ error: errorMessage(error) })
-      },
-    )
-    return () => controller.abort()
-  }, [boardId])
-
-  if (result === null) return <p className="notice" role="status">Loading board…</p>
-  if ('error' in result) {
-    return <p className="notice error" role="alert">Could not load board. {result.error}</p>
-  }
-
-  const board = result.data
   const cardsByStatus = new Map<string, Card[]>()
   for (const card of board.cards) {
     const cards = cardsByStatus.get(card.status)
@@ -101,48 +84,46 @@ function BoardView({ boardId }: { boardId: string }) {
   const today = localDate()
 
   return (
-    <>
-      {board.invalid.length > 0 && (
-        <section className="problems" aria-labelledby="problems-heading">
-          <h2 id="problems-heading">Invalid files ({board.invalid.length}, read-only)</h2>
-          <ul aria-labelledby="problems-heading" tabIndex={0}>
-            {board.invalid.map(({ path, error }, index) => (
-              <li key={`${path}-${index}`}>
-                <code>{path}</code> · <span>{error}</span>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-      {board.columns.length === 0 ? (
-        <p className="notice">This board has no columns.</p>
-      ) : (
-        <div className="columns" role="region" aria-label={`Board columns: ${board.id}`} tabIndex={0}>
-          {board.columns.map((status) => {
-            const cards = cardsByStatus.get(status) ?? []
-            const complete = /^(done|complete|completed|closed|resolved|cancelled|canceled)$/i.test(status.trim())
+    <div className="columns" role="region" aria-label={`Board columns: ${board.id}`} tabIndex={0}>
+      {board.columns.map((column) => {
+        const cards = cardsByStatus.get(column.id) ?? []
+        const color = column.color ?? 'gray'
+        const status = color.startsWith('#') ? color : `var(--color-${color})`
 
-            return (
-              <section className="column" data-complete={complete} key={status}>
-                <header className="column-heading">
-                  <span className="status-dot" aria-hidden="true" />
-                  <h2>{status}</h2>
-                  <span className="count">
-                    {cards.length}
-                    <span className="visually-hidden">{cards.length === 1 ? ' task' : ' tasks'}</span>
-                  </span>
-                </header>
-                {cards.length > 0 && (
-                  <ul className="cards" role="list" aria-label={`${status} tasks`} tabIndex={0}>
-                    {cards.map((card) => <TaskCard key={card.path} card={card} today={today} />)}
-                  </ul>
-                )}
-              </section>
-            )
-          })}
-        </div>
-      )}
-    </>
+        return (
+          <section className="column" key={column.id} style={{ '--status': status } as CSSProperties}>
+            <header className="column-heading">
+              <div className="column-title">
+                <span className="status-dot" aria-hidden="true" />
+                <h2>{column.name}</h2>
+                <span className="count">
+                  {cards.length}
+                  <span className="visually-hidden">{cards.length === 1 ? ' task' : ' tasks'}</span>
+                </span>
+                <ColumnEditor column={column} onSaved={onStatusSaved} />
+              </div>
+              {column.description && (
+                <p className="column-description" title={column.description}>{column.description}</p>
+              )}
+            </header>
+            {cards.length > 0 && (
+              <ul className="cards" role="list" aria-label={`${column.name} tasks`} tabIndex={0}>
+                {cards.map((card, index) => <TaskCard key={card.path} card={card} today={today} index={index} />)}
+              </ul>
+            )}
+          </section>
+        )
+      })}
+    </div>
+  )
+}
+
+function ToolbarSelect(props: SelectHTMLAttributes<HTMLSelectElement>) {
+  return (
+    <div className="select-control">
+      <select {...props} />
+      <ChevronDownIcon />
+    </div>
   )
 }
 
@@ -162,7 +143,7 @@ function ThemeControls() {
 
   return (
     <>
-      <select
+      <ToolbarSelect
         aria-label="Theme"
         value={theme}
         onChange={(event) => {
@@ -172,8 +153,8 @@ function ThemeControls() {
       >
         <option value="tasklode">Tasklode</option>
         <option value="github">GitHub</option>
-      </select>
-      <select
+      </ToolbarSelect>
+      <ToolbarSelect
         aria-label="Color mode"
         value={mode}
         onChange={(event) => {
@@ -184,7 +165,7 @@ function ThemeControls() {
         <option value="system">System</option>
         <option value="dark">Dark</option>
         <option value="light">Light</option>
-      </select>
+      </ToolbarSelect>
     </>
   )
 }
@@ -193,6 +174,11 @@ export default function App() {
   const [result, setResult] = useState<{ reload: number; value: LoadResult<BoardSummary[]> } | null>(null)
   const [preferredBoardId, setPreferredBoardId] = useState<string>()
   const [reload, setReload] = useState(0)
+  const [refresh, setRefresh] = useState(0)
+  const [boardResult, setBoardResult] = useState<{ id: string; reload: number; data?: Board; error?: string } | null>(null)
+  const [showProblems, setShowProblems] = useState(false)
+  const problemsId = useId()
+  const problemsHeadingId = useId()
 
   useEffect(() => {
     const controller = new AbortController()
@@ -210,7 +196,33 @@ export default function App() {
 
   const boards = result?.reload === reload ? result.value : null
   const options = boards && 'data' in boards ? boards.data : []
-  const selectedBoard = options.find(({ id }) => id === preferredBoardId) ?? options[0]
+  const boardId = (options.find(({ id }) => id === preferredBoardId) ?? options[0])?.id
+
+  useEffect(() => {
+    if (boardId === undefined) return
+
+    const controller = new AbortController()
+    const { signal } = controller
+    getBoard(boardId, signal).then(
+      (data) => {
+        if (!signal.aborted) setBoardResult({ id: boardId, reload, data })
+      },
+      (failure: unknown) => {
+        if (signal.aborted) return
+        setBoardResult((previous) => ({
+          id: boardId,
+          reload,
+          data: previous?.id === boardId && previous.reload === reload ? previous.data : undefined,
+          error: errorMessage(failure),
+        }))
+      },
+    )
+    return () => controller.abort()
+  }, [boardId, reload, refresh])
+
+  const currentBoard = boardResult?.id === boardId && boardResult?.reload === reload ? boardResult : null
+  const board = currentBoard?.data
+  const invalidFiles = board?.invalid ?? []
 
   return (
     <main>
@@ -218,25 +230,70 @@ export default function App() {
         <h1>Tasklode</h1>
         <div className="controls">
           {options.length > 1 && (
-            <select
+            <ToolbarSelect
               aria-label="Board"
-              value={selectedBoard?.id}
-              onChange={(event) => setPreferredBoardId(event.target.value)}
+              value={boardId}
+              onChange={(event) => {
+                setPreferredBoardId(event.target.value)
+                setBoardResult(null)
+                setShowProblems(false)
+              }}
             >
               {options.map(({ id }) => <option key={id} value={id}>{id}</option>)}
-            </select>
+            </ToolbarSelect>
           )}
           <ThemeControls />
-          <button type="button" onClick={() => setReload((count) => count + 1)}>Reload</button>
+          <button
+            className="icon-button"
+            type="button"
+            aria-label="Reload board"
+            title="Reload board"
+            onClick={() => {
+              setReload((count) => count + 1)
+              setShowProblems(false)
+            }}
+          >
+            <ReloadIcon />
+          </button>
+          {invalidFiles.length > 0 && (
+            <button
+              className="problems-toggle"
+              type="button"
+              aria-label={`Invalid files (${invalidFiles.length})`}
+              aria-expanded={showProblems}
+              aria-controls={problemsId}
+              title="Invalid files"
+              onClick={() => setShowProblems((expanded) => !expanded)}
+            >
+              <AlertIcon />
+              {invalidFiles.length}
+            </button>
+          )}
         </div>
+        {invalidFiles.length > 0 && (
+          <section className="problems" id={problemsId} aria-labelledby={problemsHeadingId} hidden={!showProblems}>
+            <h2 id={problemsHeadingId}>Invalid files are read-only until fixed.</h2>
+            <ul aria-labelledby={problemsHeadingId} tabIndex={0}>
+              {invalidFiles.map(({ path, error }, index) => (
+                <li key={`${path}-${index}`}>
+                  <code>{path}</code> · <span>{error}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
       </header>
 
       {boards === null && <p className="notice" role="status">Loading boards…</p>}
       {boards && 'error' in boards && (
         <p className="notice error" role="alert">Could not load boards. {boards.error}</p>
       )}
-      {boards && 'data' in boards && !selectedBoard && <p className="notice">No boards found.</p>}
-      {selectedBoard && <BoardView key={`${selectedBoard.id}-${reload}`} boardId={selectedBoard.id} />}
+      {boards && 'data' in boards && boardId === undefined && <p className="notice">No boards found.</p>}
+      {boardId !== undefined && !currentBoard && <p className="notice" role="status">Loading board…</p>}
+      {currentBoard?.error && (
+        <p className="notice error" role="alert">Could not load board. {currentBoard.error}</p>
+      )}
+      {board && <BoardView key={board.id} board={board} onStatusSaved={() => setRefresh((count) => count + 1)} />}
     </main>
   )
 }
