@@ -1,0 +1,22 @@
+# Rust build output
+/target/
+
+# dependencies
+node_modules/
+
+# build output
+dist/
+build/
+coverage/
+
+# logs and local env
+*.log
+.env
+.env.*
+!.env.example
+
+# editors and OS
+.DS_Store
+.idea/
+.vscode/
+*.swp
