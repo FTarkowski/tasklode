@@ -681,8 +681,13 @@ button:enabled:focus-visible, select:focus-visible {
   background: var(--card);
 }
 
-.card:focus-visible, .cards:focus-visible {
+.card:focus-visible {
   outline-offset: -2px;
+}
+
+/* Containers focused by a click or by code (not reachable with Tab) get no ring. */
+.columns:focus, .cards:focus {
+  outline: none;
 }
 
 .card.highlighted-card {
