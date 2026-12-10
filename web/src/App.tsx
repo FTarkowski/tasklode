@@ -84,7 +84,7 @@ function BoardView({ board, onStatusSaved }: { board: Board; onStatusSaved: () =
   const today = localDate()
 
   return (
-    <div className="columns" role="region" aria-label={`Board columns: ${board.id}`} tabIndex={0}>
+    <div className="columns" role="region" aria-label={`Board columns: ${board.id}`}>
       {board.columns.map((column) => {
         const cards = cardsByStatus.get(column.id) ?? []
         const color = column.color ?? 'gray'
@@ -107,7 +107,7 @@ function BoardView({ board, onStatusSaved }: { board: Board; onStatusSaved: () =
               )}
             </header>
             {cards.length > 0 && (
-              <ul className="cards" role="list" aria-label={`${column.name} tasks`} tabIndex={0}>
+              <ul className="cards" role="list" aria-label={`${column.name} tasks`}>
                 {cards.map((card, index) => <TaskCard key={card.path} card={card} today={today} index={index} />)}
               </ul>
             )}
@@ -273,7 +273,7 @@ export default function App() {
         {invalidFiles.length > 0 && (
           <section className="problems" id={problemsId} aria-labelledby={problemsHeadingId} hidden={!showProblems}>
             <h2 id={problemsHeadingId}>Invalid files are read-only until fixed.</h2>
-            <ul aria-labelledby={problemsHeadingId} tabIndex={0}>
+            <ul aria-labelledby={problemsHeadingId}>
               {invalidFiles.map(({ path, error }, index) => (
                 <li key={`${path}-${index}`}>
                   <code>{path}</code> · <span>{error}</span>

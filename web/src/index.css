@@ -232,10 +232,6 @@ button:disabled {
   list-style: none;
 }
 
-.columns:focus-visible, .cards:focus-visible, .problems ul:focus-visible {
-  outline-offset: -2px;
-}
-
 .card {
   display: grid;
   flex: none;
