@@ -1,0 +1,10 @@
+users:
+  - id: "@anna"
+    kind: human
+    role: owner
+  - id: "@coder-bot"
+    kind: agent
+    role: contributor
+  - id: "@review-bot"
+    kind: agent
+    role: contributor

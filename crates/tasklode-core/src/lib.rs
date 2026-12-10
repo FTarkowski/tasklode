@@ -2,8 +2,10 @@
 
 use std::fmt;
 
+mod board;
 mod edit;
 
+pub use board::{Board, BoardDef, Card, Config, Invalid};
 pub use edit::{Edit, EditError};
 
 /// A task file split into parts that are written back exactly as read.

@@ -10,3 +10,5 @@ publish = false
 [dependencies]
 # Parses frontmatter to validate edits; see docs/decisions/0008.
 saphyr = { version = "0.4.1", default-features = false }
+# Board data is sent to the web UI as JSON.
+serde = { version = "1.0.230", features = ["derive"] }

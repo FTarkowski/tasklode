@@ -1,0 +1,8 @@
+version: 1
+id_prefix: TL
+statuses: [todo, in-progress, review, done]
+done_statuses: [done]
+priorities: [critical, high, medium, low]
+boards:
+  - id: main
+    path: .tasklode/boards/main
