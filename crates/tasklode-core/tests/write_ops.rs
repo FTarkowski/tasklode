@@ -4,7 +4,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use tasklode_core::{
-    Config, Direction, NewStatus, NewTask, StatusPatch, WriteError, board_fingerprint,
+    CardPosition, Config, Direction, NewStatus, NewTask, StatusPatch, WriteError, board_fingerprint,
 };
 
 struct Repo(PathBuf);
@@ -57,6 +57,7 @@ fn creates_a_task_file_with_the_next_id() {
         tags: vec!["ui".into(), " needs review ".into(), "".into()],
         due: Some("2026-12-24".into()),
         description: Some("Line one\n\nLine two".into()),
+        body: None,
     };
     let created = repo.config().create_task(&repo.0, "main", &task).unwrap();
     // TL-6 is the invalid file, so the next free number is 7.
@@ -292,7 +293,13 @@ fn moves_cards_between_and_within_columns() {
 
     // TL-2 (in-progress, has a rank) goes to the top of todo.
     repo.config()
-        .move_card(&repo.0, "main", "TL-2", "todo", Some("TL-3"))
+        .move_card(
+            &repo.0,
+            "main",
+            "TL-2",
+            "todo",
+            CardPosition::Before("TL-3"),
+        )
         .unwrap();
     assert_eq!(order("todo"), ["TL-2", "TL-3", "TL-5"]);
     assert!(order("in-progress").is_empty());
@@ -314,18 +321,24 @@ fn moves_cards_between_and_within_columns() {
 
     // Reorder inside the column, then to the end.
     repo.config()
-        .move_card(&repo.0, "main", "TL-5", "todo", Some("TL-2"))
+        .move_card(
+            &repo.0,
+            "main",
+            "TL-5",
+            "todo",
+            CardPosition::Before("TL-2"),
+        )
         .unwrap();
     assert_eq!(order("todo"), ["TL-5", "TL-2", "TL-3"]);
     repo.config()
-        .move_card(&repo.0, "main", "TL-5", "todo", None)
+        .move_card(&repo.0, "main", "TL-5", "todo", CardPosition::Bottom)
         .unwrap();
     assert_eq!(order("todo"), ["TL-2", "TL-3", "TL-5"]);
 
     for (id, status, before) in [
-        ("TL-9", "todo", None),
-        ("TL-5", "later", None),
-        ("TL-5", "todo", Some("TL-1")),
+        ("TL-9", "todo", CardPosition::Bottom),
+        ("TL-5", "later", CardPosition::Bottom),
+        ("TL-5", "todo", CardPosition::Before("TL-1")),
     ] {
         assert!(
             repo.config()
@@ -365,7 +378,7 @@ fn edits_only_the_requested_task_fields_and_updated() {
     assert_ne!(edited.version, task.version);
     assert!(matches!(
         patch(&task.version, serde_json::json!({ "title": "Stale" })),
-        Err(WriteError::Conflict)
+        Err(WriteError::Conflict(_))
     ));
 
     let lists = patch(

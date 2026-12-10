@@ -6,7 +6,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use crate::board::{BoardDef, Config};
+use crate::board::{BoardDef, Config, load_users, validate_assignee};
 use crate::edit::{Edit, block_list_indent};
 use crate::fingerprint::version;
 use crate::settings::{WriteError, present, quote, write_if_unchanged};
@@ -25,6 +25,9 @@ pub struct NewTask {
     pub tags: Vec<String>,
     pub due: Option<String>,
     pub description: Option<String>,
+    /// Full Markdown body supplied by local callers. The HTTP input uses description.
+    #[serde(skip)]
+    pub body: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -70,6 +73,12 @@ pub struct TaskFields {
     pub due: Option<Option<String>>,
 }
 
+pub enum CardPosition<'a> {
+    Before(&'a str),
+    Top,
+    Bottom,
+}
+
 const TITLE_MAX: usize = 200;
 const DESCRIPTION_MAX: usize = 20_000;
 
@@ -98,8 +107,18 @@ impl Config {
             .as_deref()
             .map(str::trim)
             .filter(|d| !d.is_empty());
-        if description.is_some_and(|d| d.chars().count() > DESCRIPTION_MAX) {
-            return invalid("description is too long".into());
+        if task
+            .body
+            .as_deref()
+            .or(description)
+            .is_some_and(|d| d.chars().count() > DESCRIPTION_MAX)
+        {
+            let field = if task.body.is_some() {
+                "body"
+            } else {
+                "description"
+            };
+            return invalid(format!("{field} is too long"));
         }
 
         let id = format!("{}-{}", self.id_prefix, self.next_number(root));
@@ -123,7 +142,9 @@ impl Config {
             text += &format!("due: {d}\n");
         }
         text += &format!("created: {}\n---\n", today());
-        if let Some(d) = description {
+        if let Some(body) = &task.body {
+            text.push_str(body);
+        } else if let Some(d) = description {
             text += &format!("\n## Description\n\n{d}\n");
         }
         // The file must read back as a valid card before it is written.
@@ -173,12 +194,12 @@ impl Config {
     ) -> Result<TaskDetails, WriteError> {
         let (path, text) = self.read_task(root, board, id)?;
         if version(text.as_bytes()) != patch.version {
-            return Err(WriteError::Conflict);
+            return Err(WriteError::Conflict(path.into()));
         }
         let mut file = TaskFile::parse(&text).map_err(|e| WriteError::Invalid(e.to_string()))?;
         let original = self.details(path.clone(), &file, &text)?;
         if original.card.id != id || original.card.archived {
-            return Err(WriteError::Conflict);
+            return Err(WriteError::Conflict(path.into()));
         }
 
         if let Some(fields) = &patch.fields {
@@ -315,7 +336,7 @@ impl Config {
         }
     }
 
-    fn validate_priority(&self, priority: &str) -> Result<(), WriteError> {
+    pub(crate) fn validate_priority(&self, priority: &str) -> Result<(), WriteError> {
         // An empty list in config.yml means any priority is allowed.
         if self.priorities.is_empty() || self.priorities.iter().any(|p| p == priority) {
             Ok(())
@@ -332,14 +353,18 @@ impl Config {
     }
 
     fn archive_card(&self, root: &Path, card: &Card) -> Result<(), WriteError> {
-        let text = read_task_file(root, card)?;
-        let mut file = TaskFile::parse(&text).map_err(|e| WriteError::Invalid(e.to_string()))?;
+        let conflict = || WriteError::Conflict(root.join(&card.path));
+        let text = read_task_file(root, card).map_err(|e| match e {
+            WriteError::NotFound(_) => conflict(),
+            _ => e,
+        })?;
+        let mut file = TaskFile::parse(&text).map_err(|_| conflict())?;
         let current = self
             .card_with_dates(card.path.clone(), &file)
-            .map_err(WriteError::Invalid)?
+            .map_err(|_| conflict())?
             .0;
         if current.id != card.id || current.status != card.status || current.archived {
-            return Err(WriteError::Conflict);
+            return Err(conflict());
         }
         apply(
             &mut file,
@@ -347,14 +372,16 @@ impl Config {
                 key: "archived",
                 value: "true",
             },
-        )?;
+        )
+        .map_err(|e| WriteError::Invalid(format!("{}: {e}", card.path)))?;
         apply(
             &mut file,
             Edit::Set {
                 key: "updated",
                 value: &quote(&now()),
             },
-        )?;
+        )
+        .map_err(|e| WriteError::Invalid(format!("{}: {e}", card.path)))?;
         let updated = self
             .card_with_dates(card.path.clone(), &file)
             .map_err(WriteError::Invalid)?
@@ -387,8 +414,7 @@ impl Config {
         Ok(cards.len())
     }
 
-    /// Move a card to `status`, placed before card `before` (or at the end),
-    /// writing its status, `rank` and `updated`. If the target column has
+    /// Move a card and return its previous status. If the target column has
     /// cards without a usable rank, they get evenly spaced ranks first.
     pub fn move_card(
         &self,
@@ -396,8 +422,8 @@ impl Config {
         board: &str,
         id: &str,
         status: &str,
-        before: Option<&str>,
-    ) -> Result<(), WriteError> {
+        position: CardPosition<'_>,
+    ) -> Result<String, WriteError> {
         let invalid = |m: String| WriteError::Invalid(m);
         self.validate_status(status)?;
         let cards = self
@@ -408,13 +434,14 @@ impl Config {
             .iter()
             .find(|c| c.id == id)
             .ok_or_else(|| invalid(format!("no card `{id}`")))?;
-        let mut column: Vec<&Card> = cards
+        let column: Vec<&Card> = cards
             .iter()
             .filter(|c| c.status == status && c.id != id)
             .collect();
-        let index = match before {
-            None => column.len(),
-            Some(b) => column
+        let index = match position {
+            CardPosition::Bottom => column.len(),
+            CardPosition::Top => 0,
+            CardPosition::Before(b) => column
                 .iter()
                 .position(|c| c.id == b)
                 .ok_or_else(|| invalid(format!("no card `{b}` in `{status}`")))?,
@@ -427,8 +454,8 @@ impl Config {
         let usable = ranks.iter().all(|r| rank::valid(r)) && ranks.windows(2).all(|w| w[0] < w[1]);
         if !usable {
             ranks = rank::spread(column.len());
-            for (c, r) in column.iter_mut().zip(&ranks) {
-                set_fields(root, c, &[("rank", &quote(r))])?;
+            for (c, r) in column.iter().zip(&ranks) {
+                self.set_move_fields(root, c, &[("rank", &quote(r))])?;
             }
         }
         let prev = index.checked_sub(1).map_or("", |i| ranks[i].as_str());
@@ -438,7 +465,38 @@ impl Config {
             fields.push((self.status_field.as_str(), quote(status)));
         }
         let fields: Vec<(&str, &str)> = fields.iter().map(|(k, v)| (*k, v.as_str())).collect();
-        set_fields(root, card, &fields)
+        self.set_move_fields(root, card, &fields)?;
+        Ok(card.status.clone())
+    }
+
+    fn set_move_fields(
+        &self,
+        root: &Path,
+        card: &Card,
+        fields: &[(&str, &str)],
+    ) -> Result<(), WriteError> {
+        let path = root.join(&card.path);
+        let conflict = || WriteError::Conflict(path.clone());
+        let text = read_task_file(root, card).map_err(|e| match e {
+            WriteError::NotFound(_) => conflict(),
+            _ => e,
+        })?;
+        let mut file = TaskFile::parse(&text).map_err(|_| conflict())?;
+        let (current, _, _) = self
+            .card_with_dates(card.path.clone(), &file)
+            .map_err(|_| conflict())?;
+        if current.id != card.id
+            || current.status != card.status
+            || current.rank != card.rank
+            || current.archived
+        {
+            return Err(conflict());
+        }
+        for (key, value) in fields {
+            apply(&mut file, Edit::Set { key, value })
+                .map_err(|e| WriteError::File(format!("{}: {e}", card.path)))?;
+        }
+        write_if_unchanged(&path, &text, &file.to_text())
     }
 
     fn board(&self, id: &str) -> Result<&BoardDef, WriteError> {
@@ -524,12 +582,9 @@ fn validate_assignees(root: &Path, assignees: &[String]) -> Result<(), WriteErro
     if assignees.is_empty() {
         return Ok(());
     }
-    let (users, _) = crate::board::load_users(root);
-    if let Some(a) = assignees
-        .iter()
-        .find(|a| !users.iter().any(|u| &u.id == *a))
-    {
-        return Err(WriteError::Invalid(format!("unknown user `{a}`")));
+    let (users, _) = load_users(root);
+    for assignee in assignees {
+        validate_assignee(&users, assignee)?;
     }
     Ok(())
 }
@@ -545,6 +600,26 @@ fn valid_tags(tags: &[String]) -> Result<Vec<&str>, WriteError> {
         .collect())
 }
 
+/// Compute a tag patch from a task snapshot, applying removals before additions.
+pub fn tag_changes(
+    current: &[String],
+    add: &[String],
+    remove: &[String],
+) -> Result<Option<Vec<String>>, WriteError> {
+    if add.is_empty() && remove.is_empty() {
+        return Ok(None);
+    }
+    let remove = valid_tags(remove)?;
+    let mut tags = current.to_vec();
+    tags.retain(|tag| !remove.contains(&tag.as_str()));
+    for tag in valid_tags(add)? {
+        if !tags.iter().any(|t| t == tag) {
+            tags.push(tag.into());
+        }
+    }
+    Ok((tags != current).then_some(tags))
+}
+
 fn validate_due(due: &str) -> Result<(), WriteError> {
     if is_date(due) {
         Ok(())
@@ -553,19 +628,6 @@ fn validate_due(due: &str) -> Result<(), WriteError> {
             "due must be a date like 2026-12-31".into(),
         ))
     }
-}
-
-/// Set top-level keys of one task file, refusing if it changed on disk.
-fn set_fields(root: &Path, card: &Card, fields: &[(&str, &str)]) -> Result<(), WriteError> {
-    let path = root.join(&card.path);
-    let text =
-        fs::read_to_string(&path).map_err(|e| WriteError::File(format!("{}: {e}", card.path)))?;
-    let mut file = TaskFile::parse(&text).map_err(|e| WriteError::File(e.to_string()))?;
-    for (key, value) in fields {
-        file.apply(Edit::Set { key, value })
-            .map_err(|e| WriteError::File(format!("{}: {e}", card.path)))?;
-    }
-    write_if_unchanged(&path, &text, &file.to_text())
 }
 
 /// Order of cards inside a column: base-36 strings compared as text.

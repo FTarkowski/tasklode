@@ -1,6 +1,6 @@
 //! Reading a repository: `.tasklode/config.yml` and the task files of a board.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -71,7 +71,7 @@ pub struct Board {
     pub columns: Vec<Status>,
     pub priorities: Vec<String>,
     pub users: Vec<User>,
-    /// Sorted by column order, then rank, then ID number; archived tasks left out.
+    /// Sorted by column order, then rank, then ID number.
     pub cards: Vec<Card>,
     pub invalid: Vec<Invalid>,
 }
@@ -101,9 +101,18 @@ pub struct Invalid {
 
 impl Config {
     pub fn load(root: &Path) -> Result<Self, String> {
+        Self::load_with_diagnostic(root).map_err(|e| format!("{}: {}", e.path, e.error))
+    }
+
+    pub fn load_with_diagnostic(root: &Path) -> Result<Self, Invalid> {
         let path = root.join(".tasklode/config.yml");
-        let text = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-        Self::parse(&text).map_err(|e| format!("{}: {e}", path.display()))
+        fs::read_to_string(&path)
+            .map_err(|e| e.to_string())
+            .and_then(|text| Self::parse(&text))
+            .map_err(|error| Invalid {
+                path: path.display().to_string(),
+                error,
+            })
     }
 
     pub(crate) fn parse(text: &str) -> Result<Self, String> {
@@ -155,11 +164,29 @@ impl Config {
     pub(crate) fn read_board(&self, root: &Path, def: &BoardDef) -> (Vec<Card>, Vec<Invalid>) {
         let mut cards = Vec::new();
         let mut invalid = Vec::new();
-        // A missing or unreadable folder is an empty board, not an error.
-        let mut paths: Vec<PathBuf> = fs::read_dir(root.join(&def.path))
-            .into_iter()
-            .flatten()
-            .filter_map(|e| e.ok().map(|e| e.path()))
+        let paths = match fs::read_dir(root.join(&def.path)) {
+            Ok(entries) => entries,
+            // A new board need not have a directory yet.
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return (cards, invalid),
+            Err(e) => {
+                invalid.push(Invalid {
+                    path: def.path.display().to_string(),
+                    error: e.to_string(),
+                });
+                return (cards, invalid);
+            }
+        };
+        let mut paths: Vec<PathBuf> = paths
+            .filter_map(|entry| match entry {
+                Ok(entry) => Some(entry.path()),
+                Err(e) => {
+                    invalid.push(Invalid {
+                        path: def.path.display().to_string(),
+                        error: e.to_string(),
+                    });
+                    None
+                }
+            })
             .filter(|p| p.extension().is_some_and(|x| x == "md") && p.is_file())
             .collect();
         paths.sort();
@@ -180,21 +207,36 @@ impl Config {
     }
 
     pub fn load_board(&self, root: &Path, id: &str) -> Option<Board> {
-        let def = self.boards.iter().find(|b| b.id == id)?;
-        let (cards, mut invalid) = self.read_board(root, def);
+        self.load_board_with_archive_state(root, id, false)
+    }
 
-        // Every file sharing an ID is invalid until the duplicate is renumbered.
-        let mut seen: HashMap<String, usize> = HashMap::new();
-        for card in &cards {
-            *seen.entry(card.id.clone()).or_default() += 1;
+    pub fn load_board_with_archive_state(
+        &self,
+        root: &Path,
+        id: &str,
+        archived: bool,
+    ) -> Option<Board> {
+        let def = self.boards.iter().find(|b| b.id == id)?;
+        let (mut cards, mut invalid) = self.read_board(root, def);
+        if !cards.is_empty() {
+            // shortcut: rescan other boards for duplicate IDs, share an index if multi-board scans become slow.
+            let other_cards: Vec<_> = self
+                .boards
+                .iter()
+                .filter(|b| b.path != def.path)
+                .flat_map(|b| self.read_board(root, b).0)
+                .collect();
+            let duplicates = duplicate_ids(root, cards.iter().chain(&other_cards));
+            cards.retain(|card| {
+                if let Some(problem) = duplicate_problem(card, &duplicates) {
+                    invalid.push(problem);
+                    false
+                } else {
+                    card.archived == archived
+                }
+            });
         }
-        let (dupes, mut cards): (Vec<_>, Vec<_>) = cards.into_iter().partition(|c| seen[&c.id] > 1);
-        invalid.extend(dupes.into_iter().map(|c| Invalid {
-            error: format!("duplicate ID {}", c.id),
-            path: c.path,
-        }));
         invalid.sort_by(|a, b| a.path.cmp(&b.path));
-        cards.retain(|c| !c.archived);
 
         let column = |s: &str| self.statuses.iter().position(|x| x.id == s);
         cards.sort_by_cached_key(|c| {
@@ -216,6 +258,43 @@ impl Config {
             cards,
             invalid,
         })
+    }
+
+    /// Check all configured boards, counting each parsed task file once.
+    pub fn validate_tasks(&self, root: &Path) -> (usize, Vec<Invalid>) {
+        let (users, users_error) = load_users(root);
+        let mut problems: Vec<_> = users_error.into_iter().collect();
+        let mut paths = HashSet::new();
+        let mut cards = Vec::new();
+        for board in &self.boards {
+            let (mut found, invalid) = self.read_board(root, board);
+            problems.extend(invalid);
+            found.retain(|card| {
+                let path = root.join(&card.path);
+                paths.insert(fs::canonicalize(&path).unwrap_or(path))
+            });
+            cards.extend(found);
+        }
+        let duplicates = duplicate_ids(root, &cards);
+        for card in &cards {
+            problems.extend(duplicate_problem(card, &duplicates));
+            let errors = card
+                .assignees
+                .iter()
+                .filter_map(|user| validate_assignee(&users, user).err())
+                .chain(
+                    card.priority
+                        .iter()
+                        .filter_map(|p| self.validate_priority(p).err()),
+                );
+            problems.extend(errors.map(|error| Invalid {
+                path: card.path.clone(),
+                error: error.to_string(),
+            }));
+        }
+        problems.sort_by(|a, b| (&a.path, &a.error).cmp(&(&b.path, &b.error)));
+        problems.dedup();
+        (cards.len(), problems)
     }
 
     pub(crate) fn card(&self, path: String, text: &str) -> Result<Card, String> {
@@ -262,11 +341,56 @@ impl Config {
     }
 }
 
+fn duplicate_ids<'a>(root: &Path, cards: impl IntoIterator<Item = &'a Card>) -> HashSet<String> {
+    let mut first_paths = HashMap::new();
+    let mut duplicates = HashSet::new();
+    for card in cards {
+        let path = Path::new(&card.path);
+        let first = *first_paths.entry(card.id.as_str()).or_insert(path);
+        if first != path {
+            // Two board definitions can refer to the same folder.
+            let same_file = fs::canonicalize(root.join(first))
+                .ok()
+                .zip(fs::canonicalize(root.join(path)).ok())
+                .is_some_and(|(a, b)| a == b);
+            if !same_file {
+                duplicates.insert(card.id.clone());
+            }
+        }
+    }
+    duplicates
+}
+
+fn duplicate_problem(card: &Card, ids: &HashSet<String>) -> Option<Invalid> {
+    ids.contains(card.id.as_str()).then(|| Invalid {
+        path: card.path.clone(),
+        error: format!("duplicate ID {}", card.id),
+    })
+}
+
+pub(crate) fn validate_assignee(users: &[User], id: &str) -> Result<(), crate::WriteError> {
+    if users.iter().any(|u| u.id == id) {
+        Ok(())
+    } else {
+        Err(crate::WriteError::Invalid(format!("unknown user `{id}`")))
+    }
+}
+
 /// `.tasklode/users.yml`; a missing file means no users.
 pub(crate) fn load_users(root: &Path) -> (Vec<User>, Option<Invalid>) {
     let rel = ".tasklode/users.yml";
-    let Ok(text) = fs::read_to_string(root.join(rel)) else {
-        return (Vec::new(), None);
+    let text = match fs::read_to_string(root.join(rel)) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return (Vec::new(), None),
+        Err(e) => {
+            return (
+                Vec::new(),
+                Some(Invalid {
+                    path: rel.into(),
+                    error: e.to_string(),
+                }),
+            );
+        }
     };
     let parsed = Yaml::load_from_str(&text)
         .map_err(|e| e.to_string())

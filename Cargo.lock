@@ -708,6 +708,9 @@ name = "tasklode-cli"
 version = "0.0.0"
 dependencies = [
  "clap",
+ "libc",
+ "serde_json",
+ "tasklode-core",
  "tasklode-server",
  "tokio",
 ]

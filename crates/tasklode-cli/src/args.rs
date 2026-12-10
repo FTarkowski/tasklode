@@ -1,0 +1,155 @@
+use std::path::PathBuf;
+
+use clap::{Args, Parser, Subcommand};
+
+#[derive(Parser)]
+#[command(
+    name = "tasklode",
+    version,
+    about = "Task boards stored as Markdown files in git",
+    after_help = "Example: tasklode list --status todo"
+)]
+pub struct Cli {
+    /// Repository folder (default: discover from the current directory)
+    #[arg(long, global = true, value_name = "DIR")]
+    pub root: Option<PathBuf>,
+    /// Board ID (default: first configured board)
+    #[arg(long, global = true, value_name = "ID")]
+    pub board: Option<String>,
+    /// Print JSON to stdout
+    #[arg(long, global = true)]
+    pub json: bool,
+    #[command(subcommand)]
+    pub command: Command,
+}
+
+#[derive(Subcommand)]
+pub enum Command {
+    /// List cards in board order
+    #[command(after_help = "Example: tasklode list --assignee @anna --json")]
+    List(List),
+    /// Show a task's fields and Markdown body
+    #[command(after_help = "Example: tasklode show TL-2")]
+    Show { id: String },
+    /// Create a task
+    #[command(after_help = "Example: tasklode new --title 'Check backups' --tag ops")]
+    New(New),
+    /// Move a card within or between columns
+    #[command(after_help = "Example: tasklode move TL-3 --status review --top")]
+    Move {
+        id: String,
+        /// Target column
+        #[arg(long)]
+        status: String,
+        /// Place before this card in the target column
+        #[arg(long, conflicts_with_all = ["top", "bottom"])]
+        before: Option<String>,
+        /// Place first in the target column
+        #[arg(long, conflicts_with = "bottom")]
+        top: bool,
+        /// Place last in the target column (default)
+        #[arg(long)]
+        bottom: bool,
+    },
+    /// Edit specific fields or replace the Markdown body
+    #[command(after_help = "Example: tasklode edit TL-2 --no-priority --add-tag tested")]
+    Edit(Edit),
+    /// Archive a task in place
+    #[command(after_help = "Example: tasklode archive TL-1")]
+    Archive { id: String },
+    /// Check task files on every configured board
+    #[command(after_help = "Example: tasklode validate --json")]
+    Validate,
+    /// Open the board of a repository on http://127.0.0.1
+    #[command(after_help = "Example: tasklode serve --root examples/demo --read-only")]
+    Serve {
+        /// Port on 127.0.0.1 (0 picks a free one)
+        #[arg(long, default_value_t = 4280)]
+        port: u16,
+        /// Refuse every change (show the board without editing)
+        #[arg(long)]
+        read_only: bool,
+    },
+}
+
+#[derive(Args)]
+pub struct List {
+    /// Match any of these columns
+    #[arg(long)]
+    pub status: Vec<String>,
+    /// Match this user ID
+    #[arg(long)]
+    pub assignee: Option<String>,
+    /// Match this tag
+    #[arg(long)]
+    pub tag: Option<String>,
+    /// Match this priority
+    #[arg(long)]
+    pub priority: Option<String>,
+    /// List only archived cards
+    #[arg(long)]
+    pub archived: bool,
+}
+
+#[derive(Args)]
+pub struct New {
+    #[arg(long)]
+    pub title: String,
+    /// Initial column (default: first configured column)
+    #[arg(long)]
+    pub status: Option<String>,
+    #[arg(long)]
+    pub priority: Option<String>,
+    #[arg(long)]
+    pub assignee: Vec<String>,
+    #[arg(long)]
+    pub tag: Vec<String>,
+    #[arg(long, value_name = "YYYY-MM-DD")]
+    pub due: Option<String>,
+    #[command(flatten)]
+    pub body: Body,
+}
+
+#[derive(Args)]
+pub struct Edit {
+    pub id: String,
+    #[arg(long)]
+    pub title: Option<String>,
+    #[arg(long)]
+    pub status: Option<String>,
+    #[arg(long, conflicts_with = "no_priority")]
+    pub priority: Option<String>,
+    /// Remove the priority
+    #[arg(long)]
+    pub no_priority: bool,
+    /// Replace the assignee list (repeatable)
+    #[arg(long, conflicts_with = "no_assignees")]
+    pub assignee: Option<Vec<String>>,
+    /// Clear the assignee list
+    #[arg(long)]
+    pub no_assignees: bool,
+    #[arg(long)]
+    pub add_tag: Vec<String>,
+    #[arg(long)]
+    pub remove_tag: Vec<String>,
+    #[arg(long, value_name = "YYYY-MM-DD", conflicts_with = "no_due")]
+    pub due: Option<String>,
+    /// Remove the due date
+    #[arg(long)]
+    pub no_due: bool,
+    #[command(flatten)]
+    pub body: Body,
+    /// Expected version from show --json (default: current version)
+    #[arg(long)]
+    pub version: Option<String>,
+}
+
+#[derive(Args)]
+pub struct Body {
+    /// Markdown body text
+    #[arg(long, value_name = "TEXT", conflicts_with = "body_file")]
+    pub body: Option<String>,
+    /// Read Markdown from a UTF-8 file or stdin (-)
+    #[arg(long, value_name = "PATH")]
+    pub body_file: Option<PathBuf>,
+}

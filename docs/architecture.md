@@ -34,7 +34,7 @@ flowchart TB
     Git <--> Remote[("Remote<br/>GitHub / GitLab")]
 ```
 
-Every interface (web UI, CLI, MCP) is a thin layer over the same **operation queue**. Nothing writes files except the core writer.
+In the MVP, the HTTP server and the [command line](cli.md) call the same core operations directly. The core parses task files, validates the requested changes and writes through the line editor. The shared operation queue is planned for v1.
 
 ## 2. Write path (one operation)
 
@@ -110,7 +110,7 @@ crates/
   tasklode-git/      # git status, commit, fetch, fast-forward
   tasklode-server/   # HTTP API, long polling, embedded UI assets
   tasklode-mcp/      # MCP server (official Rust SDK `rmcp`)
-  tasklode-cli/      # binary `tasklode` (serve, list, move, edit, mcp)
+  tasklode-cli/      # binary `tasklode` (serve, list, show, new, move, edit, archive, validate)
 web/                 # React + TypeScript UI (Vite), built into the binary
 docs/
 ```

@@ -57,7 +57,7 @@ pub enum WriteError {
     /// The board's content does not allow it (e.g. a column still in use).
     Refused(String),
     /// The file changed on disk while it was being updated; try again.
-    Conflict,
+    Conflict(std::path::PathBuf),
     /// The file cannot be read, parsed, edited safely or written.
     File(String),
 }
@@ -68,7 +68,13 @@ impl std::fmt::Display for WriteError {
             Self::NotFound(m) | Self::Invalid(m) | Self::Refused(m) | Self::File(m) => {
                 f.write_str(m)
             }
-            Self::Conflict => f.write_str("the file changed on disk; reload and try again"),
+            Self::Conflict(path) => {
+                write!(
+                    f,
+                    "{}: the file changed on disk; reload and try again",
+                    path.display()
+                )
+            }
         }
     }
 }
@@ -276,7 +282,8 @@ pub(crate) fn quote(s: &str) -> String {
 
 /// Atomic replace (temporary file + rename), refused if the file no longer
 /// holds `expected`.
-// shortcut: a write between the re-read and the rename is still lost; the server is the only writer, so this only matters for edits outside Tasklode.
+// shortcut: external editors can write between the final check and rename, use
+// a shared locking protocol if other writers need to coordinate with Tasklode.
 pub(crate) fn write_if_unchanged(path: &Path, expected: &str, new: &str) -> Result<(), WriteError> {
     let file_err = |e: std::io::Error| WriteError::File(format!("{}: {e}", path.display()));
     let tmp = path.with_extension("tasklode-tmp");
@@ -288,8 +295,13 @@ pub(crate) fn write_if_unchanged(path: &Path, expected: &str, new: &str) -> Resu
     let write = f.write_all(new.as_bytes()).and_then(|_| f.sync_all());
     drop(f);
     let result = write.map_err(file_err).and_then(|()| {
-        if fs::read_to_string(path).map_err(file_err)? != expected {
-            return Err(WriteError::Conflict);
+        match fs::read(path) {
+            Ok(current) if current == expected.as_bytes() => {}
+            Ok(_) => return Err(WriteError::Conflict(path.into())),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                return Err(WriteError::Conflict(path.into()));
+            }
+            Err(e) => return Err(file_err(e)),
         }
         fs::rename(&tmp, path).map_err(file_err)
     });
@@ -379,7 +391,7 @@ mod tests {
         let path = dir.0.join(".tasklode/config.yml");
         assert_eq!(
             write_if_unchanged(&path, "something else", "new"),
-            Err(WriteError::Conflict)
+            Err(WriteError::Conflict(path.clone()))
         );
         assert_eq!(read(&dir), CONFIG);
     }

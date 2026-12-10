@@ -17,8 +17,8 @@ use axum::routing::{get, patch, post};
 use rust_embed::Embed;
 use serde::Deserialize;
 use tasklode_core::{
-    BoardDef, Config, Direction, NewStatus, NewTask, StatusPatch, TaskPatch, WriteError,
-    board_fingerprint,
+    BoardDef, CardPosition, Config, Direction, NewStatus, NewTask, StatusPatch, TaskPatch,
+    WriteError, board_fingerprint,
 };
 use tokio::sync::Mutex;
 
@@ -38,11 +38,15 @@ struct App {
 }
 
 /// Serve the repository at `root` on `127.0.0.1:port` until the process stops.
-pub async fn serve(root: PathBuf, port: u16, read_only: bool) -> std::io::Result<()> {
+pub async fn serve(
+    root: PathBuf,
+    port: u16,
+    read_only: bool,
+    on_listen: impl FnOnce(u16) -> std::io::Result<()>,
+) -> std::io::Result<()> {
     let listener = tokio::net::TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], port))).await?;
     let port = listener.local_addr()?.port();
-    let mode = if read_only { " (read-only)" } else { "" };
-    println!("Tasklode: http://127.0.0.1:{port}/{mode}");
+    on_listen(port)?;
     axum::serve(listener, router(root, port, read_only)).await
 }
 
@@ -189,7 +193,7 @@ fn written(result: Result<impl IntoResponse, WriteError>, ok: StatusCode) -> Res
     let status = match e {
         WriteError::NotFound(_) => StatusCode::NOT_FOUND,
         WriteError::Invalid(_) => StatusCode::BAD_REQUEST,
-        WriteError::Refused(_) | WriteError::Conflict => StatusCode::CONFLICT,
+        WriteError::Refused(_) | WriteError::Conflict(_) => StatusCode::CONFLICT,
         WriteError::File(_) => StatusCode::INTERNAL_SERVER_ERROR,
     };
     (status, e.to_string()).into_response()
@@ -253,8 +257,13 @@ async fn move_card(
 ) -> Response {
     let _guard = app.writer.lock().await;
     let result = config(&app).map_err(|_| WriteError::File("cannot read config.yml".into()));
-    let result =
-        result.and_then(|c| c.move_card(&app.root, &board, &m.id, &m.status, m.before.as_deref()));
+    let position = m
+        .before
+        .as_deref()
+        .map_or(CardPosition::Bottom, CardPosition::Before);
+    let result = result
+        .and_then(|c| c.move_card(&app.root, &board, &m.id, &m.status, position))
+        .map(|_| ());
     written(result, StatusCode::NO_CONTENT)
 }
 
@@ -290,7 +299,7 @@ async fn edit_task(
     })?;
     let _guard = app.writer.lock().await;
     let result = config(&app)?.edit_task(&app.root, &board, &id, &patch);
-    if matches!(result, Err(WriteError::Conflict)) {
+    if matches!(result, Err(WriteError::Conflict(_))) {
         return Ok((StatusCode::CONFLICT, "the task changed on disk; reload it").into_response());
     }
     Ok(written(result.map(Json), StatusCode::OK))

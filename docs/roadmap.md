@@ -24,6 +24,7 @@
 - [ ] Filter bar: keywords and fields (`tag:`, `assignee:`, `priority:`, `status:`, `due:`), negation, kept in the URL
 - [x] Live reload: external edits appear without refresh; invalid files shown with a diagnostic, read-only
 - [x] Card edits refuse to overwrite a newer version and offer reload
+- [x] [CLI](cli.md) for people and agents with `list`, `show`, `new`, `move`, `edit`, `archive` and `validate`
 - [ ] Git **status** panel: branch, remote changes behind/ahead, uncommitted board files; manual **Commit** button
 - [ ] Local security: localhost bind, `Host`/`Origin` checks, sanitised Markdown
 - [ ] Compact, minimal UI with themes Tasklode (default) and GitHub, each dark and light ([ui.md](ui.md))
@@ -36,7 +37,7 @@
 - [ ] Batched auto-commit with readable messages and correct author (human or agent)
 - [ ] Background fetch, fast-forward-only pull when clean, banner otherwise
 - [ ] Push modes `off | commit | auto`; re-apply operations after a rejected push
-- [ ] CLI: `list`, `show`, `create`, `move`, `assign`, `note`
+- [ ] CLI: `assign`, append-only `note`
 - [ ] MCP server (stdio) with the same operations and validation
 - [ ] Rules engine: allowed transitions, required sections (proof of work), human-only actions
 - [ ] Card history from git (who changed what, when)

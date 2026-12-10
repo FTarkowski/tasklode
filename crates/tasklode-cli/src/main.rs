@@ -1,41 +1,269 @@
-use std::path::PathBuf;
+mod args;
+mod output;
 
-use clap::{Parser, Subcommand};
+use std::io::{self, Read, Write};
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
 
-#[derive(Parser)]
-#[command(
-    name = "tasklode",
-    version,
-    about = "Task boards stored as Markdown files in git"
-)]
-struct Cli {
-    #[command(subcommand)]
-    command: Command,
+use clap::Parser;
+use serde_json::json;
+use tasklode_core::{
+    CardPosition, Config, NewTask, TaskFields, TaskPatch, WriteError, tag_changes,
+};
+
+use args::{Body, Cli, Command, Edit};
+use output::{emit, report_error};
+
+fn main() -> ExitCode {
+    let cli = match Cli::try_parse() {
+        Ok(cli) => cli,
+        Err(e) if e.use_stderr() => {
+            let message = e.to_string();
+            report_error(
+                message
+                    .split("\n\n")
+                    .next()
+                    .unwrap_or(&message)
+                    .trim_start_matches("error: "),
+            );
+            return ExitCode::from(2);
+        }
+        Err(e) => e.exit(),
+    };
+    match run(cli) {
+        Ok(code) => code,
+        Err(e) => {
+            report_error(&e.to_string());
+            ExitCode::from(if matches!(e, WriteError::Conflict(_)) {
+                3
+            } else {
+                1
+            })
+        }
+    }
 }
 
-#[derive(Subcommand)]
-enum Command {
-    /// Open the board of a repository on http://127.0.0.1
-    Serve {
-        /// Repository folder containing .tasklode/
-        #[arg(long, default_value = ".")]
-        root: PathBuf,
-        /// Port on 127.0.0.1 (0 picks a free one)
-        #[arg(long, default_value_t = 4280)]
-        port: u16,
-        /// Refuse every change (show the board without editing)
-        #[arg(long)]
-        read_only: bool,
-    },
+fn run(cli: Cli) -> Result<ExitCode, WriteError> {
+    let Cli {
+        root,
+        board,
+        json,
+        command,
+    } = cli;
+    let root = match root {
+        Some(dir) => dir,
+        None => {
+            let cwd = std::env::current_dir().map_err(|e| WriteError::File(e.to_string()))?;
+            match cwd.ancestors().find(|dir| dir.join(".tasklode").is_dir()) {
+                Some(dir) => dir.to_path_buf(),
+                None if matches!(command, Command::Serve { .. }) => cwd,
+                None => {
+                    return Err(WriteError::NotFound(format!(
+                        "no .tasklode/ found above {}",
+                        cwd.display()
+                    )));
+                }
+            }
+        }
+    };
+    if let Command::Serve { port, read_only } = command {
+        serve(root, port, read_only, json).map_err(|e| WriteError::File(format!("serve: {e}")))?;
+        return Ok(ExitCode::SUCCESS);
+    }
+    if matches!(command, Command::Validate) {
+        return validate(&root, json);
+    }
+    let config = Config::load(&root).map_err(WriteError::File)?;
+    let board = board
+        .as_deref()
+        .or_else(|| config.boards.first().map(|b| b.id.as_str()))
+        .ok_or_else(|| WriteError::Invalid(".tasklode/config.yml: no boards configured".into()))?;
+    match command {
+        Command::List(filter) => {
+            let mut board = config
+                .load_board_with_archive_state(&root, board, filter.archived)
+                .ok_or_else(|| WriteError::NotFound(format!("no board `{board}`")))?;
+            board.cards.retain(|c| {
+                (filter.status.is_empty() || filter.status.contains(&c.status))
+                    && filter
+                        .assignee
+                        .as_ref()
+                        .is_none_or(|a| c.assignees.contains(a))
+                    && filter.tag.as_ref().is_none_or(|t| c.tags.contains(t))
+                    && filter
+                        .priority
+                        .as_ref()
+                        .is_none_or(|p| c.priority.as_ref() == Some(p))
+            });
+            if json {
+                emit(json!(board.cards))?;
+            } else {
+                emit(output::table(&board.cards))?;
+            }
+        }
+        Command::Show { id } => {
+            let task = config.task_details(&root, board, &id)?;
+            if json {
+                emit(json!(task))?;
+            } else {
+                emit(output::details(&task))?;
+            }
+        }
+        Command::New(new) => {
+            let task = NewTask {
+                title: new.title,
+                status: new.status.unwrap_or_else(|| config.statuses[0].id.clone()),
+                priority: new.priority,
+                assignees: new.assignee,
+                tags: new.tag,
+                due: new.due,
+                body: read_body(new.body)?,
+                description: None,
+            };
+            let created = config.create_task(&root, board, &task)?;
+            if json {
+                emit(json!(created))?;
+            } else {
+                emit(format!(
+                    "{}: created {}",
+                    output::single_line(&created.id),
+                    output::single_line(&created.path)
+                ))?;
+            }
+        }
+        Command::Move {
+            id,
+            status,
+            before,
+            top,
+            ..
+        } => {
+            let position = before.as_deref().map_or(
+                if top {
+                    CardPosition::Top
+                } else {
+                    CardPosition::Bottom
+                },
+                CardPosition::Before,
+            );
+            let previous = config.move_card(&root, board, &id, &status, position)?;
+            if json {
+                emit(json!({ "id": id, "status": status, "previous_status": previous }))?;
+            } else if previous != status {
+                emit(output::single_line(&format!(
+                    "{id}: status {previous} -> {status}"
+                )))?;
+            } else {
+                emit(output::single_line(&format!(
+                    "{id}: order updated in {status}"
+                )))?;
+            }
+        }
+        Command::Edit(edit) => edit_task(&config, &root, board, edit, json)?,
+        Command::Archive { id } => {
+            config.archive_task(&root, board, &id)?;
+            if json {
+                emit(json!({ "id": id, "archived": true }))?;
+            } else {
+                emit(output::single_line(&format!("{id}: archived")))?;
+            }
+        }
+        Command::Serve { .. } | Command::Validate => unreachable!(),
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn edit_task(
+    config: &Config,
+    root: &Path,
+    board: &str,
+    edit: Edit,
+    json: bool,
+) -> Result<(), WriteError> {
+    let body = read_body(edit.body)?;
+    let current = config.task_details(root, board, &edit.id)?;
+    let task_error = |e| match e {
+        WriteError::Invalid(message) => {
+            WriteError::Invalid(format!("{}: {message}", current.card.path))
+        }
+        e => e,
+    };
+    let tags =
+        tag_changes(&current.card.tags, &edit.add_tag, &edit.remove_tag).map_err(task_error)?;
+    let patch = TaskPatch {
+        version: edit.version.unwrap_or_else(|| current.version.clone()),
+        fields: Some(TaskFields {
+            title: edit.title,
+            status: edit.status,
+            priority: edit
+                .priority
+                .map(Some)
+                .or_else(|| edit.no_priority.then_some(None)),
+            assignees: edit.assignee.or_else(|| edit.no_assignees.then(Vec::new)),
+            tags,
+            due: edit.due.map(Some).or_else(|| edit.no_due.then_some(None)),
+        }),
+        body,
+    };
+    let updated = config
+        .edit_task(root, board, &edit.id, &patch)
+        .map_err(|e| match e {
+            // The task existed when its version was read.
+            WriteError::NotFound(_) => WriteError::Conflict(root.join(&current.card.path)),
+            e => task_error(e),
+        })?;
+    if json {
+        emit(json!(updated))
+    } else {
+        emit(output::edit_summary(&current, &updated))
+    }
+}
+
+fn read_body(body: Body) -> Result<Option<String>, WriteError> {
+    let Some(path) = body.body_file else {
+        return Ok(body.body);
+    };
+    let body = if path == Path::new("-") {
+        let mut text = String::new();
+        io::stdin().read_to_string(&mut text).map(|_| text)
+    } else {
+        std::fs::read_to_string(&path)
+    };
+    body.map(Some)
+        .map_err(|e| WriteError::File(format!("{}: {e}", path.display())))
+}
+
+fn validate(root: &Path, json: bool) -> Result<ExitCode, WriteError> {
+    let (tasks, boards, problems) = match Config::load_with_diagnostic(root) {
+        Ok(config) => {
+            let (tasks, problems) = config.validate_tasks(root);
+            (tasks, config.boards.len(), problems)
+        }
+        Err(problem) => (0, 0, vec![problem]),
+    };
+    let ok = problems.is_empty();
+    for problem in &problems {
+        report_error(&format!("{}: {}", problem.path, problem.error));
+    }
+    if json {
+        emit(json!({ "ok": ok, "tasks": tasks, "problems": problems }))?;
+    } else if ok {
+        emit(format!("ok: {tasks} tasks in {boards} boards"))?;
+    }
+    Ok(ExitCode::from(u8::from(!ok)))
 }
 
 #[tokio::main]
-async fn main() -> std::io::Result<()> {
-    match Cli::parse().command {
-        Command::Serve {
-            root,
-            port,
-            read_only,
-        } => tasklode_server::serve(root, port, read_only).await,
-    }
+async fn serve(root: PathBuf, port: u16, read_only: bool, json: bool) -> io::Result<()> {
+    tasklode_server::serve(root, port, read_only, |port| {
+        let url = format!("http://127.0.0.1:{port}/");
+        let line = if json {
+            json!({ "url": url, "read_only": read_only }).to_string()
+        } else {
+            let mode = if read_only { " (read-only)" } else { "" };
+            format!("Tasklode: {url}{mode}")
+        };
+        writeln!(io::stdout().lock(), "{line}")
+    })
+    .await
 }
