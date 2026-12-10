@@ -1,0 +1,17 @@
+[package]
+name = "tasklode-cli"
+version = "0.0.0"
+description = "Tasklode command line"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[[bin]]
+name = "tasklode"
+path = "src/main.rs"
+
+[dependencies]
+tasklode-server = { path = "../tasklode-server" }
+clap = { version = "4.6.10", features = ["derive"] }
+tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread"] }

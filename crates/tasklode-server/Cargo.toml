@@ -1,0 +1,19 @@
+[package]
+name = "tasklode-server"
+version = "0.0.0"
+description = "Local HTTP server and embedded web UI for Tasklode"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+tasklode-core = { path = "../tasklode-core" }
+axum = "0.8.9"
+# Puts web/dist into the binary (release builds); debug builds read it from disk.
+rust-embed = "8.14.0"
+tokio = { version = "1.54.1", features = ["net"] }
+
+[dev-dependencies]
+tokio = { version = "1.54.1", features = ["macros", "rt"] }
+tower = { version = "0.5", features = ["util"] }
