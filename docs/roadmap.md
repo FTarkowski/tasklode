@@ -22,6 +22,7 @@
 - [ ] Stale-write protection: refuse to overwrite a newer version, offer reload
 - [ ] Git **status** panel: branch, remote changes behind/ahead, uncommitted board files; manual **Commit** button
 - [ ] Local security: localhost bind, `Host`/`Origin` checks, sanitised Markdown
+- [ ] Compact, minimal UI with themes Tasklode (default) and GitHub, each dark and light ([ui.md](ui.md))
 
 **Exit criteria:** daily use on one real board for 2 weeks without data loss; round-trip corpus green; no file changed except the edited fields.
 

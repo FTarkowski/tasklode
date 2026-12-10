@@ -48,6 +48,7 @@ Several Markdown task managers and agent-friendly kanban boards exist. Tasklode'
 - [Vision](docs/vision.md) — problem, principles, users, strengths, non-goals
 - [Task file format v0.1](docs/task-format.md) — the contract between Tasklode and your files
 - [Architecture](docs/architecture.md) — components, data flow, git sync, security model
+- [User interface](docs/ui.md) — design principles and themes
 - [Roadmap](docs/roadmap.md) — MVP, v1, v2 and exit criteria
 - [Decision records](docs/decisions/)
 - [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
