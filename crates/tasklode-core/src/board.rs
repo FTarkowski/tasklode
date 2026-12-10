@@ -12,10 +12,36 @@ use crate::TaskFile;
 /// The parts of `.tasklode/config.yml` the board needs.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Config {
-    pub statuses: Vec<String>,
+    /// Columns in board order.
+    pub statuses: Vec<Status>,
     pub boards: Vec<BoardDef>,
     /// Frontmatter key holding the column (`fields.status`, default `task_status`).
     pub status_field: String,
+}
+
+/// One column. In `config.yml` a status is either its id or a mapping with
+/// `id` and optional `name`, `color` and `description`.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Status {
+    /// Value stored in task files; never changes when the column is renamed.
+    pub id: String,
+    /// Label shown on the board; defaults to `id`.
+    pub name: String,
+    /// A palette name (see [`COLORS`]) or `#rrggbb`.
+    pub color: Option<String>,
+    pub description: Option<String>,
+}
+
+/// Named colors; each theme of the web UI defines its own shade.
+pub const COLORS: [&str; 8] = [
+    "gray", "blue", "green", "yellow", "orange", "red", "pink", "purple",
+];
+
+pub(crate) fn valid_color(color: &str) -> bool {
+    COLORS.contains(&color)
+        || (color.len() == 7
+            && color.starts_with('#')
+            && color[1..].bytes().all(|b| b.is_ascii_hexdigit()))
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -29,7 +55,7 @@ pub struct BoardDef {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Board {
     pub id: String,
-    pub columns: Vec<String>,
+    pub columns: Vec<Status>,
     /// Sorted by column order, then rank, then ID number.
     pub cards: Vec<Card>,
     pub invalid: Vec<Invalid>,
@@ -63,12 +89,22 @@ impl Config {
         Self::parse(&text).map_err(|e| format!("{}: {e}", path.display()))
     }
 
-    fn parse(text: &str) -> Result<Self, String> {
+    pub(crate) fn parse(text: &str) -> Result<Self, String> {
         let docs = Yaml::load_from_str(text).map_err(|e| e.to_string())?;
         let doc = docs.first().ok_or("empty file")?;
-        let statuses = strings(get(doc, "statuses")).ok_or("`statuses` must be a list")?;
+        let statuses = get(doc, "statuses")
+            .and_then(Yaml::as_vec)
+            .ok_or("`statuses` must be a list")?
+            .iter()
+            .map(status)
+            .collect::<Result<Vec<_>, _>>()?;
         if statuses.is_empty() {
             return Err("`statuses` is empty".into());
+        }
+        for (i, s) in statuses.iter().enumerate() {
+            if statuses[..i].iter().any(|x| x.id == s.id) {
+                return Err(format!("status `{}` is listed twice", s.id));
+            }
         }
         let boards = get(doc, "boards")
             .and_then(Yaml::as_vec)
@@ -128,7 +164,7 @@ impl Config {
         }));
         invalid.sort_by(|a, b| a.path.cmp(&b.path));
 
-        let column = |s: &str| self.statuses.iter().position(|x| x == s);
+        let column = |s: &str| self.statuses.iter().position(|x| x.id == s);
         cards.sort_by_cached_key(|c| {
             (
                 column(&c.status),
@@ -158,7 +194,7 @@ impl Config {
         }
         let required = |key: &str| text_of(doc, key).ok_or(format!("missing `{key}`"));
         let status = required(&self.status_field)?;
-        if !self.statuses.contains(&status) {
+        if !self.statuses.iter().any(|s| s.id == status) {
             return Err(format!("unknown status `{status}`"));
         }
         required("created")?;
@@ -178,6 +214,30 @@ impl Config {
             rank: text_of(doc, "rank"),
         })
     }
+}
+
+fn status(v: &Yaml) -> Result<Status, String> {
+    let (id, name, color, description) = if v.is_mapping() {
+        let id = text_of(v, "id").ok_or("each status mapping needs `id`")?;
+        (
+            id,
+            text_of(v, "name"),
+            text_of(v, "color"),
+            text_of(v, "description"),
+        )
+    } else {
+        let id = scalar(v).ok_or("a status must be text or a mapping")?;
+        (id, None, None, None)
+    };
+    if let Some(c) = color.as_deref().filter(|c| !valid_color(c)) {
+        return Err(format!("status `{id}`: unknown color `{c}`"));
+    }
+    Ok(Status {
+        name: name.unwrap_or_else(|| id.clone()),
+        id,
+        color,
+        description,
+    })
 }
 
 fn get<'a, 'b>(doc: &'a Yaml<'b>, key: &str) -> Option<&'a Yaml<'b>> {
@@ -224,12 +284,34 @@ mod tests {
     #[test]
     fn parses_config_with_default_status_field() {
         let c = Config::parse(CONFIG).unwrap();
-        assert_eq!(c.statuses, ["todo", "done"]);
+        let ids: Vec<_> = c.statuses.iter().map(|s| s.id.as_str()).collect();
+        assert_eq!(ids, ["todo", "done"]);
+        assert_eq!(c.statuses[0].name, "todo");
         assert_eq!(c.boards[0].path, PathBuf::from("b"));
         assert_eq!(c.status_field, "task_status");
         let mapped = format!("{CONFIG}fields:\n  status: state\n");
         assert_eq!(Config::parse(&mapped).unwrap().status_field, "state");
         assert!(Config::parse("boards: []").is_err());
+    }
+
+    #[test]
+    fn parses_status_mappings() {
+        let c = Config::parse(
+            "statuses:\n  - todo\n  - id: doing\n    name: In progress\n    color: \"#E5A50A\"\n\
+             \x20   description: Being worked on\nboards: []\n",
+        )
+        .unwrap();
+        let s = &c.statuses[1];
+        assert_eq!((s.id.as_str(), s.name.as_str()), ("doing", "In progress"));
+        assert_eq!(s.color.as_deref(), Some("#E5A50A"));
+        assert_eq!(s.description.as_deref(), Some("Being worked on"));
+        for bad in [
+            "statuses: [{id: a, color: teal}]\nboards: []",
+            "statuses: [a, a]\nboards: []",
+            "statuses: [{name: x}]\nboards: []",
+        ] {
+            assert!(Config::parse(bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

@@ -7,12 +7,13 @@ use std::sync::Arc;
 use axum::Json;
 use axum::Router;
 use axum::extract::{Path, Request, State};
-use axum::http::{StatusCode, Uri, header};
+use axum::http::{Method, StatusCode, Uri, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{get, patch};
 use rust_embed::Embed;
-use tasklode_core::{BoardDef, Config};
+use tasklode_core::{BoardDef, Config, SettingsError, StatusPatch};
+use tokio::sync::Mutex;
 
 #[derive(Embed)]
 #[folder = "../../web/dist"]
@@ -23,6 +24,8 @@ struct Assets;
 struct App {
     root: Arc<PathBuf>,
     port: u16,
+    /// One write at a time: every change re-reads the file it edits.
+    writer: Arc<Mutex<()>>,
 }
 
 /// Serve the repository at `root` on `127.0.0.1:port` until the process stops.
@@ -37,31 +40,41 @@ fn router(root: PathBuf, port: u16) -> Router {
     let app = App {
         root: Arc::new(root),
         port,
+        writer: Arc::default(),
     };
     Router::new()
         .route("/api/boards", get(boards))
         .route("/api/boards/{id}", get(board))
+        .route("/api/statuses/{id}", patch(update_status))
         .fallback(asset)
         .layer(middleware::from_fn_with_state(app.clone(), local_host_only))
         .with_state(app)
 }
 
 /// Refuse requests whose `Host` is not this server, so a web page cannot reach
-/// the API through a DNS name pointed at 127.0.0.1 (DNS rebinding).
+/// the API through a DNS name pointed at 127.0.0.1 (DNS rebinding). Changes
+/// also need an `Origin` of this server, so other sites cannot send them.
 async fn local_host_only(State(app): State<App>, req: Request, next: Next) -> Response {
-    let host = req
-        .headers()
-        .get(header::HOST)
-        .and_then(|h| h.to_str().ok());
-    let allowed = [
-        format!("127.0.0.1:{}", app.port),
-        format!("localhost:{}", app.port),
-    ];
-    if host.is_some_and(|h| allowed.iter().any(|a| a == h)) {
-        next.run(req).await
-    } else {
-        (StatusCode::FORBIDDEN, "unexpected Host header").into_response()
+    if let Err(refused) = check_origin(&req, app.port) {
+        return (StatusCode::FORBIDDEN, refused).into_response();
     }
+    next.run(req).await
+}
+
+fn check_origin(req: &Request, port: u16) -> Result<(), &'static str> {
+    let header = |name| req.headers().get(name).and_then(|h| h.to_str().ok());
+    let hosts = [format!("127.0.0.1:{port}"), format!("localhost:{port}")];
+    if !header(header::HOST).is_some_and(|h| hosts.iter().any(|a| a == h)) {
+        return Err("unexpected Host header");
+    }
+    let reads = [Method::GET, Method::HEAD].contains(req.method());
+    let origin_ok = header(header::ORIGIN)
+        .and_then(|o| o.strip_prefix("http://"))
+        .is_some_and(|o| hosts.iter().any(|a| a == o));
+    if !reads && !origin_ok {
+        return Err("changes must come from the Tasklode page");
+    }
+    Ok(())
 }
 
 // Config is read on every request, so edits on disk show up after a reload.
@@ -79,6 +92,24 @@ async fn board(State(app): State<App>, Path(id): Path<String>) -> Result<Respons
         Some(board) => Json(board).into_response(),
         None => (StatusCode::NOT_FOUND, format!("no board `{id}`")).into_response(),
     })
+}
+
+// Json requires `Content-Type: application/json`, which plain HTML forms cannot send.
+async fn update_status(
+    State(app): State<App>,
+    Path(id): Path<String>,
+    Json(patch): Json<StatusPatch>,
+) -> Response {
+    let _guard = app.writer.lock().await;
+    let Err(e) = Config::update_status(&app.root, &id, &patch) else {
+        return StatusCode::NO_CONTENT.into_response();
+    };
+    let status = match e {
+        SettingsError::Invalid(_) => StatusCode::BAD_REQUEST,
+        SettingsError::Conflict => StatusCode::CONFLICT,
+        SettingsError::File(_) => StatusCode::INTERNAL_SERVER_ERROR,
+    };
+    (status, e.to_string()).into_response()
 }
 
 async fn asset(uri: Uri) -> Response {
@@ -136,6 +167,60 @@ mod tests {
             get("/api/boards/x", "127.0.0.1:4280").await.0,
             StatusCode::NOT_FOUND
         );
+    }
+
+    async fn send(root: PathBuf, req: Request) -> StatusCode {
+        router(root, 4280).oneshot(req).await.unwrap().status()
+    }
+
+    fn patch(origin: Option<&str>, content_type: &str, body: &str) -> Request {
+        let mut req = Request::patch("/api/statuses/todo")
+            .header(header::HOST, "127.0.0.1:4280")
+            .header(header::CONTENT_TYPE, content_type);
+        if let Some(origin) = origin {
+            req = req.header(header::ORIGIN, origin);
+        }
+        req.body(Body::from(body.to_owned())).unwrap()
+    }
+
+    #[tokio::test]
+    async fn changes_need_own_origin_and_json() {
+        let dir = std::env::temp_dir().join(format!("tasklode-server-test-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join(".tasklode")).unwrap();
+        let config = dir.join(".tasklode/config.yml");
+        std::fs::write(&config, "statuses: [todo, done]\nboards: []\n").unwrap();
+        let json = "application/json";
+        let body = r#"{"name": "To do", "color": "blue"}"#;
+
+        for (origin, content_type, expected) in [
+            (None, json, StatusCode::FORBIDDEN),
+            (Some("http://evil.example"), json, StatusCode::FORBIDDEN),
+            (
+                Some("http://127.0.0.1:4280"),
+                "text/plain",
+                StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            ),
+        ] {
+            assert_eq!(
+                send(dir.clone(), patch(origin, content_type, body)).await,
+                expected
+            );
+        }
+        assert_eq!(
+            std::fs::read_to_string(&config).unwrap(),
+            "statuses: [todo, done]\nboards: []\n"
+        );
+
+        let ok = patch(Some("http://localhost:4280"), json, body);
+        assert_eq!(send(dir.clone(), ok).await, StatusCode::NO_CONTENT);
+        assert!(
+            std::fs::read_to_string(&config)
+                .unwrap()
+                .contains("name: \"To do\"")
+        );
+        let bad = patch(Some("http://localhost:4280"), json, r#"{"color": "teal"}"#);
+        assert_eq!(send(dir.clone(), bad).await, StatusCode::BAD_REQUEST);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[tokio::test]

@@ -12,3 +12,4 @@ Short records of decisions that shape Tasklode. New decision = new file, numbere
 | [0006](0006-owner-controlled-open-source.md) | Open source (MIT) with owner-controlled contributions | accepted |
 | [0007](0007-ids-archive-okf-fields.md) | Sequential IDs, archive in place, no extra OKF fields | accepted |
 | [0008](0008-line-based-frontmatter-editor.md) | Line-based frontmatter editor, validated with saphyr | accepted |
+| [0009](0009-column-settings-in-config.md) | Column settings (name, color, description) live in config.yml | accepted |

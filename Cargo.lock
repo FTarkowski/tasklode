@@ -718,6 +718,7 @@ version = "0.0.0"
 dependencies = [
  "saphyr",
  "serde",
+ "serde_json",
 ]
 
 [[package]]

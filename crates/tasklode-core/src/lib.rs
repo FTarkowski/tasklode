@@ -4,9 +4,11 @@ use std::fmt;
 
 mod board;
 mod edit;
+mod settings;
 
-pub use board::{Board, BoardDef, Card, Config, Invalid};
+pub use board::{Board, BoardDef, COLORS, Card, Config, Invalid, Status};
 pub use edit::{Edit, EditError};
+pub use settings::{SettingsError, StatusPatch};
 
 /// A task file split into parts that are written back exactly as read.
 #[derive(Debug, Clone, PartialEq, Eq)]

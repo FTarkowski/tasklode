@@ -96,7 +96,18 @@ Tasklode only touches sections it owns, by heading:
 ```yaml
 version: 1
 id_prefix: TL
-statuses: [todo, queue, in-progress, waiting, blocked, review, done, cancelled]
+statuses:                      # columns, in board order
+  - todo                       # short form: the id only
+  - queue
+  - id: in-progress            # long form
+    name: In progress          # label on the board (default: id)
+    color: yellow              # palette name or "#rrggbb"
+    description: Being worked on
+  - waiting
+  - blocked
+  - review
+  - done
+  - cancelled
 done_statuses: [done, cancelled]
 priorities: [critical, high, medium, low]
 boards:
@@ -116,6 +127,8 @@ git:
   fetch_interval: 30s
   batch_window: 15s
 ```
+
+Status ids are what task files store, so renaming a column (`name`) never touches a task file. Palette colors: `gray`, `blue`, `green`, `yellow`, `orange`, `red`, `pink`, `purple`; each UI theme has its own shade of them. Changing a column in the UI rewrites only the `statuses` key of `config.yml` (comments inside that list block the edit).
 
 ## 7. `users.yml` (sketch)
 

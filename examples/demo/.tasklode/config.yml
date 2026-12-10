@@ -1,6 +1,20 @@
 version: 1
 id_prefix: TL
-statuses: [todo, in-progress, review, done]
+statuses:
+  - id: todo
+    name: Todo
+    color: gray
+    description: Not started yet
+  - id: in-progress
+    name: In progress
+    color: yellow
+    description: Being worked on
+  - id: review
+    name: Review
+    color: purple
+  - id: done
+    name: Done
+    color: green
 done_statuses: [done]
 priorities: [critical, high, medium, low]
 boards:
