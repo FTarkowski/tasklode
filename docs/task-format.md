@@ -103,6 +103,7 @@ statuses:                      # columns, in board order
     name: In progress          # label on the board (default: id)
     color: yellow              # palette name or "#rrggbb"
     description: Being worked on
+    limit: 5                   # work-in-progress limit shown on the column
   - waiting
   - blocked
   - review
@@ -127,6 +128,8 @@ git:
   fetch_interval: 30s
   batch_window: 15s
 ```
+
+A column can only be deleted when no task file uses it (archived ones included). New tasks created from the board get the next free number after the highest ID on any board and a file name `<ID>-<slug>.md` made from the title.
 
 Status ids are what task files store, so renaming a column (`name`) never touches a task file. Palette colors: `gray`, `blue`, `green`, `yellow`, `orange`, `red`, `pink`, `purple`; each UI theme has its own shade of them. Changing a column in the UI rewrites only the `statuses` key of `config.yml` (comments inside that list block the edit).
 

@@ -19,6 +19,24 @@ pub struct StatusPatch {
     pub color: Option<Option<String>>,
     #[serde(default, deserialize_with = "present")]
     pub description: Option<Option<String>>,
+    #[serde(default, deserialize_with = "present")]
+    pub limit: Option<Option<u32>>,
+}
+
+/// A column to add at the end of the board.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NewStatus {
+    pub id: String,
+    #[serde(flatten)]
+    pub settings: StatusPatch,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Direction {
+    Left,
+    Right,
 }
 
 // Tells a field sent as `null` (Some(None)) apart from a missing field (None).
@@ -31,61 +49,138 @@ where
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum SettingsError {
+pub enum WriteError {
     /// The request is not valid (unknown status, bad color, empty name, ...).
     Invalid(String),
+    /// The board's content does not allow it (e.g. a column still in use).
+    Refused(String),
     /// The file changed on disk while it was being updated; try again.
     Conflict,
     /// The file cannot be read, parsed, edited safely or written.
     File(String),
 }
 
-impl std::fmt::Display for SettingsError {
+impl std::fmt::Display for WriteError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Invalid(m) | Self::File(m) => f.write_str(m),
-            Self::Conflict => f.write_str("config.yml changed on disk; reload and try again"),
+            Self::Invalid(m) | Self::Refused(m) | Self::File(m) => f.write_str(m),
+            Self::Conflict => f.write_str("the file changed on disk; reload and try again"),
         }
     }
 }
 
-impl std::error::Error for SettingsError {}
+impl std::error::Error for WriteError {}
 
 const NAME_MAX: usize = 60;
 const DESCRIPTION_MAX: usize = 500;
 
 impl Config {
-    /// Apply `patch` to status `id` and rewrite only the `statuses` key.
-    pub fn update_status(root: &Path, id: &str, patch: &StatusPatch) -> Result<(), SettingsError> {
-        let path = root.join(".tasklode/config.yml");
-        let file_err =
-            |e: &dyn std::fmt::Display| SettingsError::File(format!("{}: {e}", path.display()));
-        let text = fs::read_to_string(&path).map_err(|e| file_err(&e))?;
-        let mut config = Config::parse(&text).map_err(|e| file_err(&e))?;
-        let status = config
-            .statuses
-            .iter_mut()
-            .find(|s| s.id == id)
-            .ok_or_else(|| SettingsError::Invalid(format!("no status `{id}`")))?;
-        apply_patch(status, patch)?;
+    /// Apply `patch` to status `id`.
+    pub fn update_status(root: &Path, id: &str, patch: &StatusPatch) -> Result<(), WriteError> {
+        edit_statuses(root, |config| {
+            apply_patch(find(&mut config.statuses, id)?, patch)
+        })
+    }
 
-        let eol = if text.contains("\r\n") { "\r\n" } else { "\n" };
-        let value = render_statuses(&config.statuses);
-        let new = edit::apply(
-            &text,
-            Edit::Set {
-                key: "statuses",
-                value: &value,
-            },
-            eol,
-        )
-        .map_err(|e| file_err(&e))?;
-        write_if_unchanged(&path, &text, &new)
+    /// Add a column at the end.
+    pub fn add_status(root: &Path, new: &NewStatus) -> Result<(), WriteError> {
+        let id = &new.id;
+        let valid_id = id.starts_with(|c: char| c.is_ascii_lowercase() || c.is_ascii_digit())
+            && id
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+            && id.len() <= NAME_MAX;
+        if !valid_id {
+            return Err(WriteError::Invalid("id must use a-z, 0-9 and -".into()));
+        }
+        edit_statuses(root, |config| {
+            if config.statuses.iter().any(|s| s.id == *id) {
+                return Err(WriteError::Invalid(format!("status `{id}` already exists")));
+            }
+            let mut status = Status {
+                id: id.clone(),
+                name: id.clone(),
+                color: None,
+                description: None,
+                limit: None,
+            };
+            apply_patch(&mut status, &new.settings)?;
+            config.statuses.push(status);
+            Ok(())
+        })
+    }
+
+    /// Remove a column that no task file uses, on any board.
+    pub fn delete_status(root: &Path, id: &str) -> Result<(), WriteError> {
+        edit_statuses(root, |config| {
+            find(&mut config.statuses, id)?;
+            if config.statuses.len() == 1 {
+                return Err(WriteError::Invalid(
+                    "a board needs at least one column".into(),
+                ));
+            }
+            let used = config
+                .boards
+                .iter()
+                .flat_map(|b| config.read_board(root, b).0)
+                .filter(|c| c.status == id)
+                .count();
+            if used > 0 {
+                return Err(WriteError::Refused(format!(
+                    "{used} task(s) still use `{id}` (archived ones included); move them first"
+                )));
+            }
+            config.statuses.retain(|s| s.id != id);
+            Ok(())
+        })
+    }
+
+    /// Swap a column with its neighbour.
+    pub fn move_status(root: &Path, id: &str, direction: Direction) -> Result<(), WriteError> {
+        edit_statuses(root, |config| {
+            let i = config.statuses.iter().position(|s| s.id == id);
+            let i = i.ok_or_else(|| WriteError::Invalid(format!("no status `{id}`")))?;
+            let j = match direction {
+                Direction::Left => i.checked_sub(1),
+                Direction::Right => Some(i + 1).filter(|&j| j < config.statuses.len()),
+            };
+            let j =
+                j.ok_or_else(|| WriteError::Invalid("the column is already at the edge".into()))?;
+            config.statuses.swap(i, j);
+            Ok(())
+        })
     }
 }
 
-fn apply_patch(status: &mut Status, patch: &StatusPatch) -> Result<(), SettingsError> {
-    let invalid = |m: &str| Err(SettingsError::Invalid(m.into()));
+fn find<'a>(statuses: &'a mut [Status], id: &str) -> Result<&'a mut Status, WriteError> {
+    statuses
+        .iter_mut()
+        .find(|s| s.id == id)
+        .ok_or_else(|| WriteError::Invalid(format!("no status `{id}`")))
+}
+
+/// Change the parsed config with `change`, then rewrite only the `statuses` key.
+fn edit_statuses(
+    root: &Path,
+    change: impl FnOnce(&mut Config) -> Result<(), WriteError>,
+) -> Result<(), WriteError> {
+    let path = root.join(".tasklode/config.yml");
+    let file_err = |e: &dyn std::fmt::Display| WriteError::File(format!("{}: {e}", path.display()));
+    let text = fs::read_to_string(&path).map_err(|e| file_err(&e))?;
+    let mut config = Config::parse(&text).map_err(|e| file_err(&e))?;
+    change(&mut config)?;
+    let eol = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let value = render_statuses(&config.statuses);
+    let set = Edit::Set {
+        key: "statuses",
+        value: &value,
+    };
+    let new = edit::apply(&text, set, eol).map_err(|e| file_err(&e))?;
+    write_if_unchanged(&path, &text, &new)
+}
+
+fn apply_patch(status: &mut Status, patch: &StatusPatch) -> Result<(), WriteError> {
+    let invalid = |m: &str| Err(WriteError::Invalid(m.into()));
     if let Some(name) = &patch.name {
         let name = name.trim();
         if name.is_empty() || name.chars().count() > NAME_MAX || name.contains(['\n', '\r']) {
@@ -109,6 +204,12 @@ fn apply_patch(status: &mut Status, patch: &StatusPatch) -> Result<(), SettingsE
         }
         status.description = d.map(str::to_owned);
     }
+    if let Some(limit) = patch.limit {
+        if limit == Some(0) {
+            return invalid("limit must be a positive number");
+        }
+        status.limit = limit;
+    }
     Ok(())
 }
 
@@ -116,7 +217,7 @@ fn apply_patch(status: &mut Status, patch: &StatusPatch) -> Result<(), SettingsE
 fn render_statuses(statuses: &[Status]) -> String {
     let mut out = String::new();
     for s in statuses {
-        if s.name == s.id && s.color.is_none() && s.description.is_none() {
+        if s.name == s.id && s.color.is_none() && s.description.is_none() && s.limit.is_none() {
             out += &format!("\n  - {}", quote(&s.id));
             continue;
         }
@@ -129,12 +230,15 @@ fn render_statuses(statuses: &[Status]) -> String {
                 out += &format!("\n    {key}: {}", quote(v));
             }
         }
+        if let Some(limit) = s.limit {
+            out += &format!("\n    limit: {limit}");
+        }
     }
     out
 }
 
 /// Plain scalar when it is unambiguous, otherwise a double-quoted YAML string.
-fn quote(s: &str) -> String {
+pub(crate) fn quote(s: &str) -> String {
     // Letters, digits, spaces and `-_.` need no quotes, unless the text starts
     // with `-`, ends with a space or reads as a bool, null or number.
     let plain = s.starts_with(|c: char| c.is_alphanumeric())
@@ -167,16 +271,12 @@ fn quote(s: &str) -> String {
 /// Atomic replace (temporary file + rename), refused if the file no longer
 /// holds `expected`.
 // shortcut: a write between the re-read and the rename is still lost; the server is the only writer, so this only matters for edits outside Tasklode.
-pub(crate) fn write_if_unchanged(
-    path: &Path,
-    expected: &str,
-    new: &str,
-) -> Result<(), SettingsError> {
-    let file_err = |e: std::io::Error| SettingsError::File(format!("{}: {e}", path.display()));
+pub(crate) fn write_if_unchanged(path: &Path, expected: &str, new: &str) -> Result<(), WriteError> {
+    let file_err = |e: std::io::Error| WriteError::File(format!("{}: {e}", path.display()));
     if fs::read_to_string(path).map_err(file_err)? != expected {
-        return Err(SettingsError::Conflict);
+        return Err(WriteError::Conflict);
     }
-    let tmp = path.with_extension("yml.tasklode-tmp");
+    let tmp = path.with_extension("tasklode-tmp");
     let mut f = fs::File::create(&tmp).map_err(file_err)?;
     f.write_all(new.as_bytes())
         .and_then(|_| f.sync_all())
@@ -239,7 +339,7 @@ mod tests {
             ("todo", r##"{"color": "#12345"}"##),
         ] {
             let err = Config::update_status(&dir.0, id, &patch(json)).unwrap_err();
-            assert!(matches!(err, SettingsError::Invalid(_)), "{json}: {err}");
+            assert!(matches!(err, WriteError::Invalid(_)), "{json}: {err}");
         }
         assert!(serde_json::from_str::<StatusPatch>(r#"{"id": "x"}"#).is_err());
         assert_eq!(read(&dir), CONFIG);
@@ -266,7 +366,7 @@ mod tests {
         let path = dir.0.join(".tasklode/config.yml");
         assert_eq!(
             write_if_unchanged(&path, "something else", "new"),
-            Err(SettingsError::Conflict)
+            Err(WriteError::Conflict)
         );
         assert_eq!(read(&dir), CONFIG);
     }

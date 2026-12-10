@@ -17,6 +17,17 @@ pub struct Config {
     pub boards: Vec<BoardDef>,
     /// Frontmatter key holding the column (`fields.status`, default `task_status`).
     pub status_field: String,
+    /// Prefix of new task IDs (`id_prefix`, default `TL`).
+    pub id_prefix: String,
+    /// Allowed priorities, highest first; empty means any.
+    pub priorities: Vec<String>,
+}
+
+/// A human or agent from `.tasklode/users.yml`.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct User {
+    pub id: String,
+    pub kind: String,
 }
 
 /// One column. In `config.yml` a status is either its id or a mapping with
@@ -30,6 +41,8 @@ pub struct Status {
     /// A palette name (see [`COLORS`]) or `#rrggbb`.
     pub color: Option<String>,
     pub description: Option<String>,
+    /// Work-in-progress limit shown on the column.
+    pub limit: Option<u32>,
 }
 
 /// Named colors; each theme of the web UI defines its own shade.
@@ -56,7 +69,9 @@ pub struct BoardDef {
 pub struct Board {
     pub id: String,
     pub columns: Vec<Status>,
-    /// Sorted by column order, then rank, then ID number.
+    pub priorities: Vec<String>,
+    pub users: Vec<User>,
+    /// Sorted by column order, then rank, then ID number; archived tasks left out.
     pub cards: Vec<Card>,
     pub invalid: Vec<Invalid>,
 }
@@ -73,6 +88,8 @@ pub struct Card {
     pub tags: Vec<String>,
     pub due: Option<String>,
     pub rank: Option<String>,
+    #[serde(skip)]
+    pub archived: bool,
 }
 
 /// A task file the board cannot use; shown with the reason, read-only.
@@ -121,15 +138,21 @@ impl Config {
         let status_field = get(doc, "fields")
             .and_then(|f| text_of(f, "status"))
             .unwrap_or_else(|| "task_status".into());
+        let priorities = match get(doc, "priorities") {
+            None => Vec::new(),
+            v => strings(v).ok_or("`priorities` must be a list")?,
+        };
         Ok(Self {
             statuses,
             boards,
             status_field,
+            id_prefix: text_of(doc, "id_prefix").unwrap_or_else(|| "TL".into()),
+            priorities,
         })
     }
 
-    pub fn load_board(&self, root: &Path, id: &str) -> Option<Board> {
-        let def = self.boards.iter().find(|b| b.id == id)?;
+    /// Every task file of a board, archived ones included, before duplicate checks.
+    pub(crate) fn read_board(&self, root: &Path, def: &BoardDef) -> (Vec<Card>, Vec<Invalid>) {
         let mut cards = Vec::new();
         let mut invalid = Vec::new();
         // A missing or unreadable folder is an empty board, not an error.
@@ -151,6 +174,12 @@ impl Config {
                 Err(error) => invalid.push(Invalid { path: rel, error }),
             }
         }
+        (cards, invalid)
+    }
+
+    pub fn load_board(&self, root: &Path, id: &str) -> Option<Board> {
+        let def = self.boards.iter().find(|b| b.id == id)?;
+        let (cards, mut invalid) = self.read_board(root, def);
 
         // Every file sharing an ID is invalid until the duplicate is renumbered.
         let mut seen: HashMap<String, usize> = HashMap::new();
@@ -163,6 +192,7 @@ impl Config {
             path: c.path,
         }));
         invalid.sort_by(|a, b| a.path.cmp(&b.path));
+        cards.retain(|c| !c.archived);
 
         let column = |s: &str| self.statuses.iter().position(|x| x.id == s);
         cards.sort_by_cached_key(|c| {
@@ -174,15 +204,19 @@ impl Config {
                 c.id.clone(),
             )
         });
+        let (users, users_error) = load_users(root);
+        invalid.extend(users_error);
         Some(Board {
             id: def.id.clone(),
             columns: self.statuses.clone(),
+            priorities: self.priorities.clone(),
+            users,
             cards,
             invalid,
         })
     }
 
-    fn card(&self, path: String, text: &str) -> Result<Card, String> {
+    pub(crate) fn card(&self, path: String, text: &str) -> Result<Card, String> {
         let file = TaskFile::parse(text).map_err(|e| e.to_string())?;
         let docs = Yaml::load_from_str(file.frontmatter()).map_err(|e| e.to_string())?;
         let doc = docs
@@ -212,22 +246,65 @@ impl Config {
             tags: list("tags")?,
             due: text_of(doc, "due"),
             rank: text_of(doc, "rank"),
+            archived: text_of(doc, "archived").as_deref() == Some("true"),
         })
     }
 }
 
+/// `.tasklode/users.yml`; a missing file means no users.
+pub(crate) fn load_users(root: &Path) -> (Vec<User>, Option<Invalid>) {
+    let rel = ".tasklode/users.yml";
+    let Ok(text) = fs::read_to_string(root.join(rel)) else {
+        return (Vec::new(), None);
+    };
+    let parsed = Yaml::load_from_str(&text)
+        .map_err(|e| e.to_string())
+        .and_then(|docs| {
+            let list = docs
+                .first()
+                .and_then(|d| get(d, "users"))
+                .and_then(Yaml::as_vec);
+            list.ok_or("`users` must be a list".to_string())?
+                .iter()
+                .map(|u| match (text_of(u, "id"), text_of(u, "kind")) {
+                    (Some(id), Some(kind)) => Ok(User { id, kind }),
+                    _ => Err("each user needs `id` and `kind`".to_string()),
+                })
+                .collect()
+        });
+    match parsed {
+        Ok(users) => (users, None),
+        Err(error) => (
+            Vec::new(),
+            Some(Invalid {
+                path: rel.into(),
+                error,
+            }),
+        ),
+    }
+}
+
 fn status(v: &Yaml) -> Result<Status, String> {
-    let (id, name, color, description) = if v.is_mapping() {
+    let (id, name, color, description, limit) = if v.is_mapping() {
         let id = text_of(v, "id").ok_or("each status mapping needs `id`")?;
-        (
-            id,
+        let limit = match text_of(v, "limit") {
+            None => None,
+            Some(l) => Some(
+                l.parse::<u32>()
+                    .ok()
+                    .filter(|&n| n > 0)
+                    .ok_or(format!("status `{id}`: `limit` must be a positive number"))?,
+            ),
+        };
+        let (name, color, description) = (
             text_of(v, "name"),
             text_of(v, "color"),
             text_of(v, "description"),
-        )
+        );
+        (id, name, color, description, limit)
     } else {
         let id = scalar(v).ok_or("a status must be text or a mapping")?;
-        (id, None, None, None)
+        (id, None, None, None, None)
     };
     if let Some(c) = color.as_deref().filter(|c| !valid_color(c)) {
         return Err(format!("status `{id}`: unknown color `{c}`"));
@@ -237,6 +314,7 @@ fn status(v: &Yaml) -> Result<Status, String> {
         id,
         color,
         description,
+        limit,
     })
 }
 

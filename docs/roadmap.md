@@ -16,8 +16,9 @@
 - [ ] Board view: columns from `config.yml`, cards with title, assignees, priority, tags, due date
 - [ ] Drag and drop between columns and within a column (`rank`) → file written immediately
 - [ ] Card editor: title, description, tags, priority, assignees (from `users.yml`), notes (append)
-- [ ] Create and archive tasks
-- [ ] Filters: board, tag, assignee, priority, text search
+- [ ] Create and archive tasks (`+` in a column, "Archive all" in the column menu)
+- [ ] Column menu: edit details, work-in-progress limit, hide from view, delete when empty, move left/right; add column
+- [ ] Filter bar: keywords and fields (`tag:`, `assignee:`, `priority:`, `status:`, `due:`), negation, kept in the URL
 - [ ] Live reload: external edits appear without refresh; invalid files shown with a diagnostic, read-only
 - [ ] Stale-write protection: refuse to overwrite a newer version, offer reload
 - [ ] Git **status** panel: branch, remote changes behind/ahead, uncommitted board files; manual **Commit** button
@@ -36,7 +37,7 @@
 - [ ] MCP server (stdio) with the same operations and validation
 - [ ] Rules engine: allowed transitions, required sections (proof of work), human-only actions
 - [ ] Card history from git (who changed what, when)
-- [ ] Table view
+- [ ] Views: Board, Table (sortable list of the same board); Roadmap later (needs start dates)
 
 **Exit criteria:** two clones and one agent working on the same board for a week; no lost or duplicated changes; every change attributable.
 

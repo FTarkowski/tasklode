@@ -10,9 +10,10 @@ use axum::extract::{Path, Request, State};
 use axum::http::{Method, StatusCode, Uri, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, patch};
+use axum::routing::{get, patch, post};
 use rust_embed::Embed;
-use tasklode_core::{BoardDef, Config, SettingsError, StatusPatch};
+use serde::Deserialize;
+use tasklode_core::{BoardDef, Config, Direction, NewStatus, NewTask, StatusPatch, WriteError};
 use tokio::sync::Mutex;
 
 #[derive(Embed)]
@@ -45,7 +46,17 @@ fn router(root: PathBuf, port: u16) -> Router {
     Router::new()
         .route("/api/boards", get(boards))
         .route("/api/boards/{id}", get(board))
-        .route("/api/statuses/{id}", patch(update_status))
+        .route("/api/boards/{id}/tasks", post(create_task))
+        .route(
+            "/api/boards/{id}/columns/{status}/archive",
+            post(archive_column),
+        )
+        .route("/api/statuses", post(add_status))
+        .route(
+            "/api/statuses/{id}",
+            patch(update_status).delete(delete_status),
+        )
+        .route("/api/statuses/{id}/move", post(move_status))
         .fallback(asset)
         .layer(middleware::from_fn_with_state(app.clone(), local_host_only))
         .with_state(app)
@@ -94,22 +105,88 @@ async fn board(State(app): State<App>, Path(id): Path<String>) -> Result<Respons
     })
 }
 
-// Json requires `Content-Type: application/json`, which plain HTML forms cannot send.
+// Handlers that change files hold the writer lock and re-read what they edit.
+// Json bodies require `Content-Type: application/json`, which plain HTML forms
+// cannot send; `archive_column` has no body, so the Origin check guards it.
+
+fn written(result: Result<impl IntoResponse, WriteError>, ok: StatusCode) -> Response {
+    let e = match result {
+        Ok(body) => return (ok, body).into_response(),
+        Err(e) => e,
+    };
+    let status = match e {
+        WriteError::Invalid(_) => StatusCode::BAD_REQUEST,
+        WriteError::Refused(_) | WriteError::Conflict => StatusCode::CONFLICT,
+        WriteError::File(_) => StatusCode::INTERNAL_SERVER_ERROR,
+    };
+    (status, e.to_string()).into_response()
+}
+
 async fn update_status(
     State(app): State<App>,
     Path(id): Path<String>,
     Json(patch): Json<StatusPatch>,
 ) -> Response {
     let _guard = app.writer.lock().await;
-    let Err(e) = Config::update_status(&app.root, &id, &patch) else {
-        return StatusCode::NO_CONTENT.into_response();
-    };
-    let status = match e {
-        SettingsError::Invalid(_) => StatusCode::BAD_REQUEST,
-        SettingsError::Conflict => StatusCode::CONFLICT,
-        SettingsError::File(_) => StatusCode::INTERNAL_SERVER_ERROR,
-    };
-    (status, e.to_string()).into_response()
+    written(
+        Config::update_status(&app.root, &id, &patch),
+        StatusCode::NO_CONTENT,
+    )
+}
+
+async fn add_status(State(app): State<App>, Json(new): Json<NewStatus>) -> Response {
+    let _guard = app.writer.lock().await;
+    written(Config::add_status(&app.root, &new), StatusCode::CREATED)
+}
+
+async fn delete_status(State(app): State<App>, Path(id): Path<String>) -> Response {
+    let _guard = app.writer.lock().await;
+    written(
+        Config::delete_status(&app.root, &id),
+        StatusCode::NO_CONTENT,
+    )
+}
+
+#[derive(Deserialize)]
+struct Move {
+    direction: Direction,
+}
+
+async fn move_status(
+    State(app): State<App>,
+    Path(id): Path<String>,
+    Json(m): Json<Move>,
+) -> Response {
+    let _guard = app.writer.lock().await;
+    written(
+        Config::move_status(&app.root, &id, m.direction),
+        StatusCode::NO_CONTENT,
+    )
+}
+
+async fn create_task(
+    State(app): State<App>,
+    Path(board): Path<String>,
+    Json(task): Json<NewTask>,
+) -> Response {
+    let _guard = app.writer.lock().await;
+    let result = config(&app).map_err(|_| WriteError::File("cannot read config.yml".into()));
+    let result = result
+        .and_then(|c| c.create_task(&app.root, &board, &task))
+        .map(Json);
+    written(result, StatusCode::CREATED)
+}
+
+async fn archive_column(
+    State(app): State<App>,
+    Path((board, status)): Path<(String, String)>,
+) -> Response {
+    let _guard = app.writer.lock().await;
+    let result = config(&app).map_err(|_| WriteError::File("cannot read config.yml".into()));
+    let result = result
+        .and_then(|c| c.archive_column(&app.root, &board, &status))
+        .map(|archived| Json(serde_json::json!({ "archived": archived })));
+    written(result, StatusCode::OK)
 }
 
 async fn asset(uri: Uri) -> Response {
@@ -220,6 +297,59 @@ mod tests {
         );
         let bad = patch(Some("http://localhost:4280"), json, r#"{"color": "teal"}"#);
         assert_eq!(send(dir.clone(), bad).await, StatusCode::BAD_REQUEST);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    fn write(method: Method, path: &str, body: &str) -> Request {
+        Request::builder()
+            .method(method)
+            .uri(path)
+            .header(header::HOST, "127.0.0.1:4280")
+            .header(header::ORIGIN, "http://127.0.0.1:4280")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(body.to_owned()))
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn creates_archives_and_guards_columns() {
+        let dir = std::env::temp_dir().join(format!("tasklode-server-ops-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join(".tasklode/b")).unwrap();
+        std::fs::write(
+            dir.join(".tasklode/config.yml"),
+            "statuses: [todo, done]\nboards:\n  - id: main\n    path: .tasklode/b\n",
+        )
+        .unwrap();
+        let create = write(
+            Method::POST,
+            "/api/boards/main/tasks",
+            r#"{"title": "First", "status": "todo"}"#,
+        );
+        let res = router(dir.clone(), 4280).oneshot(create).await.unwrap();
+        assert_eq!(res.status(), StatusCode::CREATED);
+        let body = to_bytes(res.into_body(), usize::MAX).await.unwrap();
+        assert_eq!(
+            &body[..],
+            br#"{"id":"TL-1","path":".tasklode/b/TL-1-first.md"}"#
+        );
+
+        let delete = write(Method::DELETE, "/api/statuses/todo", "");
+        assert_eq!(send(dir.clone(), delete).await, StatusCode::CONFLICT);
+        let archive = write(Method::POST, "/api/boards/main/columns/todo/archive", "");
+        assert_eq!(send(dir.clone(), archive).await, StatusCode::OK);
+        let delete = write(Method::DELETE, "/api/statuses/todo", "");
+        // Archived tasks still use the status.
+        assert_eq!(send(dir.clone(), delete).await, StatusCode::CONFLICT);
+        let add = write(Method::POST, "/api/statuses", r#"{"id": "review"}"#);
+        assert_eq!(send(dir.clone(), add).await, StatusCode::CREATED);
+        let mv = write(
+            Method::POST,
+            "/api/statuses/review/move",
+            r#"{"direction": "left"}"#,
+        );
+        assert_eq!(send(dir.clone(), mv).await, StatusCode::NO_CONTENT);
+        let config = std::fs::read_to_string(dir.join(".tasklode/config.yml")).unwrap();
+        assert!(config.starts_with("statuses:\n  - todo\n  - review\n  - done\n"));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
