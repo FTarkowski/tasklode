@@ -1,0 +1,29 @@
+name: Bug report
+description: Something does not work as described
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, what you got instead.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      placeholder: "1. ...\n2. ...\n3. ..."
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Tasklode version and OS
+      placeholder: "tasklode 0.1.0, Fedora 45"
+  - type: textarea
+    id: files
+    attributes:
+      label: Example task file (optional)
+      description: Remove anything private before pasting.
+      render: markdown
