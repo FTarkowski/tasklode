@@ -1,6 +1,8 @@
 //! `tasklode serve`: the board API and the embedded web UI on localhost.
 
 mod git;
+mod profile;
+mod settings;
 mod users;
 
 use std::net::SocketAddr;
@@ -68,6 +70,12 @@ fn router(root: PathBuf, port: u16, read_only: bool) -> Router {
         writer: Arc::default(),
     };
     Router::new()
+        .route("/api/me", get(profile::me))
+        .route(
+            "/api/me/preferences",
+            get(profile::preferences).put(profile::save),
+        )
+        .route("/api/about", get(about))
         .route("/api/changes", get(changes))
         .route("/api/git", get(git_status))
         .route("/api/git/commit", post(git_commit))
@@ -94,6 +102,14 @@ fn router(root: PathBuf, port: u16, read_only: bool) -> Router {
             "/api/users/{id}",
             patch(users::update).delete(users::remove),
         )
+        .route(
+            "/api/priorities",
+            post(settings::add_priority)
+                .patch(settings::rename_priority)
+                .delete(settings::remove_priority),
+        )
+        .route("/api/priorities/move", post(settings::move_priority))
+        .route("/api/settings/id-prefix", patch(settings::set_id_prefix))
         .route("/api/statuses", post(add_status))
         .route(
             "/api/statuses/{id}",
@@ -246,6 +262,26 @@ fn written(result: Result<impl IntoResponse, WriteError>, ok: StatusCode) -> Res
     (status, e.to_string()).into_response()
 }
 
+async fn about(State(app): State<App>) -> Json<serde_json::Value> {
+    Json(serde_json::json!({
+        "version": env!("CARGO_PKG_VERSION"),
+        "path": app.root.canonicalize().unwrap_or_else(|_| app.root.as_ref().clone()).display().to_string(),
+        "read_only": app.read_only,
+    }))
+}
+
+#[derive(Deserialize)]
+struct Actor {
+    #[serde(rename = "as")]
+    id: Option<String>,
+}
+
+fn task_config(app: &App, actor: &Actor) -> Result<Config, WriteError> {
+    Config::load(&app.root)
+        .map_err(WriteError::File)?
+        .with_actor(&app.root, actor.id.as_deref())
+}
+
 async fn git_status(State(app): State<App>) -> Result<Response, Response> {
     let result = tokio::task::spawn_blocking(move || git::status(&app.root))
         .await
@@ -363,10 +399,11 @@ struct MoveCard {
 async fn move_card(
     State(app): State<App>,
     Path(board): Path<String>,
+    Query(actor): Query<Actor>,
     Json(m): Json<MoveCard>,
 ) -> Response {
     let _guard = app.writer.lock().await;
-    let result = config(&app).map_err(|_| WriteError::File("cannot read config.yml".into()));
+    let result = task_config(&app, &actor);
     let position = m
         .before
         .as_deref()
@@ -380,10 +417,11 @@ async fn move_card(
 async fn create_task(
     State(app): State<App>,
     Path(board): Path<String>,
+    Query(actor): Query<Actor>,
     Json(task): Json<NewTask>,
 ) -> Response {
     let _guard = app.writer.lock().await;
-    let result = config(&app).map_err(|_| WriteError::File("cannot read config.yml".into()));
+    let result = task_config(&app, &actor);
     let result = result
         .and_then(|c| c.create_task(&app.root, &board, &task))
         .map(Json);
@@ -399,10 +437,12 @@ struct CopyTask {
 async fn copy_task(
     State(app): State<App>,
     Path((board, id)): Path<(String, String)>,
+    Query(actor): Query<Actor>,
     Json(task): Json<CopyTask>,
 ) -> Result<Response, Response> {
     let _guard = app.writer.lock().await;
-    let result = config(&app)?.copy_task(&app.root, &board, &id, &task.status);
+    let result = task_config(&app, &actor)
+        .and_then(|config| config.copy_task(&app.root, &board, &id, &task.status));
     Ok(written(result.map(Json), StatusCode::CREATED))
 }
 
@@ -417,6 +457,7 @@ async fn task_details(
 async fn edit_task(
     State(app): State<App>,
     Path((board, id)): Path<(String, String)>,
+    Query(actor): Query<Actor>,
     patch: Result<Json<TaskPatch>, JsonRejection>,
 ) -> Result<Response, Response> {
     let Json(patch) = patch.map_err(|e| match e {
@@ -424,7 +465,8 @@ async fn edit_task(
         _ => e.into_response(),
     })?;
     let _guard = app.writer.lock().await;
-    let result = config(&app)?.edit_task(&app.root, &board, &id, &patch);
+    let result = task_config(&app, &actor)
+        .and_then(|config| config.edit_task(&app.root, &board, &id, &patch));
     if matches!(result, Err(WriteError::Conflict(_))) {
         return Ok((StatusCode::CONFLICT, "the task changed on disk; reload it").into_response());
     }
@@ -434,10 +476,12 @@ async fn edit_task(
 async fn add_note(
     State(app): State<App>,
     Path((board, id)): Path<(String, String)>,
+    Query(actor): Query<Actor>,
     Json(note): Json<NewNote>,
 ) -> Result<Response, Response> {
     let _guard = app.writer.lock().await;
-    let result = config(&app)?.add_note(&app.root, &board, &id, &note);
+    let result =
+        task_config(&app, &actor).and_then(|config| config.add_note(&app.root, &board, &id, &note));
     if matches!(result, Err(WriteError::Conflict(_))) {
         return Ok((StatusCode::CONFLICT, "the task changed on disk; reload it").into_response());
     }
@@ -447,9 +491,10 @@ async fn add_note(
 async fn archive_column(
     State(app): State<App>,
     Path((board, status)): Path<(String, String)>,
+    Query(actor): Query<Actor>,
 ) -> Response {
     let _guard = app.writer.lock().await;
-    let result = config(&app).map_err(|_| WriteError::File("cannot read config.yml".into()));
+    let result = task_config(&app, &actor);
     let result = result
         .and_then(|c| c.archive_column(&app.root, &board, &status))
         .map(|archived| Json(serde_json::json!({ "archived": archived })));
@@ -459,18 +504,22 @@ async fn archive_column(
 async fn archive_task(
     State(app): State<App>,
     Path((board, id)): Path<(String, String)>,
+    Query(actor): Query<Actor>,
 ) -> Result<Response, Response> {
     let _guard = app.writer.lock().await;
-    let result = config(&app)?.archive_task(&app.root, &board, &id);
+    let result =
+        task_config(&app, &actor).and_then(|config| config.archive_task(&app.root, &board, &id));
     Ok(written(result, StatusCode::NO_CONTENT))
 }
 
 async fn restore_task(
     State(app): State<App>,
     Path((board, id)): Path<(String, String)>,
+    Query(actor): Query<Actor>,
 ) -> Result<Response, Response> {
     let _guard = app.writer.lock().await;
-    let result = config(&app)?.restore_task(&app.root, &board, &id);
+    let result =
+        task_config(&app, &actor).and_then(|config| config.restore_task(&app.root, &board, &id));
     Ok(written(result.map(|_| ()), StatusCode::NO_CONTENT))
 }
 
@@ -889,6 +938,109 @@ mod tests {
             let response = router(root.clone(), 4280, true).oneshot(req).await.unwrap();
             assert_eq!(response.status(), StatusCode::FORBIDDEN);
         }
+    }
+
+    #[tokio::test]
+    async fn board_settings_routes_validate_and_return_updated_metadata() {
+        let dir = std::env::temp_dir().join(format!(
+            "tasklode-server-board-settings-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(dir.join(".tasklode")).unwrap();
+        let config_path = dir.join(".tasklode/config.yml");
+        let before = "statuses: [todo]\npriorities: [high]\nboards: [{id: main, path: tasks}]\n";
+        std::fs::write(&config_path, before).unwrap();
+        let app = router(dir.clone(), 4280, false);
+        for (method, path, body, expected) in [
+            (
+                Method::PATCH,
+                "/api/settings/id-prefix",
+                r#"{"id_prefix":"bad"}"#,
+                StatusCode::BAD_REQUEST,
+            ),
+            (
+                Method::POST,
+                "/api/priorities",
+                r##"{"name":"new","color":"#bad"}"##,
+                StatusCode::BAD_REQUEST,
+            ),
+        ] {
+            assert_eq!(
+                app.clone()
+                    .oneshot(write(method, path, body))
+                    .await
+                    .unwrap()
+                    .status(),
+                expected
+            );
+        }
+        assert_eq!(std::fs::read_to_string(&config_path).unwrap(), before);
+        for (method, path, body, expected) in [
+            (
+                Method::PATCH,
+                "/api/settings/id-prefix",
+                r#"{"id_prefix":"NOTE"}"#,
+                StatusCode::NO_CONTENT,
+            ),
+            (
+                Method::POST,
+                "/api/priorities",
+                r##"{"name":"..","color":"#abcdef"}"##,
+                StatusCode::CREATED,
+            ),
+            (
+                Method::POST,
+                "/api/priorities/move?id=..",
+                r#"{"direction":"left"}"#,
+                StatusCode::NO_CONTENT,
+            ),
+            (
+                Method::PATCH,
+                "/api/priorities?id=..",
+                r#"{"name":"urgent"}"#,
+                StatusCode::NO_CONTENT,
+            ),
+        ] {
+            assert_eq!(
+                app.clone()
+                    .oneshot(write(method, path, body))
+                    .await
+                    .unwrap()
+                    .status(),
+                expected
+            );
+        }
+        let response = app
+            .clone()
+            .oneshot(write(Method::GET, "/api/boards/main", ""))
+            .await
+            .unwrap();
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let board: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(board["id_prefix"], "NOTE");
+        assert_eq!(board["priorities"], serde_json::json!(["urgent", "high"]));
+        assert_eq!(board["priority_colors"]["urgent"], "#abcdef");
+        let response = app
+            .clone()
+            .oneshot(write(Method::GET, "/api/about", ""))
+            .await
+            .unwrap();
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let about: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(about["version"], env!("CARGO_PKG_VERSION"));
+        assert_eq!(
+            about["path"],
+            dir.canonicalize().unwrap().display().to_string()
+        );
+        assert_eq!(about["read_only"], false);
+        assert_eq!(
+            app.oneshot(write(Method::DELETE, "/api/priorities?id=urgent", ""))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::NO_CONTENT
+        );
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[tokio::test]

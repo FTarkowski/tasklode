@@ -131,6 +131,53 @@ fn appends_notes_without_rewriting_other_bytes() {
 }
 
 #[test]
+fn changing_the_id_prefix_leaves_existing_tasks_and_continues_numbering() {
+    let repo = Repo::copy_of_demo("id-prefix");
+    let before = fs::read_to_string(repo.0.join(".tasklode/config.yml")).unwrap();
+    let task_path = repo.0.join(".tasklode/boards/main/TL-24.md");
+    let task = "---\ntype: task\nid: TL-24\ntitle: Previous task\ntask_status: todo\ncreated: 2026-01-01\n---\n\nKeep this.";
+    fs::create_dir_all(task_path.parent().unwrap()).unwrap();
+    fs::write(&task_path, task).unwrap();
+
+    for invalid in ["", "abc", "5ABC", "A-B", "ABCDEFGHIJK"] {
+        assert!(matches!(
+            Config::set_id_prefix(&repo.0, invalid),
+            Err(WriteError::Invalid(_))
+        ));
+        assert_eq!(
+            fs::read_to_string(repo.0.join(".tasklode/config.yml")).unwrap(),
+            before
+        );
+    }
+    Config::set_id_prefix(&repo.0, "OPS2").unwrap();
+    assert_eq!(
+        fs::read_to_string(repo.0.join(".tasklode/config.yml")).unwrap(),
+        before.replace("id_prefix: TL", "id_prefix: OPS2")
+    );
+    let config = repo.config();
+    assert_eq!(config.id_prefix, "OPS2");
+    let created = config
+        .create_task(
+            &repo.0,
+            "main",
+            &NewTask {
+                title: "Next task".into(),
+                status: "todo".into(),
+                ..NewTask::default()
+            },
+        )
+        .unwrap();
+    assert_eq!(created.id, "OPS2-25");
+    assert_eq!(
+        config
+            .resolve_task_id(&repo.0, "main", "#24", false)
+            .unwrap(),
+        "TL-24"
+    );
+    assert_eq!(fs::read_to_string(task_path).unwrap(), task);
+}
+
+#[test]
 fn creates_a_task_file_with_the_next_id() {
     let repo = Repo::copy_of_demo("create");
     let task = NewTask {

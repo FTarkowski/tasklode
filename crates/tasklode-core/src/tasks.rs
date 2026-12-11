@@ -135,7 +135,7 @@ impl Config {
             return invalid(format!("{field} is too long"));
         }
 
-        let id = format!("{}-{}", self.id_prefix, self.next_number(root));
+        let id = format!("{}-{}", self.id_prefix, self.next_number(root)?);
         let mut text = format!(
             "---\ntype: task\nid: {id}\ntitle: {}\n{}: {}\n",
             quote(title),
@@ -221,7 +221,7 @@ impl Config {
             })
             .find(|candidate| !titles.contains(candidate.as_str()))
             .expect("a finite set of titles has a free suffix");
-        let id = format!("{}-{}", self.id_prefix, self.next_number(root));
+        let id = format!("{}-{}", self.id_prefix, self.next_number(root)?);
         for (key, value) in [
             ("id", quote(&id)),
             ("title", quote(&title)),
@@ -233,6 +233,19 @@ impl Config {
         for key in ["rank", "updated", "updated_by"] {
             if key != self.status_field {
                 apply(&mut file, Edit::Remove { key })?;
+            }
+        }
+        if let Some(actor) = self.actor.as_deref() {
+            if self.status_field != "updated" {
+                stamp_update(&mut file, &now(), Some(actor))?;
+            } else {
+                apply(
+                    &mut file,
+                    Edit::Set {
+                        key: "updated_by",
+                        value: &quote(actor),
+                    },
+                )?;
             }
         }
         let new = file.to_text();
@@ -735,31 +748,35 @@ impl Config {
             .ok_or_else(|| WriteError::Invalid(format!("no board `{id}`")))
     }
 
-    /// Highest number used with the ID prefix on any board (archived and
-    /// invalid files included, by file name), plus one.
-    fn next_number(&self, root: &Path) -> u64 {
+    /// Highest task number across prefixes, including archived tasks and invalid filenames.
+    fn next_number(&self, root: &Path) -> Result<u64, WriteError> {
         let prefix = format!("{}-", self.id_prefix);
-        let number = |s: &str| -> Option<u64> {
-            let digits: String = s
-                .strip_prefix(&prefix)?
-                .chars()
-                .take_while(char::is_ascii_digit)
-                .collect();
+        let file_number = |name: &str| -> Option<u64> {
+            let rest = name.strip_prefix(&prefix).or_else(|| {
+                let (prefix, rest) = name.split_once('-')?;
+                crate::settings::valid_id_prefix(prefix).then_some(rest)
+            })?;
+            let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
             digits.parse().ok()
         };
         self.boards
             .iter()
             .flat_map(|b| {
                 let (cards, invalid) = self.read_board(root, b);
-                let ids = cards.into_iter().filter_map(move |c| number(&c.id));
-                let names = invalid
+                let ids = cards
                     .into_iter()
-                    .filter_map(move |i| number(i.path.rsplit('/').next().unwrap_or_default()));
+                    .filter_map(|c| c.id.rsplit_once('-')?.1.parse().ok());
+                let names = invalid.into_iter().filter_map(move |i| {
+                    file_number(i.path.rsplit('/').next().unwrap_or_default())
+                });
                 ids.chain(names).collect::<Vec<_>>()
             })
             .max()
             .unwrap_or(0)
-            + 1
+            .checked_add(1)
+            .ok_or_else(|| {
+                WriteError::Refused("task number is too large to allocate another ID".into())
+            })
     }
 }
 

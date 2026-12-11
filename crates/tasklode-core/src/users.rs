@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::board::{duplicate_ids, duplicate_problem, parse_users, validate_assignee};
 use crate::edit::{self, Edit};
 use crate::settings::{
-    present, quote, read_settings, replace_setting, settings_error, write_changes,
+    present, quote, read_settings, replace_setting, settings_error, write_changes_then,
     write_settings_file,
 };
 use crate::tasks::apply_list;
@@ -39,6 +39,7 @@ impl UserKind {
 pub struct NewUser {
     pub id: String,
     pub name: Option<String>,
+    pub email: Option<String>,
     pub kind: UserKind,
 }
 
@@ -47,6 +48,8 @@ pub struct NewUser {
 pub struct UserPatch {
     #[serde(default, deserialize_with = "present")]
     pub name: Option<Option<String>>,
+    #[serde(default, deserialize_with = "present")]
+    pub email: Option<Option<String>>,
     pub kind: Option<UserKind>,
 }
 
@@ -86,19 +89,25 @@ pub fn list_users(root: &Path) -> Result<Vec<UserUsage>, WriteError> {
 pub fn add_user(root: &Path, user: &NewUser) -> Result<(), WriteError> {
     valid_id(&user.id)?;
     let name = user.name.as_deref().map(valid_name).transpose()?;
+    let email = user.email.as_deref().map(valid_email).transpose()?;
     let (text, mut users) = read_users(root)?;
+    available_email(&users, email)?;
     available(&users, &user.id)?;
     let name_line = name
         .map(|value| format!("name: {}\n", quote(value)))
         .unwrap_or_default();
+    let email_line = email
+        .map(|value| format!("email: {}\n", quote(value)))
+        .unwrap_or_default();
     let entry = format!(
-        "id: {}\n{name_line}kind: {}\n",
+        "id: {}\n{name_line}{email_line}kind: {}\n",
         quote(&user.id),
         user.kind.text()
     );
     users.push(User {
         id: user.id.clone(),
         name: name.map(str::to_owned),
+        email: email.map(str::to_owned),
         kind: user.kind.text().into(),
     });
     let path = root.join(USERS);
@@ -109,24 +118,36 @@ pub fn add_user(root: &Path, user: &NewUser) -> Result<(), WriteError> {
 }
 
 pub fn update_user(root: &Path, id: &str, patch: &UserPatch) -> Result<(), WriteError> {
+    let (text, mut users) = read_users(root)?;
+    let index = find(&users, id)?;
     let name = patch
         .name
         .as_ref()
-        .map(|name| name.as_deref().map(valid_name).transpose())
+        .map(|value| value.as_deref().map(valid_name).transpose())
         .transpose()?;
-    let (text, mut users) = read_users(root)?;
-    let index = find(&users, id)?;
-    if patch.kind.is_none() && patch.name.is_none() {
-        return Ok(());
+    let email = patch
+        .email
+        .as_ref()
+        .map(|value| value.as_deref().map(valid_email).transpose())
+        .transpose()?;
+    if let Some(email) = email {
+        available_email(users.iter().filter(|user| user.id != id), email)?;
     }
-    let mut edits = Vec::new();
     let rendered_name = name.flatten().map(quote);
-    if let Some(name) = name {
-        users[index].name = name.map(str::to_owned);
-        edits.push(match rendered_name.as_deref() {
-            Some(value) => Edit::Set { key: "name", value },
-            None => Edit::Remove { key: "name" },
-        });
+    let rendered_email = email.flatten().map(quote);
+    let user = &mut users[index];
+    let mut edits = Vec::new();
+    for (key, value, rendered, field) in [
+        ("name", name, rendered_name.as_deref(), &mut user.name),
+        ("email", email, rendered_email.as_deref(), &mut user.email),
+    ] {
+        if let Some(value) = value {
+            *field = value.map(str::to_owned);
+            edits.push(match rendered {
+                Some(value) => Edit::Set { key, value },
+                None => Edit::Remove { key },
+            });
+        }
     }
     if let Some(kind) = patch.kind {
         users[index].kind = kind.text().into();
@@ -134,6 +155,9 @@ pub fn update_user(root: &Path, id: &str, patch: &UserPatch) -> Result<(), Write
             key: "kind",
             value: kind.text(),
         });
+    }
+    if edits.is_empty() {
+        return Ok(());
     }
     let path = root.join(USERS);
     let text = text.expect("a user implies a users file");
@@ -191,7 +215,9 @@ impl Config {
         };
         check_users(&path, &updated, &users)?;
 
-        let assigned = assigned_tasks(root, self, id)?;
+        let assigned = referencing_tasks(root, self, "assignees", id, |card| {
+            card.assignees.iter().any(|assignee| assignee == id)
+        })?;
         if !clear && !assigned.is_empty() {
             return Err(WriteError::Refused(format!(
                 "{} task(s) still use `{id}` (archived ones included); request clear to remove assignments",
@@ -234,20 +260,29 @@ impl Config {
             changes.push((task_path, original, file.to_text()));
         }
         changes.push((path, text, updated));
-        write_changes(&changes)
+        write_changes_then(&changes, || {
+            if let Some(replacement) = replacement
+                && valid_id(id).is_ok()
+            {
+                crate::preferences::move_file(root, id, replacement)?;
+            }
+            Ok(())
+        })
     }
 }
 
-fn assigned_tasks(
+pub(crate) fn referencing_tasks(
     root: &Path,
     config: &Config,
+    field: &str,
     id: &str,
+    matches: impl Fn(&Card) -> bool,
 ) -> Result<Vec<(PathBuf, Card)>, WriteError> {
     let mut cards = Vec::new();
     for board in &config.boards {
         let (found, invalid) = config.read_board(root, board);
         for problem in invalid {
-            if invalid_may_use(root, &problem, id) {
+            if invalid_may_use(root, &problem, field, id) {
                 return Err(WriteError::Refused(format!(
                     "{}: {}",
                     problem.path, problem.error
@@ -259,10 +294,7 @@ fn assigned_tasks(
     let duplicates = duplicate_ids(root, cards.iter());
     let mut result = Vec::new();
     let mut seen = HashSet::new();
-    for card in cards
-        .into_iter()
-        .filter(|card| card.assignees.iter().any(|a| a == id))
-    {
+    for card in cards.into_iter().filter(matches) {
         if let Some(problem) = duplicate_problem(&card, &duplicates) {
             return Err(WriteError::Refused(format!(
                 "{}: {}",
@@ -278,7 +310,7 @@ fn assigned_tasks(
     Ok(result)
 }
 
-fn invalid_may_use(root: &Path, problem: &Invalid, id: &str) -> bool {
+fn invalid_may_use(root: &Path, problem: &Invalid, field: &str, id: &str) -> bool {
     let Ok(text) = fs::read_to_string(root.join(&problem.path)) else {
         return true;
     };
@@ -290,8 +322,11 @@ fn invalid_may_use(root: &Path, problem: &Invalid, id: &str) -> bool {
     let Ok(mapping) = edit::read_mapping(file.frontmatter()) else {
         return true;
     };
-    let key = Yaml::Value(Scalar::String("assignees".into()));
+    let key = Yaml::Value(Scalar::String(field.into()));
     mapping.get(&key).is_some_and(|value| {
+        if field == "priority" {
+            return value.as_str().is_none_or(|priority| priority == id);
+        }
         value.as_vec().is_none_or(|items| {
             items
                 .iter()
@@ -337,7 +372,7 @@ fn available(users: &[User], id: &str) -> Result<(), WriteError> {
     Ok(())
 }
 
-fn valid_id(id: &str) -> Result<(), WriteError> {
+pub(crate) fn valid_id(id: &str) -> Result<(), WriteError> {
     let name = id.strip_prefix('@').unwrap_or("");
     if name.is_empty()
         || name.len() > 60
@@ -348,6 +383,40 @@ fn valid_id(id: &str) -> Result<(), WriteError> {
     {
         return Err(WriteError::Invalid(
             "user ID must start with @ and use letters, digits, -, _ or .".into(),
+        ));
+    }
+    Ok(())
+}
+
+fn valid_email(email: &str) -> Result<&str, WriteError> {
+    let email = email.trim();
+    if email.len() <= 254
+        && !email.contains(|c: char| c.is_whitespace() || c.is_control())
+        && email.split_once('@').is_some_and(|(local, domain)| {
+            !local.is_empty() && !domain.is_empty() && !domain.contains('@')
+        })
+    {
+        Ok(email)
+    } else {
+        Err(WriteError::Invalid(
+            "email must be an address such as name@example.org".into(),
+        ))
+    }
+}
+
+fn available_email<'a>(
+    users: impl IntoIterator<Item = &'a User>,
+    email: Option<&str>,
+) -> Result<(), WriteError> {
+    if let Some(email) = email
+        && users.into_iter().any(|user| {
+            user.email
+                .as_deref()
+                .is_some_and(|value| value.eq_ignore_ascii_case(email))
+        })
+    {
+        return Err(WriteError::Invalid(
+            "email is already assigned to another member".into(),
         ));
     }
     Ok(())

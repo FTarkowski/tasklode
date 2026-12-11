@@ -46,12 +46,18 @@ pub enum Command {
     },
     /// Show the highest-priority task in the first eligible column
     Next {
+        /// Comma-separated output fields
+        #[arg(long)]
+        fields: Option<String>,
         #[arg(long)]
         assignee: Option<String>,
         /// Eligible columns in selection order (repeatable)
         #[arg(long, num_args = 1..)]
         status: Vec<String>,
     },
+    /// Manage the priorities in config.yml
+    #[command(subcommand)]
+    Priority(Priority),
     /// Manage the people in users.yml
     #[command(subcommand)]
     User(People),
@@ -106,6 +112,45 @@ pub enum Command {
         #[arg(long)]
         read_only: bool,
     },
+}
+
+#[derive(clap::Subcommand)]
+pub enum Priority {
+    /// List priorities in order
+    List,
+    /// Add a priority at the end of the list
+    Add {
+        name: String,
+        #[arg(long)]
+        color: Option<String>,
+    },
+    /// Rename a priority and rewrite its assignments
+    Rename {
+        name: String,
+        new_name: String,
+        #[arg(long, conflicts_with = "clear_color")]
+        color: Option<String>,
+        #[arg(long)]
+        clear_color: bool,
+    },
+    /// Move a priority one place up or down
+    Move {
+        name: String,
+        #[arg(value_enum)]
+        direction: PriorityDirection,
+    },
+    /// Remove a priority and optionally clear its assignments
+    Remove {
+        name: String,
+        #[arg(long)]
+        clear: bool,
+    },
+}
+
+#[derive(Clone, clap::ValueEnum)]
+pub enum PriorityDirection {
+    Up,
+    Down,
 }
 
 #[derive(Args)]

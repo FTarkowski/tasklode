@@ -627,10 +627,41 @@ fn next_uses_eligible_column_order_then_configured_priority_and_rank() {
         repo.text(&["next", "--status", "review"])
             .starts_with("ID: TL-4\n")
     );
+    assert_eq!(
+        repo.json(&["next", "--status", "review", "--fields", "id,priority"]),
+        repo.json(&["show", "TL-4", "--fields", "id,priority"])
+    );
+    assert_eq!(
+        repo.run(&["next", "--fields", "wrong"]).status.code(),
+        Some(1)
+    );
     let none = repo.run(&["next", "--status", "done"]);
     assert_eq!(none.status.code(), Some(1));
     assert_eq!(none.stderr, b"error: no task\n");
     assert!(none.stdout.is_empty());
+}
+
+#[test]
+fn manages_ordered_priorities_through_the_cli() {
+    let repo = Repo::demo();
+    repo.text(&["priority", "add", "urgent", "--color", "#aabbcc"]);
+    assert_eq!(
+        repo.json(&["priority", "list"])[4],
+        json!({"name":"urgent","color":"#aabbcc"})
+    );
+    repo.text(&["priority", "move", "urgent", "up"]);
+    assert_eq!(repo.json(&["priority", "list"])[3]["name"], "urgent");
+
+    let new = repo.json(&["new", "--title", "Urgent example", "--priority", "urgent"]);
+    let id = new["id"].as_str().unwrap();
+    repo.text(&["priority", "rename", "urgent", "important"]);
+    assert_eq!(repo.json(&["show", id])["priority"], "important");
+    assert_eq!(
+        repo.run(&["priority", "remove", "important"]).status.code(),
+        Some(1)
+    );
+    repo.text(&["priority", "remove", "important", "--clear"]);
+    assert!(repo.json(&["show", id])["priority"].is_null());
 }
 
 #[test]

@@ -82,6 +82,7 @@ pub fn run(
             add_user(
                 root,
                 &NewUser {
+                    email: None,
                     id: id.clone(),
                     name,
                     kind,
@@ -96,6 +97,7 @@ pub fn run(
             kind,
         } => {
             let patch = UserPatch {
+                email: None,
                 name: name.map(Some).or_else(|| no_name.then_some(None)),
                 kind,
             };

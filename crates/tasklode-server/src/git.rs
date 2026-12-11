@@ -49,6 +49,12 @@ fn git(root: &Path, args: &[&str]) -> Result<Output, WriteError> {
         })
 }
 
+pub(super) fn email(root: &Path) -> Option<String> {
+    let output = git(root, &["config", "user.email"]).ok()?;
+    let value = std::str::from_utf8(&output.stdout).ok()?.trim();
+    (output.status.success() && !value.is_empty()).then(|| value.to_owned())
+}
+
 fn checked(output: Output) -> Result<Vec<u8>, WriteError> {
     if output.status.success() {
         Ok(output.stdout)

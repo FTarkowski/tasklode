@@ -53,6 +53,7 @@ fn task(id: &str, assignees: &str, archive: &str) -> String {
 fn adds_and_updates_users_without_touching_other_yaml() {
     let repo = Repo::new();
     let user = NewUser {
+        email: None,
         id: "@sam".into(),
         name: Some("Sam".into()),
         kind: UserKind::Human,
@@ -70,6 +71,7 @@ fn adds_and_updates_users_without_touching_other_yaml() {
         add_user(
             &repo.0,
             &NewUser {
+                email: None,
                 id: "sam".into(),
                 ..user
             }
@@ -79,6 +81,7 @@ fn adds_and_updates_users_without_touching_other_yaml() {
     let registry = "# Registry\nusers: # managed\n  - role: owner # keep\n    id: '@sam'\n    kind: human # kind\n    extra: {team: west}\n  # keep next user nearby\n  - id: \"@lia\"\n    name: Lia\n    kind: human\ncustom: true\n".replace('\n', "\r\n");
     repo.write(USERS, &registry);
     let change = UserPatch {
+        email: Some(Some("sam@example.invalid".into())),
         name: Some(Some("Sam: West".into())),
         kind: Some(UserKind::Agent),
     };
@@ -89,11 +92,25 @@ fn adds_and_updates_users_without_touching_other_yaml() {
             "    extra: {team: west}",
             "    extra: {team: west}\r\n    name: \"Sam: West\"",
         );
+    let edited = edited.replace(
+        "    name: \"Sam: West\"",
+        "    name: \"Sam: West\"\r\n    email: \"sam@example.invalid\"",
+    );
+    assert_eq!(repo.read(USERS), edited);
+    let duplicate = UserPatch {
+        email: Some(Some("SAM@example.invalid".into())),
+        ..Default::default()
+    };
+    assert!(matches!(
+        update_user(&repo.0, "@lia", &duplicate),
+        Err(WriteError::Invalid(_))
+    ));
     assert_eq!(repo.read(USERS), edited);
     update_user(
         &repo.0,
         "@sam",
         &UserPatch {
+            email: Some(None),
             name: Some(None),
             kind: None,
         },
@@ -101,18 +118,27 @@ fn adds_and_updates_users_without_touching_other_yaml() {
     .unwrap();
     assert_eq!(
         repo.read(USERS),
-        edited.replace("    name: \"Sam: West\"\r\n", "")
+        edited.replace(
+            "    name: \"Sam: West\"\r\n    email: \"sam@example.invalid\"\r\n",
+            ""
+        )
     );
     let user = NewUser {
+        email: None,
         id: "@new".into(),
         name: None,
         kind: UserKind::Agent,
     };
     add_user(&repo.0, &user).unwrap();
-    let appended = edited.replace("    name: \"Sam: West\"\r\n", "").replace(
-        "custom: true",
-        "  - id: \"@new\"\r\n    kind: agent\r\ncustom: true",
-    );
+    let appended = edited
+        .replace(
+            "    name: \"Sam: West\"\r\n    email: \"sam@example.invalid\"\r\n",
+            "",
+        )
+        .replace(
+            "custom: true",
+            "  - id: \"@new\"\r\n    kind: agent\r\ncustom: true",
+        );
     assert_eq!(repo.read(USERS), appended);
     assert!(repo.config().remove_user(&repo.0, "@sam", false).is_err());
     assert_eq!(repo.read(USERS), appended);
@@ -200,4 +226,33 @@ fn refuses_a_rename_that_would_drop_task_comments_or_edit_an_invalid_assignee() 
         assert_eq!(repo.read(USERS), registry);
         assert_eq!(repo.read(FIRST), text);
     }
+}
+
+#[test]
+fn renaming_a_user_moves_exact_preferences_and_refuses_to_clobber_another_file() {
+    let repo = Repo::new();
+    let registry = "users:\n  - id: '@sam'\n    kind: human\n";
+    let task = task("TL-1", "assignees: ['@sam']", "");
+    let prefs = "# view\r\nmode: dark\r\ncustom: yes\r\n";
+    repo.write(USERS, registry);
+    repo.write(FIRST, &task);
+    repo.write(".tasklode/preferences/sam.yml", prefs);
+    repo.write(".tasklode/preferences/renamed.yml", "theme: tasklode\n");
+
+    let config = repo.config();
+    assert!(matches!(
+        config.rename_user(&repo.0, "@sam", "@renamed"),
+        Err(WriteError::Conflict(_))
+    ));
+    assert_eq!(repo.read(USERS), registry);
+    assert_eq!(repo.read(FIRST), task);
+    assert_eq!(repo.read(".tasklode/preferences/sam.yml"), prefs);
+    assert_eq!(
+        repo.read(".tasklode/preferences/renamed.yml"),
+        "theme: tasklode\n"
+    );
+
+    config.rename_user(&repo.0, "@sam", "@next").unwrap();
+    assert!(!repo.0.join(".tasklode/preferences/sam.yml").exists());
+    assert_eq!(repo.read(".tasklode/preferences/next.yml"), prefs);
 }

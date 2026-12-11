@@ -87,6 +87,16 @@ const NAME_MAX: usize = 60;
 const DESCRIPTION_MAX: usize = 500;
 
 impl Config {
+    pub fn set_id_prefix(root: &Path, prefix: &str) -> Result<(), WriteError> {
+        if !valid_id_prefix(prefix) {
+            return Err(WriteError::Invalid(
+                "ID prefix must start with A-Z and contain up to 10 uppercase letters or digits"
+                    .into(),
+            ));
+        }
+        edit_config(root, "id_prefix", |_| Ok((quote(prefix), ())))
+    }
+
     pub fn add_area(root: &Path, name: &str) -> Result<Vec<String>, WriteError> {
         let name = valid_area_name(name)?;
         edit_config(root, "areas", |mut config| {
@@ -249,6 +259,14 @@ impl Config {
     }
 }
 
+pub(crate) fn valid_id_prefix(prefix: &str) -> bool {
+    prefix.starts_with(|c: char| c.is_ascii_uppercase())
+        && prefix.len() <= 10
+        && prefix
+            .bytes()
+            .all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit())
+}
+
 fn find<'a>(statuses: &'a mut [Status], id: &str) -> Result<&'a mut Status, WriteError> {
     statuses
         .iter_mut()
@@ -267,7 +285,7 @@ fn edit_statuses(
     })
 }
 
-fn edit_config<T>(
+pub(crate) fn edit_config<T>(
     root: &Path,
     key: &str,
     change: impl FnOnce(Config) -> Result<(String, T), WriteError>,
@@ -288,7 +306,7 @@ pub(crate) fn read_settings(path: &Path) -> Result<String, WriteError> {
     fs::read_to_string(path).map_err(|error| settings_error(path, &error))
 }
 
-fn parse_settings(path: &Path, text: &str) -> Result<Config, WriteError> {
+pub(crate) fn parse_settings(path: &Path, text: &str) -> Result<Config, WriteError> {
     Config::parse(text).map_err(|error| settings_error(path, &error))
 }
 
@@ -323,27 +341,41 @@ fn render_areas(areas: &[String]) -> String {
     )
 }
 
+pub(crate) fn write_changes(changes: &[(PathBuf, String, String)]) -> Result<(), WriteError> {
+    write_changes_then(changes, || Ok(()))
+}
+
 // shortcut: rollback handles write errors, add a journal if recovery after process
 // termination between file writes is needed.
-pub(crate) fn write_changes(changes: &[(PathBuf, String, String)]) -> Result<(), WriteError> {
-    for (index, (path, old, new)) in changes.iter().enumerate() {
-        if let Err(error) = write_if_unchanged(path, old, new) {
-            let failures: Vec<_> = changes[..index]
-                .iter()
-                .rev()
-                .filter_map(|(path, old, new)| write_if_unchanged(path, new, old).err())
-                .map(|error| error.to_string())
-                .collect();
-            if failures.is_empty() {
-                return Err(error);
-            }
-            return Err(WriteError::File(format!(
-                "{error}; could not roll back: {}",
-                failures.join(", ")
-            )));
-        }
+pub(crate) fn write_changes_then(
+    changes: &[(PathBuf, String, String)],
+    finish: impl FnOnce() -> Result<(), WriteError>,
+) -> Result<(), WriteError> {
+    let failure = changes
+        .iter()
+        .enumerate()
+        .find_map(|(index, (path, old, new))| {
+            write_if_unchanged(path, old, new)
+                .err()
+                .map(|error| (index, error))
+        })
+        .or_else(|| finish().err().map(|error| (changes.len(), error)));
+    let Some((index, error)) = failure else {
+        return Ok(());
+    };
+    let failures: Vec<_> = changes[..index]
+        .iter()
+        .rev()
+        .filter_map(|(path, old, new)| write_if_unchanged(path, new, old).err())
+        .map(|error| error.to_string())
+        .collect();
+    if failures.is_empty() {
+        return Err(error);
     }
-    Ok(())
+    Err(WriteError::File(format!(
+        "{error}; could not roll back: {}",
+        failures.join(", ")
+    )))
 }
 
 fn apply_patch(status: &mut Status, patch: &StatusPatch) -> Result<(), WriteError> {
@@ -488,6 +520,7 @@ pub(crate) fn write_settings_file(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tempdir;
 
     fn repo(config: &str) -> tempdir::Dir {
         let dir = tempdir::Dir::new();
@@ -648,26 +681,5 @@ mod tests {
             Err(WriteError::Conflict(path.clone()))
         );
         assert_eq!(read(&dir), CONFIG);
-    }
-
-    /// Minimal temporary directory removed on drop (no extra dependency).
-    mod tempdir {
-        pub struct Dir(pub std::path::PathBuf);
-        impl Dir {
-            pub fn new() -> Self {
-                use std::sync::atomic::{AtomicU32, Ordering};
-                static N: AtomicU32 = AtomicU32::new(0);
-                let n = N.fetch_add(1, Ordering::Relaxed);
-                let p =
-                    std::env::temp_dir().join(format!("tasklode-test-{}-{n}", std::process::id()));
-                std::fs::create_dir_all(&p).unwrap();
-                Self(p)
-            }
-        }
-        impl Drop for Dir {
-            fn drop(&mut self) {
-                let _ = std::fs::remove_dir_all(&self.0);
-            }
-        }
     }
 }

@@ -23,7 +23,7 @@ Every `ID` argument, including `move --before`, accepts `3`, `'#3'`, or the full
 |---|---|
 | `list` | Show active cards in column and rank order. Repeat `--status S` to match any of those statuses. Combine with exact `--assignee @x`, `--tag t` and `--priority p` filters. Use `--archived` to see only archived cards. Use `--fields id,title,status` for just those columns. The table limits titles to the available terminal width, or 60 characters when redirected. |
 | `show ID` | Show an active task's fields and plain Markdown body. Use the JSON `version` to make a later edit conditional. `--fields id,title,status` selects specific fields. `--body-only` prints the Markdown body exactly when redirected. |
-| `next` | Show one active task. With no flags, use the first configured column outside `done_statuses`. Pass `--status todo review` (or repeat `--status`) to try those columns in the supplied order, skipping done columns. In the first column with a match, choose by configured priority order, then rank and task number. Unlisted or missing priorities sort after configured values. `--assignee @x` filters by an exact ID. With no match, print `error: no task` to stderr and exit 1. |
+| `next` | Show one active task. With no flags, use the first configured column outside `done_statuses`. Pass `--status todo review` (or repeat `--status`) to try those columns in the supplied order, skipping done columns. In the first column with a match, choose by configured priority order, then rank and task number. Unlisted or missing priorities sort after configured values. `--assignee @x` filters by an exact ID. Use `--fields id,title,status` to select output fields as with `show`. With no match, print `error: no task` to stderr and exit 1. |
 | `new --title T` | Create a task in the first column by default. Set `--status S`, `--priority p`, repeatable `--assignee @x` and `--tag t`, `--due YYYY-MM-DD`, and the Markdown body. Prints the assigned ID and file path. |
 | `move ID --status S` | Put a task in column `S`. Choose `--before ID`, `--top`, or `--bottom`. The default is the bottom. If the destination has cards without usable ranks, the core assigns them ranks before moving the task. |
 | `edit ID` | Set `--title T`, `--status S`, `--priority p`, `--due YYYY-MM-DD`, repeatable `--assignee @x`, or the Markdown body. Use `--no-priority`, `--no-due`, or `--no-assignees` to clear those fields. Repeat `--remove-tag t` and `--add-tag t` to update tags, applying removals first. Omitted fields are left alone. |
@@ -35,6 +35,11 @@ Every `ID` argument, including `move --before`, accepts `3`, `'#3'`, or the full
 | `user edit @name` | Change `--name TEXT` or `--kind human\|agent`. Use `--no-name` to clear the display name. |
 | `user rename @old @new` | Change an ID and update its assignments across all boards, including archived tasks. |
 | `user remove @name` | Remove an unused ID. Pass `--clear` to remove its assignments as well. |
+| `priority list` | List configured priorities in order, with their optional colors. |
+| `priority add NAME` | Add a priority at the end. Use `--color COLOR` for a palette name or a quoted hex color. |
+| `priority rename OLD NEW` | Rename a priority and its assignments across all boards, including archived tasks. Use `--color COLOR` or `--clear-color` to change the color. Use the same name twice to change the color alone. |
+| `priority move NAME up\|down` | Move a priority one place in the list. |
+| `priority remove NAME` | Remove an unused priority. Pass `--clear` to clear its assignments as well. |
 | `validate` | Check every configured board, including archived tasks. Report invalid files, duplicate IDs across boards, unknown assignees and unknown priorities. Prints `ok: N tasks in M boards` on success. Validation is read-only. |
 | `serve` | Open the local board at `http://127.0.0.1:4280/`. Set `--port N` to change the port, `--port 0` for a free port, or `--read-only` to refuse edits through the server. With no repository discovered, the server uses the current directory. |
 
@@ -63,8 +68,10 @@ Each diagnostic is one line on stderr beginning with `error: `. It includes the 
 | `move` | `{ "id": string, "status": string, "previous_status": string }` |
 | `archive` | `{ "id": string, "archived": true }` |
 | `restore` | `{ "id": string, "status": string, "archived": false }` |
-| `user list` | Array of `{ "id": string, "kind": string, "name": string or null, "task_count": number }` objects |
+| `user list` | Array of members with `id`, `kind`, nullable `name`, optional `email`, and `task_count` |
 | `user add\|edit\|rename\|remove` | `{ "id": string }` with the resulting ID for a rename |
+| `priority list` | Array of `{ "name": string, "color": string or null }` objects |
+| `priority add\|rename\|move\|remove` | No output on success |
 | `validate` | `{ "ok": boolean, "tasks": number, "problems": [{ "path": string, "error": string }] }` |
 | `serve` | `{ "url": string, "read_only": boolean }` at startup |
 
@@ -72,7 +79,7 @@ A card has string fields `id`, `path`, `title` and `status`, string arrays `assi
 
 When a `## Notes` section is present, task details include `notes` with `start`, `content_start`, and `end` offsets into `body` in UTF-16 code units.
 
-With `--fields`, JSON objects contain only the named keys. Both commands accept `id,title,status,path,area,priority,assignees,tags,due,rank,updated,updated_by`. `show` also accepts `created,body,version,notes`. Selected fields with no value are `null`. `show --body-only --json` returns the body as a JSON string.
+With `--fields`, JSON objects contain only the named keys. `list`, `show`, and `next` accept `id,title,status,path,area,priority,assignees,tags,due,rank,updated,updated_by`. `show` and `next` also accept `created,body,version,notes`. Selected fields with no value are `null`. `show --body-only --json` returns the body as a JSON string.
 
 ## Agent workflow
 

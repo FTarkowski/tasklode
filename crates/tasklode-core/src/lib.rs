@@ -6,13 +6,18 @@ mod board;
 mod edit;
 mod fingerprint;
 mod notes;
+mod preferences;
+mod priorities;
 mod settings;
 mod tasks;
 mod users;
 
-pub use board::{Board, BoardDef, COLORS, Card, Config, Invalid, Status, User, validate_actor};
+pub use board::{
+    Board, BoardDef, COLORS, Card, Config, Invalid, Status, User, load_users, validate_actor,
+};
 pub use edit::{Edit, EditError};
 pub use fingerprint::board_fingerprint;
+pub use preferences::Preferences;
 pub use settings::{Direction, NewStatus, StatusPatch, WriteError};
 pub use tasks::{
     CardPosition, Created, NewNote, NewTask, TaskDetails, TaskFields, TaskPatch, tag_changes,
@@ -153,5 +158,26 @@ mod tests {
             TaskFile::parse("---\nid: 1\n"),
             Err(ParseError::UnclosedFrontmatter)
         );
+    }
+}
+
+#[cfg(test)]
+/// Minimal temporary directory removed on drop (no extra dependency).
+mod tempdir {
+    pub struct Dir(pub std::path::PathBuf);
+    impl Dir {
+        pub fn new() -> Self {
+            use std::sync::atomic::{AtomicU32, Ordering};
+            static N: AtomicU32 = AtomicU32::new(0);
+            let n = N.fetch_add(1, Ordering::Relaxed);
+            let p = std::env::temp_dir().join(format!("tasklode-test-{}-{n}", std::process::id()));
+            std::fs::create_dir_all(&p).unwrap();
+            Self(p)
+        }
+    }
+    impl Drop for Dir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
     }
 }

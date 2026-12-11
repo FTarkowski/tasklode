@@ -21,6 +21,7 @@ pub struct Config {
     pub id_prefix: String,
     /// Allowed priorities, highest first; empty means any.
     pub priorities: Vec<String>,
+    pub priority_colors: HashMap<String, String>,
     pub areas: Vec<String>,
     pub done_statuses: Vec<String>,
     pub(crate) actor: Option<String>,
@@ -32,6 +33,8 @@ pub struct User {
     pub id: String,
     pub kind: String,
     pub name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub email: Option<String>,
 }
 
 /// One column. In `config.yml` a status is either its id or a mapping with
@@ -72,8 +75,10 @@ pub struct BoardDef {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Board {
     pub id: String,
+    pub id_prefix: String,
     pub columns: Vec<Status>,
     pub priorities: Vec<String>,
+    pub priority_colors: HashMap<String, String>,
     pub areas: Vec<String>,
     pub users: Vec<User>,
     /// Sorted by column order, then rank, then ID number.
@@ -175,10 +180,35 @@ impl Config {
         let status_field = get(doc, "fields")
             .and_then(|f| text_of(f, "status"))
             .unwrap_or_else(|| "task_status".into());
-        let priorities = match get(doc, "priorities") {
-            None => Vec::new(),
-            v => strings(v).ok_or("`priorities` must be a list")?,
-        };
+        let mut priorities = Vec::new();
+        let mut priority_colors = HashMap::new();
+        if let Some(value) = get(doc, "priorities") {
+            for entry in value.as_vec().ok_or("`priorities` must be a list")? {
+                let id = if let Some(mapping) = entry.as_mapping() {
+                    let id = text_of(entry, "id").ok_or("each priority mapping needs `id`")?;
+                    if mapping
+                        .keys()
+                        .any(|key| !matches!(key.as_str(), Some("id" | "color")))
+                    {
+                        return Err(format!("priority `{id}`: expected only id and color"));
+                    }
+                    if let Some(value) = get(entry, "color") {
+                        let color = value
+                            .as_str()
+                            .filter(|color| valid_color(color))
+                            .ok_or_else(|| format!("priority `{id}`: unknown color"))?;
+                        priority_colors.insert(id.clone(), color.into());
+                    }
+                    id
+                } else {
+                    scalar(entry).ok_or("a priority must be text or a mapping")?
+                };
+                if priorities.contains(&id) {
+                    return Err(format!("priority `{id}` is listed twice"));
+                }
+                priorities.push(id);
+            }
+        }
         let areas = match get(doc, "areas") {
             None => Vec::new(),
             value => strings(value).ok_or("`areas` must be a list of strings")?,
@@ -201,6 +231,7 @@ impl Config {
             status_field,
             id_prefix: text_of(doc, "id_prefix").unwrap_or_else(|| "TL".into()),
             priorities,
+            priority_colors,
             areas,
             done_statuses: match get(doc, "done_statuses") {
                 None => vec!["done".into(), "cancelled".into()],
@@ -304,8 +335,10 @@ impl Config {
         invalid.extend(users_error);
         Some(Board {
             id: def.id.clone(),
+            id_prefix: self.id_prefix.clone(),
             columns: self.statuses.clone(),
             priorities: self.priorities.clone(),
+            priority_colors: self.priority_colors.clone(),
             areas: self.areas.clone(),
             users,
             cards,
@@ -461,7 +494,7 @@ pub fn validate_actor(root: &Path, id: &str) -> Result<(), crate::WriteError> {
 }
 
 /// `.tasklode/users.yml`; a missing file means no users.
-pub(crate) fn load_users(root: &Path) -> (Vec<User>, Option<Invalid>) {
+pub fn load_users(root: &Path) -> (Vec<User>, Option<Invalid>) {
     let rel = ".tasklode/users.yml";
     let text = match fs::read_to_string(root.join(rel)) {
         Ok(text) => text,
@@ -508,6 +541,7 @@ pub(crate) fn parse_users(text: &str) -> Result<Vec<User>, String> {
                 id,
                 kind,
                 name: text_of(user, "name"),
+                email: text_of(user, "email"),
             })
         })
         .collect()

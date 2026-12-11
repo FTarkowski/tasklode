@@ -9,10 +9,11 @@ use std::process::ExitCode;
 use clap::Parser;
 use serde_json::json;
 use tasklode_core::{
-    CardPosition, Config, NewNote, NewTask, TaskFields, TaskPatch, WriteError, tag_changes,
+    CardPosition, Config, Direction, NewNote, NewTask, TaskFields, TaskPatch, WriteError,
+    tag_changes,
 };
 
-use args::{Body, Cli, Command, Edit};
+use args::{Body, Cli, Command, Edit, Priority, PriorityDirection};
 use output::{emit, report_error};
 
 fn main() -> ExitCode {
@@ -77,6 +78,7 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
                 | Command::Validate
                 | Command::Serve { .. }
                 | Command::User(people::People::List)
+                | Command::Priority(_)
         )
     {
         return Err(WriteError::Invalid(
@@ -97,6 +99,55 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
     let config = Config::load(&root)
         .map_err(WriteError::File)?
         .with_actor(&root, actor.as_deref())?;
+    if let Command::Priority(priority) = command {
+        match priority {
+            Priority::List => {
+                if json {
+                    emit(json!(
+                        config
+                            .priorities
+                            .iter()
+                            .map(|name| json!({
+                                "name": name, "color": config.priority_colors.get(name)
+                            }))
+                            .collect::<Vec<_>>()
+                    ))?;
+                } else {
+                    for name in &config.priorities {
+                        let color = config.priority_colors.get(name);
+                        emit(output::single_line(&color.map_or_else(
+                            || name.clone(),
+                            |color| format!("{name}  {color}"),
+                        )))?;
+                    }
+                }
+            }
+            Priority::Add { name, color } => Config::add_priority(&root, &name, color.as_deref())?,
+            Priority::Rename {
+                name,
+                new_name,
+                color,
+                clear_color,
+            } => {
+                let color = if clear_color {
+                    Some(None)
+                } else {
+                    color.as_deref().map(Some)
+                };
+                Config::rename_priority(&root, &name, &new_name, color)?;
+            }
+            Priority::Move { name, direction } => Config::move_priority(
+                &root,
+                &name,
+                match direction {
+                    PriorityDirection::Up => Direction::Left,
+                    PriorityDirection::Down => Direction::Right,
+                },
+            )?,
+            Priority::Remove { name, clear } => Config::remove_priority(&root, &name, clear)?,
+        }
+        return Ok(ExitCode::SUCCESS);
+    }
     let board = board
         .as_deref()
         .or_else(|| config.boards.first().map(|b| b.id.as_str()))
@@ -150,7 +201,15 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
             let task = config.task_details(&root, board, &id)?;
             output::show(&task, json, fields.as_deref(), body_only)?;
         }
-        Command::Next { assignee, status } => {
+        Command::Next {
+            assignee,
+            status,
+            fields,
+        } => {
+            let fields = fields
+                .as_deref()
+                .map(|value| output::parse_fields(value, true))
+                .transpose()?;
             let board_data = config
                 .load_board(&root, board)
                 .ok_or_else(|| WriteError::NotFound(format!("no board `{board}`")))?;
@@ -196,7 +255,7 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
             output::show(
                 &config.task_details(&root, board, &task.id)?,
                 json,
-                None,
+                fields.as_deref(),
                 false,
             )?;
         }
@@ -291,7 +350,9 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
                 emit(output::single_line(&format!("{id}: restored to {status}")))?;
             }
         }
-        Command::Serve { .. } | Command::Validate | Command::User(_) => unreachable!(),
+        Command::Serve { .. } | Command::Validate | Command::User(_) | Command::Priority(_) => {
+            unreachable!()
+        }
     }
     Ok(ExitCode::SUCCESS)
 }

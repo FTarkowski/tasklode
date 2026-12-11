@@ -1,0 +1,310 @@
+//! Per-member settings kept alongside the shared board configuration.
+
+use std::{
+    collections::BTreeMap,
+    fs,
+    io::ErrorKind,
+    path::{Path, PathBuf},
+};
+
+use saphyr::{Scalar, Yaml};
+use serde::{Deserialize, Serialize};
+
+use crate::{
+    edit,
+    settings::{WriteError, present, quote, replace_setting, settings_error, write_settings_file},
+    users::valid_id,
+};
+
+#[derive(Debug, Default, PartialEq, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Preferences {
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "present")]
+    pub theme: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "present")]
+    pub mode: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "present")]
+    pub language: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "present")]
+    pub reduce_motion: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "present")]
+    pub edit_locked: Option<bool>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub hidden_columns: BTreeMap<String, Vec<String>>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub default_view: BTreeMap<String, String>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub hidden_fields: BTreeMap<String, Vec<String>>,
+}
+
+impl Preferences {
+    pub fn load(root: &Path, id: &str) -> Result<Self, WriteError> {
+        let path = preference_path(root, id)?;
+        let text = read(&path)?.unwrap_or_default();
+        Self::parse(&text).map_err(|error| settings_error(&path, &error))
+    }
+
+    /// Merge the supplied fields and board entries into the latest file.
+    pub fn save(self, root: &Path, id: &str) -> Result<Self, WriteError> {
+        self.validate()?;
+        let path = preference_path(root, id)?;
+        let before = read(&path)?;
+        let mut text = before.clone().unwrap_or_default();
+        let mut current = Self::parse(&text).map_err(|error| settings_error(&path, &error))?;
+
+        let mut set = |key, value: String| -> Result<(), WriteError> {
+            text = replace_setting(&path, &text, key, &value)?;
+            Ok(())
+        };
+        for (key, value, field) in [
+            ("theme", self.theme, &mut current.theme),
+            ("mode", self.mode, &mut current.mode),
+            ("language", self.language, &mut current.language),
+        ] {
+            if let Some(value) = value {
+                set(key, quote(&value))?;
+                *field = Some(value);
+            }
+        }
+        for (key, value, field) in [
+            (
+                "reduce_motion",
+                self.reduce_motion,
+                &mut current.reduce_motion,
+            ),
+            ("edit_locked", self.edit_locked, &mut current.edit_locked),
+        ] {
+            if let Some(value) = value {
+                set(key, value.to_string())?;
+                *field = Some(value);
+            }
+        }
+        if !self.default_view.is_empty() {
+            current.default_view.extend(self.default_view);
+            set(
+                "default_view",
+                render_map(&current.default_view, |value| quote(value)),
+            )?;
+        }
+        for (key, patch, field) in [
+            (
+                "hidden_columns",
+                self.hidden_columns,
+                &mut current.hidden_columns,
+            ),
+            (
+                "hidden_fields",
+                self.hidden_fields,
+                &mut current.hidden_fields,
+            ),
+        ] {
+            if !patch.is_empty() {
+                field.extend(patch);
+                set(
+                    key,
+                    render_map(field, |items| {
+                        let items: Vec<_> = items.iter().map(|value| quote(value)).collect();
+                        format!("[{}]", items.join(", "))
+                    }),
+                )?;
+            }
+        }
+        if text != before.as_deref().unwrap_or("") {
+            let dir = path.parent().expect("preferences directory");
+            fs::create_dir_all(dir).map_err(|error| settings_error(dir, &error))?;
+            write_settings_file(&path, before.as_deref(), &text)?;
+        }
+        Ok(current)
+    }
+
+    fn validate(&self) -> Result<(), WriteError> {
+        let allowed = |key, value: Option<&str>, values: &[&str]| {
+            if value.is_some_and(|value| !values.contains(&value)) {
+                Err(WriteError::Invalid(format!(
+                    "{key} must be one of {}",
+                    values.join(", ")
+                )))
+            } else {
+                Ok(())
+            }
+        };
+        allowed("theme", self.theme.as_deref(), &["tasklode", "github"])?;
+        allowed("mode", self.mode.as_deref(), &["system", "dark", "light"])?;
+        allowed("language", self.language.as_deref(), &["en"])?;
+        for view in self.default_view.values() {
+            allowed("default_view", Some(view), &["board", "table"])?;
+        }
+        Ok(())
+    }
+
+    fn parse(text: &str) -> Result<Self, WriteError> {
+        let mapping =
+            edit::read_mapping(text).map_err(|error| WriteError::Invalid(error.to_string()))?;
+        let get = |key: &str| mapping.get(&Yaml::Value(Scalar::String(key.to_owned().into())));
+        let invalid = |key| WriteError::Invalid(format!("invalid preference `{key}`"));
+        let string = |key| {
+            get(key)
+                .map(|value| yaml_string(value).ok_or_else(|| invalid(key)))
+                .transpose()
+        };
+        let boolean = |key| {
+            get(key)
+                .map(|value| match value {
+                    Yaml::Value(Scalar::Boolean(value)) => Ok(*value),
+                    _ => Err(invalid(key)),
+                })
+                .transpose()
+        };
+        let strings = |value: &Yaml| value.as_vec()?.iter().map(yaml_string).collect();
+        let prefs = Self {
+            theme: string("theme")?,
+            mode: string("mode")?,
+            language: string("language")?,
+            reduce_motion: boolean("reduce_motion")?,
+            edit_locked: boolean("edit_locked")?,
+            default_view: parse_map(get("default_view"), yaml_string)
+                .ok_or_else(|| invalid("default_view"))?,
+            hidden_columns: parse_map(get("hidden_columns"), strings)
+                .ok_or_else(|| invalid("hidden_columns"))?,
+            hidden_fields: parse_map(get("hidden_fields"), strings)
+                .ok_or_else(|| invalid("hidden_fields"))?,
+        };
+        prefs.validate()?;
+        Ok(prefs)
+    }
+}
+
+fn yaml_string(value: &Yaml) -> Option<String> {
+    value.as_str().map(str::to_owned)
+}
+
+fn parse_map<T>(
+    node: Option<&Yaml>,
+    parse: impl Fn(&Yaml) -> Option<T>,
+) -> Option<BTreeMap<String, T>> {
+    match node {
+        Some(node) => node
+            .as_mapping()?
+            .iter()
+            .map(|(key, value)| Some((yaml_string(key)?, parse(value)?)))
+            .collect(),
+        None => Some(BTreeMap::new()),
+    }
+}
+
+fn render_map<T>(map: &BTreeMap<String, T>, render: impl Fn(&T) -> String) -> String {
+    let entries: Vec<_> = map
+        .iter()
+        .map(|(key, value)| format!("{}: {}", quote(key), render(value)))
+        .collect();
+    format!("{{{}}}", entries.join(", "))
+}
+
+pub(crate) fn preference_path(root: &Path, id: &str) -> Result<PathBuf, WriteError> {
+    valid_id(id)?;
+    let dir = root.join(".tasklode/preferences");
+    let path = dir.join(format!("{}.yml", &id[1..]));
+    for candidate in [root.join(".tasklode"), dir, path.clone()] {
+        match fs::symlink_metadata(&candidate) {
+            Ok(meta) if meta.is_symlink() => {
+                return Err(settings_error(
+                    &candidate,
+                    &"preferences cannot use symbolic links",
+                ));
+            }
+            Ok(_) => {}
+            Err(error) if error.kind() == ErrorKind::NotFound => {}
+            Err(error) => return Err(settings_error(&candidate, &error)),
+        }
+    }
+    Ok(path)
+}
+
+pub(crate) fn move_file(root: &Path, id: &str, replacement: &str) -> Result<(), WriteError> {
+    let path = preference_path(root, id)?;
+    let source = match fs::symlink_metadata(&path) {
+        Ok(source) => source,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(settings_error(&path, &error)),
+    };
+    if !source.is_file() {
+        return Err(settings_error(&path, &"expected a preferences file"));
+    }
+    let next = preference_path(root, replacement)?;
+    // Reserve the same temporary path used by preference writes in other processes.
+    let tmp = path.with_extension("tasklode-tmp");
+    let guard = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&tmp)
+        .map_err(|error| settings_error(&path, &error))?;
+    let result = fs::hard_link(&path, &next)
+        .map_err(|error| {
+            if error.kind() == ErrorKind::AlreadyExists {
+                WriteError::Conflict(next.clone())
+            } else {
+                settings_error(&next, &error)
+            }
+        })
+        .and_then(|()| {
+            fs::remove_file(&path).map_err(|error| match fs::remove_file(&next) {
+                Ok(()) => settings_error(&path, &error),
+                Err(rollback) => settings_error(
+                    &path,
+                    &format!(
+                        "{error}; could not roll back {}: {rollback}",
+                        next.display()
+                    ),
+                ),
+            })
+        });
+    drop(guard);
+    let _ = fs::remove_file(tmp);
+    result
+}
+
+fn read(path: &Path) -> Result<Option<String>, WriteError> {
+    match fs::read_to_string(path) {
+        Ok(text) => Ok(Some(text)),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(settings_error(path, &error)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn preferences_keep_exact_text_and_merge_board_entries() {
+        let root = crate::tempdir::Dir::new();
+        let path = preference_path(&root.0, "@sample").unwrap();
+        assert_eq!(
+            Preferences::load(&root.0, "@sample").unwrap(),
+            Preferences::default()
+        );
+        let initial = "# personal\r\ntheme: tasklode # selected\r\nunknown: {a: [1, 2]}\r\ndefault_view: {main: table}\r\n";
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, initial).unwrap();
+        let update = Preferences {
+            theme: Some("github".into()),
+            reduce_motion: Some(true),
+            default_view: BTreeMap::from([("other".into(), "board".into())]),
+            ..Preferences::default()
+        };
+        let saved = update.save(&root.0, "@sample").unwrap();
+        let expected = "# personal\r\ntheme: github # selected\r\nunknown: {a: [1, 2]}\r\ndefault_view: {main: table, other: board}\r\nreduce_motion: true\r\n";
+        assert_eq!(fs::read_to_string(&path).unwrap(), expected);
+        assert_eq!(Preferences::load(&root.0, "@sample").unwrap(), saved);
+        assert!(Preferences::load(&root.0, "@../sample").is_err());
+        assert!(
+            Preferences {
+                theme: Some("invalid".into()),
+                ..Preferences::default()
+            }
+            .save(&root.0, "@sample")
+            .is_err()
+        );
+        assert_eq!(fs::read_to_string(&path).unwrap(), expected);
+    }
+}

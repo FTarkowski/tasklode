@@ -110,6 +110,218 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn resolves_me_from_git_before_the_browser_selection() {
+        use std::{io::ErrorKind, process::Command};
+
+        match Command::new("git").arg("--version").output() {
+            Err(error) if error.kind() == ErrorKind::NotFound => {
+                eprintln!("Skipping identity integration test: Git is not installed.");
+                return;
+            }
+            result => assert!(result.unwrap().status.success()),
+        }
+        let root = Repo(
+            std::env::temp_dir().join(format!("tasklode-server-identity-{}", std::process::id())),
+        );
+        fs::create_dir_all(root.0.join(".tasklode")).unwrap();
+        fs::write(root.0.join(".tasklode/users.yml"),
+            "users:\n  - id: '@git'\n    kind: human\n    email: 'Sample@example.invalid'\n  - id: '@fallback'\n    kind: agent\n").unwrap();
+        let git = |args: &[&str]| {
+            let output = Command::new("git")
+                .current_dir(&root.0)
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+        };
+        git(&["init"]);
+        git(&["config", "--local", "user.email", "sample@example.invalid"]);
+        let app = router(root.0.clone(), 4280, false);
+        let resolve = |path| request(&app, Method::GET, path, None);
+
+        let (status, body) = resolve("/api/me?browser=%40fallback").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            serde_json::from_str::<Value>(&body).unwrap(),
+            json!({"user":"@git","source":"git"})
+        );
+        let (status, _) = request(
+            &app,
+            Method::PUT,
+            "/api/me/preferences?user=%40fallback&browser=%40fallback",
+            Some(json!({"mode":"dark"})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert!(!root.0.join(".tasklode/preferences").exists());
+
+        git(&[
+            "config",
+            "--local",
+            "user.email",
+            "unmatched@example.invalid",
+        ]);
+        for (path, expected) in [
+            (
+                "/api/me?browser=%40fallback",
+                json!({"user":"@fallback","source":"browser"}),
+            ),
+            (
+                "/api/me?browser=%40missing",
+                json!({"user":null,"source":null}),
+            ),
+            ("/api/me", json!({"user":null,"source":null})),
+        ] {
+            let (status, body) = resolve(path).await;
+            assert_eq!(status, StatusCode::OK);
+            assert_eq!(serde_json::from_str::<Value>(&body).unwrap(), expected);
+        }
+
+        let endpoint = "/api/me/preferences?browser=%40fallback&user=%40fallback";
+        for patch in [
+            json!({"theme":"broken"}),
+            json!({"mode":null}),
+            json!({"language":"pl"}),
+            json!({"reduce_motion":"false"}),
+            json!({"default_view":{"main":"invalid"}}),
+            json!({"unexpected":1}),
+        ] {
+            assert_eq!(
+                request(&app, Method::PUT, endpoint, Some(patch)).await.0,
+                StatusCode::BAD_REQUEST
+            );
+        }
+        assert!(!root.0.join(".tasklode/preferences").exists());
+        let patch =
+            Some(json!({"theme":"github","mode":"dark","hidden_columns":{"main":["todo"]}}));
+        assert_eq!(
+            request(&app, Method::PUT, endpoint, patch.clone()).await.0,
+            StatusCode::OK
+        );
+        let (status, body) = resolve(endpoint).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            serde_json::from_str::<Value>(&body).unwrap(),
+            patch.clone().unwrap()
+        );
+        assert_eq!(
+            fs::read_to_string(root.0.join(".tasklode/preferences/fallback.yml")).unwrap(),
+            "theme: github\nmode: dark\nhidden_columns: {main: [todo]}\n"
+        );
+        let read_only = router(root.0.clone(), 4280, true);
+        assert_eq!(
+            request(&read_only, Method::PUT, endpoint, patch).await.0,
+            StatusCode::FORBIDDEN
+        );
+    }
+
+    #[tokio::test]
+    async fn api_validates_task_actors_and_preserves_task_bytes_when_attributing() {
+        let root = Repo(
+            std::env::temp_dir().join(format!("tasklode-server-actors-{}", std::process::id())),
+        );
+        fs::create_dir_all(root.0.join(".tasklode")).unwrap();
+        fs::create_dir(root.0.join("tasks")).unwrap();
+        fs::write(
+            root.0.join(".tasklode/config.yml"),
+            "statuses: [todo, done]\nboards: [{id: main, path: tasks}]\n",
+        )
+        .unwrap();
+        fs::write(
+            root.0.join(".tasklode/users.yml"),
+            "users: [{id: '@sample', kind: agent}]\n",
+        )
+        .unwrap();
+        let app = router(root.0.clone(), 4280, false);
+        let board = "/api/boards/main";
+        let task = "---\r\ntype: task\r\nid: TL-1\r\ntitle: Sample\r\ntask_status: todo\r\ncreated: 2026-01-01\r\nupdated: 2026-01-01T00:00:00Z\r\nupdated_by: '@previous'\r\ncustom: {a: b} # keep\r\n---\r\n\r\nBody text  ";
+        let path = root.0.join("tasks/TL-1.md");
+        fs::write(&path, task).unwrap();
+
+        let (_, detail) = request(&app, Method::GET, &format!("{board}/tasks/TL-1"), None).await;
+        let version = serde_json::from_str::<Value>(&detail).unwrap()["version"].clone();
+        for (method, route, body) in [
+            (
+                Method::POST,
+                "tasks",
+                Some(json!({"title":"New","status":"todo"})),
+            ),
+            (
+                Method::PATCH,
+                "tasks/TL-1",
+                Some(json!({"version":version,"fields":{"title":"Edited"}})),
+            ),
+            (
+                Method::POST,
+                "tasks/TL-1/notes",
+                Some(json!({"version":version,"text":"First note"})),
+            ),
+            (
+                Method::POST,
+                "tasks/TL-1/copy",
+                Some(json!({"status":"done"})),
+            ),
+            (Method::POST, "tasks/TL-1/archive", None),
+            (Method::POST, "tasks/TL-1/restore", None),
+            (Method::POST, "columns/todo/archive", None),
+            (
+                Method::POST,
+                "move",
+                Some(json!({"id":"TL-1","status":"done"})),
+            ),
+        ] {
+            let url = format!("{board}/{route}?as=%40unregistered");
+            assert_eq!(
+                request(&app, method, &url, body).await.0,
+                StatusCode::BAD_REQUEST,
+                "{route}"
+            );
+        }
+        assert_eq!(fs::read_to_string(&path).unwrap(), task);
+        let (status, updated) = request(
+            &app,
+            Method::PATCH,
+            &format!("{board}/tasks/TL-1?as=%40sample"),
+            Some(json!({"version":version,"fields":{"title":"Edited"}})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let updated: Value = serde_json::from_str(&updated).unwrap();
+        assert_eq!(updated["updated_by"], "@sample");
+        let text = fs::read_to_string(&path).unwrap();
+        let expected = task
+            .replace("title: Sample", "title: Edited")
+            .replace("'@previous'", "\"@sample\"");
+        let timestamp = text
+            .lines()
+            .find(|line| line.starts_with("updated: "))
+            .unwrap();
+        assert_eq!(
+            text,
+            expected.replace("updated: 2026-01-01T00:00:00Z", timestamp)
+        );
+        let (status, note) = request(
+            &app,
+            Method::POST,
+            &format!("{board}/tasks/TL-1/notes?as=%40sample"),
+            Some(json!({"version":updated["version"],"text":"First note"})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let note: Value = serde_json::from_str(&note).unwrap();
+        assert!(
+            note["body"]
+                .as_str()
+                .unwrap()
+                .contains("@sample: First note")
+        );
+    }
+
+    #[tokio::test]
     async fn people_endpoints_update_assignments_and_honor_read_only() {
         let root = Repo(
             std::env::temp_dir().join(format!("tasklode-server-people-{}", std::process::id())),

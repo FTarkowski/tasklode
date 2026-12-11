@@ -7,7 +7,9 @@
 ```
 .tasklode/
   config.yml        # columns, fields, tags, rules, git settings, board definitions
-  users.yml         # humans and agents (ids, kind, role) — never secrets
+  users.yml         # humans and agents (ids, kind, optional email) — never secrets
+  preferences/
+    anna.yml        # personal settings, one file per member
   boards/
     <board-id>/
       TL-1-short-title.md
@@ -118,7 +120,12 @@ statuses:                      # columns, in board order
   - done
   - cancelled
 done_statuses: [done, cancelled]
-priorities: [critical, high, medium, low]
+priorities:
+  - critical                   # short form: the name stored in task files
+  - id: high
+    color: orange              # optional palette name or "#rrggbb"
+  - medium
+  - low
 areas: [Platform, Website]
 boards:
   - id: main
@@ -138,13 +145,15 @@ git:
   batch_window: 15s
 ```
 
-A column can only be deleted when no task file uses it (archived ones included). New tasks created from the board get the next free number after the highest ID on any board and a file name `<ID>-<slug>.md` made from the title.
+A column can only be deleted when no task file uses it (archived ones included). New tasks created from the board get the next free number after the highest ID on any board and a file name `<ID>-<slug>.md` made from the title. The prefix starts with A–Z and has up to ten uppercase letters or digits. Changing it only affects newly created IDs. Numbering continues across prefixes.
 
 The CLI skips `done_statuses` when choosing work with `next`. When the key is absent, it skips `done` and `cancelled`.
 
-Area names are stored as text. Renaming or deleting an area in **Manage areas** updates its assignments on every board, including archived tasks. Editing the configuration file directly changes the list. Existing assignments keep their stored name until changed or cleared.
+Area names are stored as text. Renaming or deleting an area in **Settings → Board** updates its assignments on every board, including archived tasks. Editing the configuration file directly changes the list. Existing assignments keep their stored name until changed or cleared.
 
 Status ids are what task files store, so renaming a column (`name`) never touches a task file. Palette colors: `gray`, `blue`, `green`, `yellow`, `orange`, `red`, `pink`, `purple`; each UI theme has its own shade of them. Changing a column in the UI rewrites only the `statuses` key of `config.yml` (comments inside that list block the edit).
+
+Priorities are listed in descending order. When adding the first configured priority, Tasklode keeps existing task priorities in the list. Rename updates matching task files across all boards, including archived tasks. Removing an in-use priority requires explicitly clearing its assignments. Status and priority changes preserve unrelated config keys. A priority edit is refused if the list contains a comment that would be lost or if an invalid task might still use a priority being renamed or removed.
 
 ## 7. `users.yml`
 
@@ -152,6 +161,7 @@ Status ids are what task files store, so renaming a column (`name`) never touche
 users:
   - id: "@alex"
     name: Alex
+    email: alex@example.invalid
     kind: human
     role: owner
   - id: "@coder-bot"
@@ -162,13 +172,33 @@ users:
     role: contributor
 ```
 
-Each entry has an `id` and a `kind` (`human` or `agent`). The display `name` is optional. New IDs start with `@`, then an ASCII letter or digit followed by up to 59 ASCII letters, digits, hyphens, underscores or periods. A supplied display name is a single line of up to 60 characters. An empty registry is `users: []`. The first add creates a missing registry.
+Each entry has an `id` and a `kind` (`human` or `agent`). The display `name` and `email` are optional. Email is compared with `git config user.email` ignoring ASCII case to identify the current member. A matching email must identify a single member. A browser can remember a fallback member if Git provides no match. New IDs start with `@`, then an ASCII letter or digit followed by up to 59 ASCII letters, digits, hyphens, underscores or periods. A supplied display name is a single line of up to 60 characters. An empty registry is `users: []`. The first add creates a missing registry.
 
-**Manage people** and `tasklode user` edit this list. Renaming an ID updates its current assignments across all boards, including archived tasks. Removing an assigned user requires explicitly clearing its assignments. Historical notes and attribution retain the IDs they recorded. The line editor preserves unedited keys and comments, including custom user fields such as `role`. It refuses changes it cannot preserve safely, such as deleting a user with comments inside its entry or editing a nonempty flow-style registry. A reference in an invalid task must be fixed before the ID can be changed or removed. Changes to assignments and the registry roll back on a failed write.
+**Settings → Members** and `tasklode user` edit this list. Renaming an ID updates its current assignments across all boards, including archived tasks. Removing an assigned user requires explicitly clearing its assignments. Historical notes and attribution retain the IDs they recorded. A member ID change also moves its preferences file, and refuses to replace an existing file for the new ID. Removing a member keeps the preferences file for possible reuse. The line editor preserves unedited keys and comments, including custom user fields such as `role`. It refuses changes it cannot preserve safely, such as deleting a user with comments inside its entry or editing a nonempty flow-style registry. A reference in an invalid task must be fixed before the ID can be changed or removed. Changes to assignments and the registry roll back on a failed write.
 
 Credentials (tokens) are **never** stored here; in server mode they map to these ids from outside the repository.
 
-## 8. Settled questions
+## 8. `preferences/<id>.yml`
+
+Commit `.tasklode/preferences/` with the rest of the board. The filename uses the member ID without its leading `@`, for example `anna.yml`. One file per member avoids conflicts between different members' preferences. These files contain personal settings and must never contain secrets.
+
+```yaml
+theme: tasklode           # tasklode | github
+mode: system              # system | dark | light
+language: en
+reduce_motion: false
+edit_locked: false
+default_view:             # board ID → board | table
+  main: table
+hidden_columns:           # board ID → list of status IDs
+  main: [cancelled]
+hidden_fields:            # view and board ID → list of hidden fields
+  "table:main": [tags, due]
+```
+
+All keys are optional. Unset appearance fields use the defaults shown above. A board defaults to the Board view with all columns and fields visible. The server updates only supplied keys and board entries, preserves unknown top-level keys, and uses an atomic write with a check for concurrent changes. Without a current member, the browser stores preferences locally. The current filter, sort, open card, and settings section are part of the URL.
+
+## 9. Settled questions
 
 See [decision 0007](decisions/0007-ids-archive-okf-fields.md).
 

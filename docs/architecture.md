@@ -7,7 +7,7 @@
 ```mermaid
 flowchart TB
     subgraph Repo["Git repository (source of truth)"]
-        F[".tasklode/config.yml<br/>.tasklode/users.yml<br/>boards/**/*.md"]
+        F[".tasklode/config.yml<br/>.tasklode/users.yml<br/>.tasklode/preferences/*.yml<br/>boards/**/*.md"]
     end
 
     subgraph Binary["tasklode (single Rust binary)"]
@@ -36,6 +36,14 @@ flowchart TB
 In the MVP, the HTTP server and the [command line](cli.md) call the same core operations directly. The core parses task files, validates the requested changes and writes through the line editor. The shared operation queue is planned for v1.
 
 `POST /api/boards/{board}/tasks/{id}/notes` takes a task version, one line of text, and an optional author from `users.yml`. The core inserts the note into the existing Markdown body, updates `updated`, and writes only if the task version still matches. The CLI uses the same operation.
+
+### Identity and preferences
+
+`GET /api/me?browser=@member` returns `{user, source}`. The server compares `git config user.email` from the repository root with member emails in `users.yml`. A unique Git match takes precedence over the optional browser selection. When neither matches, both fields are null.
+
+After resolving the member, the web app reads `GET /api/me/preferences`. It batches preference changes and sends them to `PUT /api/me/preferences`, merging only the supplied keys and board entries. Both endpoints take the same optional `browser` query parameter and can check the resolved member against an expected `user`. Writes use the shared writer lock, line editor and an atomic replacement. The files are committed with the repository. Keeping one file per member avoids conflicts between different members. The browser stores preferences locally when there is no member and caches theme and mode for first paint.
+
+The web app sends the current member as the optional `as` query parameter on task mutations. The server checks it against `users.yml` using the same validation as the CLI's `--as` before updating attribution or choosing a note author. These are local identities used for attribution.
 
 ## 2. Write path (one operation)
 
