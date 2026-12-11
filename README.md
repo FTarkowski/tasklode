@@ -9,7 +9,7 @@
 
 [Task format](docs/task-format.md) · [CLI](docs/cli.md) · [Agents](docs/agents.md) · [Roadmap](docs/roadmap.md)
 
-<!-- Screenshot or short recording of the board goes here: docs/assets/board.png -->
+<img src="docs/assets/board.png" alt="Tasklode board: columns Todo, In progress, Review and Done with task cards showing priority, assignees and tags" width="100%">
 
 </div>
 
