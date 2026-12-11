@@ -1498,18 +1498,31 @@ button:enabled:focus-visible, select:focus-visible {
   white-space: nowrap;
 }
 
+.card-slot {
+  anchor-scope: --card-identity;
+}
+
+.card-slot .card-id {
+  anchor-name: --card-identity;
+}
+
+.card-slot:has(.card-actions) .card-id {
+  margin-inline-end: 28px;
+}
+
 .card-actions {
   position: absolute;
-  inset-block-start: 23px;
-  inset-inline-end: 6px;
+  position-anchor: --card-identity;
+  inset-block-start: 2px;
+  inset-inline-start: anchor(end, 48px);
+  margin-inline-start: 3px;
 }
 
 .card-actions .icon-button {
+  min-block-size: 22px;
+  inline-size: 22px;
   background: var(--card);
-}
-
-.card-slot > .card > h3 {
-  padding-inline-end: 32px;
+  border-color: transparent;
 }
 
 .card-action-feedback {
