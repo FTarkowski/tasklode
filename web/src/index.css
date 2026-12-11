@@ -1479,3 +1479,32 @@ button:enabled:focus-visible, select:focus-visible {
   clip-path: inset(50%);
   white-space: nowrap;
 }
+
+.card-actions {
+  position: absolute;
+  inset-block-start: 23px;
+  inset-inline-end: 6px;
+}
+
+.card-actions .icon-button {
+  background: var(--card);
+}
+
+.card-slot > .card > h3 {
+  padding-inline-end: 32px;
+}
+
+.card-action-feedback {
+  padding: 3px 7px;
+  font-size: 12px;
+}
+
+.columns[data-dragging='true'] .card-actions {
+  visibility: hidden;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .card-slot:not(:hover):not(:focus-within) .card-actions {
+    opacity: 0;
+  }
+}

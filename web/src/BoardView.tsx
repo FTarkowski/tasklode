@@ -1,12 +1,12 @@
 import { Fragment, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { DragDropProvider, DragOverlay, useDroppable } from '@dnd-kit/react'
 import { useSortable } from '@dnd-kit/react/sortable'
-import { archiveColumn, deleteStatus, moveStatus } from './api.ts'
+import { archiveColumn, deleteStatus, moveStatus, openTaskFile } from './api.ts'
 import type { Board, BoardColumn as Column, Card, CardMove, MoveDirection } from './api.ts'
 import ActionMenu from './ActionMenu.tsx'
 import { localDate, statusStyle } from './cardDisplay.ts'
 import { dropSlot, resolveCardMove } from './cardMove.ts'
-import { opensCard } from './cardPanel.ts'
+import { opensCard, withUrlParam } from './cardPanel.ts'
 import ColumnEditor from './ColumnEditor.tsx'
 import DueDate from './DueDate.tsx'
 import EditorDialog from './EditorDialog.tsx'
@@ -55,7 +55,9 @@ function CardContent({ card, today }: { card: Card; today: string }) {
 
 type CardActivation = (id: string, element: HTMLElement, clickCount: number) => void
 
-function TaskCard({ card, today, index, highlighted, selected, disabled, placeholder, shift, drop, instructionsId, onActivate }: {
+function TaskCard({ boardId, locked, card, today, index, highlighted, selected, disabled, placeholder, shift, drop, instructionsId, onActivate }: {
+  boardId: string
+  locked: boolean
   card: Card
   today: string
   index: number
@@ -68,6 +70,17 @@ function TaskCard({ card, today, index, highlighted, selected, disabled, placeho
   instructionsId: string
   onActivate: CardActivation
 }) {
+  const [feedback, setFeedback] = useState<{ text: string; error?: boolean }>()
+  async function fileAction(action: () => Promise<void>, success?: string) {
+    setFeedback(undefined)
+    try {
+      await action()
+      if (success) setFeedback({ text: success })
+    } catch (error) {
+      setFeedback({ text: error instanceof Error ? error.message : 'The action failed.', error: true })
+    }
+  }
+
   // Keep the source slot in place and let the board render the projected gap.
   const { ref } = useSortable({
     id: card.id, index, group: card.status, type: 'card', accept: 'card', disabled, plugins: [], transition: null,
@@ -98,6 +111,26 @@ function TaskCard({ card, today, index, highlighted, selected, disabled, placeho
       >
         <CardContent card={card} today={today} />
       </div>
+      {!placeholder && (
+        <div className="card-actions">
+          <ActionMenu label={`Actions for ${card.id}`} className="icon-button" groups={[
+            { actions: [
+              ...(!locked ? [{ label: 'Open file', run: () => void fileAction(() => openTaskFile(boardId, card.id)) }] : []),
+              { label: 'Copy file path', run: () => void fileAction(() => navigator.clipboard.writeText(card.path), 'File path copied') },
+              { label: 'Copy link', run: () => void fileAction(
+                () => navigator.clipboard.writeText(withUrlParam(location.href, 'card', card.id).href), 'Link copied',
+              ) },
+            ] },
+          ]}>
+            <MoreIcon />
+          </ActionMenu>
+        </div>
+      )}
+      {feedback && (
+        <p className={feedback.error ? 'card-action-feedback error' : 'visually-hidden'} role={feedback.error ? 'alert' : 'status'}>
+          {feedback.text}
+        </p>
+      )}
     </li>
   )
 }
@@ -219,6 +252,8 @@ function BoardColumn({
         {visibleCards.map((card, cardIndex) => (
           <TaskCard
             key={card.path}
+            boardId={board.id}
+            locked={locked}
             card={card}
             today={today}
             index={cardIndex}
