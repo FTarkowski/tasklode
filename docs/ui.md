@@ -22,7 +22,7 @@ The board should feel like a calm, dense tool, not a dashboard.
 └───────────────────────────────┘
 ```
 
-Rows without data are omitted, so a card with only a title is two lines high.
+Cards reserve two lines for the title and one line for optional details, so cards have equal height. Longer titles and details are truncated with the full text available on hover.
 
 ### Responsive layout
 
@@ -30,7 +30,7 @@ From a 360 px phone to a wide desktop. Columns keep their width and snap while s
 
 ### Motion
 
-Light and quick: 120–200 ms ease-out transitions on hover and focus (at most a 1 px lift), fade/slide for popovers and lists, a short staggered fade-in of cards, and smooth theme changes. Everything non-essential is off with `prefers-reduced-motion`.
+Light and quick: 120–200 ms ease-out transitions on hover and focus (at most a 1 px lift), fade/slide for popovers and lists, a short staggered fade-in of cards, and smooth theme changes. The card editor fades in and moves slightly into place while the backdrop dims. Dropdowns open over the surrounding UI without changing its layout. Everything non-essential is off with `prefers-reduced-motion`.
 
 ### Controls
 
@@ -42,16 +42,26 @@ The visible board refreshes when task files, board settings, or users change on 
 
 ### Column controls
 
-Each column header has two icon buttons, like a GitHub Projects board:
+Each column header has two icon buttons:
 
 - **⋯ Actions**, grouped as *Column* (edit details: name, color, description, limit; hide from view; delete when empty), *Items* (archive all) and *Position* (move left, move right). Hidden columns are a personal setting kept in the browser and listed under an "N hidden" button.
 - **+ Add task** opens the new-task dialog for that column; the task becomes a new Markdown file.
 
+All headers reserve one line for the description, so their cards start at the same height. **Add task** also appears below the last card on hover or keyboard focus and stays visible on touch. It opens the same form as the header button. Click outside a column or task dialog to cancel it.
+
 An "Add column" placeholder follows the last column.
+
+### Card actions and copies
+
+The board card's **⋯** button appears below the priority on hover or keyboard focus and stays visible on touch. It offers **Open file**, **Copy file path**, **Copy link**, **Copy file**, move actions and **Archive**. Move actions place the card at either end of its column or at the bottom of another column. Archiving asks for confirmation.
+
+**Copy file** remembers the source card in the current Board view. **Paste file** in a column's menu creates a new Markdown file in the board folder and gives it that column's status and a fresh ID. The title ends in ` - Copy`, then ` - Copy (2)` and so on when the destination already has the previous title. Each paste copies the current source body, tags, assignees and other task data. The copy has a new creation date and no rank or update timestamp.
+
+**Ctrl+C** copies the selected card. **Ctrl+V** pastes into the column under the pointer or the focused column. Text selections and text fields keep their usual clipboard shortcuts.
 
 ### Moving cards
 
-Cards are dragged like on a GitHub Projects board: within a column or to another one. The original slot stays as a dimmed placeholder, a translucent copy follows the pointer and an accent line marks the drop position. The card moves at once; if the server refuses, it goes back and the message is shown. Touch needs a short press (so scrolling still works); keyboard: focus a card, Space to pick it up, arrows to move, Space or Enter to drop, Esc to cancel. With a filter on, a card lands right after its visible neighbour; hidden cards keep their order. A move writes only the card's own file (status, `rank`, `updated`).
+Drag cards within a column or to another one. The original slot stays as a dimmed placeholder, a translucent copy follows the pointer and an accent line marks the drop position. The card moves at once; if the server refuses, it goes back and the message is shown. Touch needs a short press (so scrolling still works); keyboard: focus a card, Space to pick it up, arrows to move, Space or Enter to drop, Esc to cancel. With a filter on, a card lands right after its visible neighbour; hidden cards keep their order. A move writes only the card's own file (status, `rank`, `updated`).
 
 ### Edit lock
 
@@ -75,7 +85,7 @@ The URL uses `?view=table` for Table and omits the view parameter for Board. Wit
 
 ### Archived tasks
 
-When the board has archived tasks, **Archived** beside the view tabs shows their count. It opens a filterable dialog with task IDs, titles, statuses, and the archive date when `updated` is available. **Restore** closes the dialog and returns the task to its original column. The restored task briefly highlights in the current view when visible. With editing locked or the server in read-only mode, the archive remains available for browsing.
+When the board has archived tasks, **Archived** beside the view tabs shows their count. It opens a filterable dialog with task IDs, titles, statuses, and the archive date when `updated` is available. **Restore** closes the dialog and returns the task to its original column. Click the backdrop to close the archive. The restored task briefly highlights in the current view when visible. With editing locked or the server in read-only mode, the archive remains available for browsing.
 
 ### Edit window
 
@@ -87,7 +97,7 @@ The menu offers **Copy ID**, **Copy link**, **Copy file path**, **Open in editor
 
 Close with Escape, the close button, browser Back, or a click on the backdrop. Escape, the close button, and the backdrop ask before discarding a draft. Focus stays in the window until it closes, then returns to the card or row if it is visible.
 
-Press Enter to save the title. The other fields save as they change. Edit the plain-text Markdown body with Save and Cancel. Open cards refresh in place. If there is a draft when the task changes on disk, **Reload** loads the latest version and discards the draft, while **Keep editing** preserves the draft and the original version for the next save. A stale save offers **Reload**. If the task is deleted or archived, the window reports that it no longer exists and disables editing.
+Press Enter to save the title. If the new title matches another active task in the same column, a red alert appears near the top and the draft stays editable. The other fields save as they change. Edit the plain-text Markdown body with Save and Cancel. Open cards refresh in place. If there is a draft when the task changes on disk, **Reload** loads the latest version and discards the draft, while **Keep editing** preserves the draft and the original version for the next save. A stale save offers **Reload**. If the task is deleted or archived, the window reports that it no longer exists and disables editing.
 
 ## 2. Themes
 

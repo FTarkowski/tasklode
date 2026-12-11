@@ -21,7 +21,9 @@
 - [ ] Render Markdown in the card panel and support append-only notes
 - [x] Create and archive tasks (`+` in a column, "Archive" on a card, "Archive all" in the column menu)
 - [x] Browse and restore archived tasks from the board or CLI
-- [x] Card actions for copying the ID, link, or file path and opening the file in the default editor
+- [x] Card actions for opening files, copying links and paths, moving cards, and archiving tasks
+- [x] Copy and paste board tasks with keyboard shortcuts and numbered copy titles
+- [x] Reject duplicate titles when renaming a task within its column
 - [ ] Column menu: edit details, work-in-progress limit, hide from view, delete when empty, move left/right; add column
 - [ ] Filter bar: keywords and fields (`tag:`, `assignee:`, `priority:`, `status:`, `due:`), negation, kept in the URL
 - [x] Live reload: external edits appear without refresh; invalid files shown with a diagnostic, read-only
@@ -29,6 +31,7 @@
 - [x] [CLI](cli.md) for people and agents with `list`, `show`, `new`, `move`, `edit`, `archive`, `restore` and `validate`
 - [ ] Git **status** panel: branch, remote changes behind/ahead, uncommitted board files; manual **Commit** button
 - [x] Local security: localhost bind, `Host`/`Origin` checks, sanitised Markdown, and Content Security Policy
+- [x] Align board cards and column headers, add responsive editor motion and overlay dropdowns
 - [ ] Compact, minimal UI with themes Tasklode (default) and GitHub, each dark and light ([ui.md](ui.md))
 
 **Exit criteria:** daily use on one real board for 2 weeks without data loss; round-trip corpus green; no file changed except the edited fields.
