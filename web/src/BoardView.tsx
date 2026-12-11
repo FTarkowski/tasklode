@@ -36,9 +36,11 @@ function CardContent({ card, today }: { card: Card; today: string }) {
           </span>
         )}
       </div>
-      <h3>{card.title}</h3>
+      <h3 title={card.title}>{card.title}</h3>
       {details.length > 0 && (
-        <p className="card-details">
+        <p className="card-details" title={[
+          card.assignees.join(', '), card.tags.join(', '), card.due,
+        ].filter(Boolean).join(' · ')}>
           {details.map(({ key, content }, index) => (
             <Fragment key={key}>
               {index > 0 && ' · '}
@@ -206,9 +208,9 @@ function BoardColumn({
             )}
           </div>
         </div>
-        {column.description && (
-          <p className="column-description" title={column.description}>{column.description}</p>
-        )}
+        <p className="column-description" title={column.description || undefined} aria-hidden={!column.description}>
+          {column.description}
+        </p>
         {moveError && <p className="editor-error" role="alert">{moveError}</p>}
       </header>
       <ul ref={ref} className="cards" role="list" aria-label={`${name} tasks`} tabIndex={-1}
