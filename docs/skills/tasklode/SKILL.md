@@ -11,4 +11,6 @@ Run `tasklode` from the project. Use `--root` and `--board` when the repository 
 4. Record the work and verification with `tasklode note ID 'What changed and what passed'`.
 5. Move it with `tasklode move ID --status review`, using the project's workflow.
 
-Pass `--as @your-id` on writes. It must be registered in `users.yml` and also serves as the note author. IDs accept `3`, `'#3'` or `TL-3` with the default prefix. JSON goes to stdout and errors go to stderr. Exit codes are `0` for success, `1` for a refused operation or no next task, `2` for invalid syntax and `3` for a file conflict. Re-read and review before retrying a conflict.
+Pass `--as @your-id` on task writes. It must be registered in `users.yml` and also serves as the note author. IDs accept `3`, `'#3'` or `TL-3` with the default prefix. JSON goes to stdout and errors go to stderr. Exit codes are `0` for success, `1` for a refused operation or no next task, `2` for invalid syntax or an existing config during `init`, and `3` for a file conflict. Re-read and review before retrying a conflict.
+
+To set up an existing repository, run `tasklode init --board <folder>` from its root, then `tasklode validate`. Use the folder where the notes already live. Add missing required fields to the notes you want to turn into tasks, then validate again. Ordinary notes are skipped.

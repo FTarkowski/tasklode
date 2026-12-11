@@ -15,8 +15,8 @@ pub struct Cli {
     /// Repository folder (default: discover from the current directory)
     #[arg(long, global = true, value_name = "DIR")]
     pub root: Option<PathBuf>,
-    /// Board ID (default: first configured board)
-    #[arg(long, global = true, value_name = "ID")]
+    /// Board ID (default: first configured board), or a folder for init
+    #[arg(long, global = true, value_name = "ID_OR_FOLDER")]
     pub board: Option<String>,
     /// Print JSON to stdout
     #[arg(long, global = true)]
@@ -30,6 +30,13 @@ pub struct Cli {
 
 #[derive(Subcommand)]
 pub enum Command {
+    /// Set up a board in an existing repository
+    #[command(after_help = "Example: tasklode init --board notes --prefix TL")]
+    Init {
+        /// Prefix for new task IDs
+        #[arg(long, default_value = "TL")]
+        prefix: String,
+    },
     /// List cards in board order
     #[command(after_help = "Example: tasklode list --assignee @anna --json")]
     List(List),

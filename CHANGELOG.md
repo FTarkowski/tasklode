@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+- `tasklode init` sets up a board in a new or existing notes folder, with options for the board folder and task ID prefix.
+
+### Changed
+- Board scans skip ordinary Markdown notes. Broken files declared as tasks still appear in diagnostics.
+- Board folders must be inside the repository. Absolute paths and paths with `..` are rejected.
+
 ## [0.0.1] — first preview
 
 ### Added

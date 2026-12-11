@@ -8,9 +8,17 @@ Use the Tasklode CLI for all task reads and writes. Run it from the project or p
 4. Record what you did and how you checked it. `tasklode note 3 'Verified the parser with cargo test' --as @coder-bot`.
 5. Move the task according to the project's workflow. `tasklode move 3 --status review --as @coder-bot`.
 
-Every task ID argument accepts `3`, `'#3'` or `TL-3` for the default prefix. Use the full ID from CLI output for references. With `--json`, parse stdout as one JSON value and read diagnostics on stderr. Exit `0` means success, `1` means an invalid or refused operation (including `next` with no task), `2` means invalid CLI syntax, and `3` means a file changed on disk. On `3`, read the task again and review the change before retrying.
+Every task ID argument accepts `3`, `'#3'` or `TL-3` for the default prefix. Use the full ID from CLI output for references. With `--json`, parse stdout as one JSON value and read diagnostics on stderr. Exit `0` means success, `1` means an invalid or refused operation (including `next` with no task), `2` means invalid CLI syntax or an existing config during `init`, and `3` means a file changed on disk. On `3`, read the task again and review the change before retrying.
 
 Use your registered `@user` from `users.yml` with `--as` for writes. Tasklode records it as `updated_by` when it timestamps a task change and uses it as the author of notes. The project maintainer can register the ID with `tasklode user add @coder-bot --kind agent`.
+
+## Adopt an existing repository
+
+1. Run `tasklode init --board <folder>` from the repository root. Use the repository-relative folder where the notes already live.
+2. Run `tasklode validate` to check files that already declare `type: task`.
+3. Add missing [required fields](task-format.md#3-fields) by hand to the existing notes you want to use as tasks. Keep the files in their folders and preserve the rest of their content. Run `tasklode validate` again, then `tasklode serve` to open the board.
+
+`tasklode adopt` is planned to add the missing fields in place.
 
 ## Add to a project
 

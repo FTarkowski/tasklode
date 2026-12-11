@@ -103,7 +103,7 @@ fn change(
 ) -> Result<(), WriteError> {
     let path = root.join(".tasklode/config.yml");
     let text = read_settings(&path)?;
-    let mut config = parse_settings(&path, &text)?;
+    let mut config = parse_settings(root, &path, &text)?;
     config.require_priority_field()?;
     let index = config.priority_index(id)?;
     let previous_color = config.priority_colors.remove(id);

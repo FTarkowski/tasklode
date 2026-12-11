@@ -88,11 +88,21 @@ git clone https://github.com/FTarkowski/tasklode && cd tasklode
 cargo install --path crates/tasklode-cli
 ```
 
-Try it on the example board. Using it on your own notes in place (`tasklode init`) is the next item on the roadmap; until then a repository needs a `.tasklode/config.yml` like the one in `examples/demo`:
+Try it on the example board:
 
 ```bash
 tasklode serve --root examples/demo      # open http://127.0.0.1:4280
 ```
+
+To set up a board over your own notes, run these commands from your repository root:
+
+```bash
+tasklode init --board docs/todo
+tasklode validate
+tasklode serve
+```
+
+Use the folder where your notes already live. Files stay in place, and the board picks up files marked with `type: task`. Run `tasklode init` without `--board` to use `.tasklode/boards/main`.
 
 ```bash
 tasklode list                            # the board as a table
@@ -106,7 +116,7 @@ tasklode validate                        # check every task file
 Add one line to your project's `AGENTS.md` or `CLAUDE.md`:
 
 ```markdown
-Tasks live in `.tasklode/`. Use the `tasklode` CLI to read and change them; never edit task files by hand.
+Use the `tasklode` CLI to read and change tasks on the boards defined in `.tasklode/config.yml`.
 ```
 
 A typical agent session:

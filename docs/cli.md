@@ -6,8 +6,8 @@ Run `tasklode` in a Tasklode repository or pass `--root`. The CLI reads and writ
 
 | Option | Default and behavior |
 |---|---|
-| `--root <dir>` | Walk up from the current directory and use the first directory containing `.tasklode/`. |
-| `--board <id>` | Use the first board listed in `config.yml`. `validate` and `serve` use all boards. |
+| `--root <dir>` | Walk up from the current directory and use the first directory containing `.tasklode/`. `init` defaults to the current directory. |
+| `--board <id>` | Use the first board listed in `config.yml`. With `init`, pass a folder instead. `validate` and `serve` use all boards. |
 | `--json` | Print one JSON value to stdout. Diagnostics go to stderr. |
 | `--as @user` | Attribute a writing command to an ID from `users.yml`. When a task changes, the CLI records `updated_by` alongside `updated`. It also uses the ID as the note author. |
 
@@ -21,6 +21,7 @@ Every `ID` argument, including `move --before`, accepts `3`, `'#3'`, or the full
 
 | Command | Options and behavior |
 |---|---|
+| `init [--board FOLDER] [--prefix PREFIX]` | Run from the repository root or pass `--root`. Create `.tasklode/config.yml` with one board called `main` and an empty `.tasklode/users.yml` if missing. The folder defaults to `.tasklode/boards/main` and is created if needed. Existing notes and tasks stay in place. The prefix defaults to `TL`. An existing config causes exit 2. |
 | `list` | Show active cards in column and rank order. Repeat `--status S` to match any of those statuses. Combine with exact `--assignee @x`, `--tag t` and `--priority p` filters. Use `--archived` to see only archived cards. Use `--fields id,title,status` for just those columns. The table limits titles to the available terminal width, or 60 characters when redirected. |
 | `show ID` | Show an active task's fields and plain Markdown body. Use the JSON `version` to make a later edit conditional. `--fields id,title,status` selects specific fields. `--body-only` prints the Markdown body exactly when redirected. |
 | `next` | Show one active task. With no flags, use the first configured column outside `done_statuses`. Pass `--status todo review` (or repeat `--status`) to try those columns in the supplied order, skipping done columns. In the first column with a match, choose by configured priority order, then rank and task number. Unlisted or missing priorities sort after configured values. `--assignee @x` filters by an exact ID. Use `--fields id,title,status` to select output fields as with `show`. With no match, print `error: no task` to stderr and exit 1. |
@@ -40,10 +41,12 @@ Every `ID` argument, including `move --before`, accepts `3`, `'#3'`, or the full
 | `priority rename OLD NEW` | Rename a priority and its assignments across all boards, including archived tasks. Use `--color COLOR` or `--clear-color` to change the color. Use the same name twice to change the color alone. |
 | `priority move NAME up\|down` | Move a priority one place in the list. |
 | `priority remove NAME` | Remove an unused priority. Pass `--clear` to clear its assignments as well. |
-| `validate` | Check every configured board, including archived tasks. Report invalid files, duplicate IDs across boards, unknown assignees and unknown priorities. Prints `ok: N tasks in M boards` on success. Validation is read-only. |
+| `validate` | Check every configured board, including archived tasks. Skip ordinary notes. Report invalid tasks, duplicate IDs across boards, unknown assignees and unknown priorities. Prints `ok: N tasks in M boards` on success. Validation is read-only. |
 | `serve` | Open the local board at `http://127.0.0.1:4280/`. Set `--port N` to change the port, `--port 0` for a free port, or `--read-only` to refuse edits through the server. With no repository discovered, the server uses the current directory. |
 
 For `new` and `edit`, pass `--body TEXT` for inline Markdown or `--body-file PATH` for a UTF-8 file. Use `--body-file -` to read stdin. An empty `--body ''` clears the body on edit.
+
+`init` creates the columns `todo`, `in-progress`, `review`, and `done`, with `done` as the only completed status. The default priorities are `critical`, `high`, `medium`, and `low` in descending order. Board paths must be relative to and resolve inside the repository and cannot contain `..` components. After setup, run `tasklode validate` and `tasklode serve`.
 
 Without `--version V`, `edit` reads the current task and uses that version in the write. Pass an earlier version to check that the task still matches what you reviewed. After a conflict, read the task again and review the change before retrying.
 
@@ -53,7 +56,7 @@ Without `--version V`, `edit` reads the current task and uses that version in th
 |---|---|
 | `0` | Success |
 | `1` | Validation problems, an invalid request, or a refused operation |
-| `2` | Command-line usage error |
+| `2` | Command-line usage error, or `init` found an existing config |
 | `3` | File changed on disk |
 
 Each diagnostic is one line on stderr beginning with `error: `. It includes the path when the error refers to a file.
@@ -62,6 +65,7 @@ Each diagnostic is one line on stderr beginning with `error: `. It includes the 
 
 | Command | Value |
 |---|---|
+| `init` | `{ "board": string, "created": [string], "next": [string] }` with the board folder, created repository-relative paths, and suggested commands |
 | `list` | Array of cards in the same shape as `GET /api/boards/{id}`'s `cards` array |
 | `show`, `next`, `edit`, `note` | Task details in the same shape as `GET /api/boards/{board}/tasks/{id}` |
 | `new` | `{ "id": string, "path": string }` |
@@ -75,7 +79,7 @@ Each diagnostic is one line on stderr beginning with `error: `. It includes the 
 | `validate` | `{ "ok": boolean, "tasks": number, "problems": [{ "path": string, "error": string }] }` |
 | `serve` | `{ "url": string, "read_only": boolean }` at startup |
 
-A card has string fields `id`, `path`, `title` and `status`, string arrays `assignees` and `tags`, and nullable string fields `priority`, `due`, `rank` and `updated`. Task details add the strings `created`, `body` and `version`. Paths are relative to the repository for boards configured with relative paths. `validate` counts each successfully parsed task file once, including archived tasks and tasks with duplicate IDs or unknown references. It emits its JSON report even when it finds problems.
+A card has string fields `id`, `path`, `title` and `status`, string arrays `assignees` and `tags`, and nullable string fields `priority`, `due`, `rank` and `updated`. Task details add the strings `created`, `body` and `version`. Paths are relative to the repository. `validate` counts each successfully parsed task file once, including archived tasks and tasks with duplicate IDs or unknown references. It emits its JSON report even when it finds problems.
 
 When a `## Notes` section is present, task details include `notes` with `start`, `content_start`, and `end` offsets into `body` in UTF-16 code units.
 

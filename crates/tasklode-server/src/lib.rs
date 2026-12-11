@@ -673,6 +673,36 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn board_diagnostics_omit_ordinary_notes() {
+        let root =
+            std::env::temp_dir().join(format!("tasklode-server-notes-{}", std::process::id()));
+        std::fs::create_dir(&root).unwrap();
+        Config::init(&root, "notes", "TL").unwrap().unwrap();
+        std::fs::write(
+            root.join("notes/reference.md"),
+            "---\ntype: reference\n---\n",
+        )
+        .unwrap();
+        std::fs::write(root.join("notes/broken-task.md"), "---\ntype: task\n---\n").unwrap();
+
+        let response = router(root.clone(), 4280, false)
+            .oneshot(write(Method::GET, "/api/boards/main", ""))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let board: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(board["cards"], serde_json::json!([]));
+        assert_eq!(
+            board["invalid"],
+            serde_json::json!([
+                { "path": "notes/broken-task.md", "error": "missing `task_status`" }
+            ])
+        );
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test]
     async fn adds_security_headers_to_assets_and_api_responses() {
         let root = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/demo"));
         let app = router(root, 4280, false);

@@ -122,7 +122,7 @@ impl Config {
         let replacement = replacement.map(valid_area_name).transpose()?;
         let path = root.join(".tasklode/config.yml");
         let text = read_settings(&path)?;
-        let mut config = parse_settings(&path, &text)?;
+        let mut config = parse_settings(root, &path, &text)?;
         let index = config
             .areas
             .iter()
@@ -292,7 +292,7 @@ pub(crate) fn edit_config<T>(
 ) -> Result<T, WriteError> {
     let path = root.join(".tasklode/config.yml");
     let text = read_settings(&path)?;
-    let (value, result) = change(parse_settings(&path, &text)?)?;
+    let (value, result) = change(parse_settings(root, &path, &text)?)?;
     let new = replace_setting(&path, &text, key, &value)?;
     write_if_unchanged(&path, &text, &new)?;
     Ok(result)
@@ -306,8 +306,8 @@ pub(crate) fn read_settings(path: &Path) -> Result<String, WriteError> {
     fs::read_to_string(path).map_err(|error| settings_error(path, &error))
 }
 
-pub(crate) fn parse_settings(path: &Path, text: &str) -> Result<Config, WriteError> {
-    Config::parse(text).map_err(|error| settings_error(path, &error))
+pub(crate) fn parse_settings(root: &Path, path: &Path, text: &str) -> Result<Config, WriteError> {
+    Config::parse(root, text).map_err(|error| settings_error(path, &error))
 }
 
 pub(crate) fn replace_setting(

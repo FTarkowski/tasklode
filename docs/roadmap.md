@@ -47,12 +47,12 @@
 
 Point Tasklode at the folder where your task notes already live (for example `docs/todo`) and work on those files where they are: nothing is copied or moved.
 
-- [ ] `tasklode init [--board <folder>]` creates `.tasklode/config.yml` pointing at an existing folder
-- [ ] Notes without `type: task` in a board folder are skipped quietly; only broken task files are reported
-- [ ] Board folders must stay inside the repository (no `..`, no absolute paths)
+- [x] `tasklode init [--board <folder>] [--prefix <prefix>]` sets up a board for an existing folder
+- [x] Notes without `type: task` in a board folder are skipped quietly
+- [x] Board folders must stay inside the repository (no `..`, no absolute paths)
 - [ ] Settings → Boards: add a board, choose its folder, rename, remove (files are never deleted)
 - [ ] `tasklode adopt <folder> [--dry-run]` adds the missing fields (`type`, `id`, `created`, status) to existing notes with line edits only
-- [ ] Docs: decision record (files stay in place), README getting started with `init`, agent procedure for adopting a repository
+- [x] Document the in-place file rule, setup with `init`, and how agents can adopt a repository
 
 ## v1 — git sync and agents
 

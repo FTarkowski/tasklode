@@ -57,18 +57,29 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
         Some(dir) => dir,
         None => {
             let cwd = std::env::current_dir().map_err(|e| WriteError::File(e.to_string()))?;
-            match cwd.ancestors().find(|dir| dir.join(".tasklode").is_dir()) {
-                Some(dir) => dir.to_path_buf(),
-                None if matches!(command, Command::Serve { .. }) => cwd,
-                None => {
-                    return Err(WriteError::NotFound(format!(
-                        "no .tasklode/ found above {}",
-                        cwd.display()
-                    )));
+            if matches!(command, Command::Init { .. }) {
+                cwd
+            } else {
+                match cwd.ancestors().find(|dir| dir.join(".tasklode").is_dir()) {
+                    Some(dir) => dir.to_path_buf(),
+                    None if matches!(command, Command::Serve { .. }) => cwd,
+                    None => {
+                        return Err(WriteError::NotFound(format!(
+                            "no .tasklode/ found above {}",
+                            cwd.display()
+                        )));
+                    }
                 }
             }
         }
     };
+    if let Command::Init { prefix } = command {
+        if actor.is_some() {
+            return Err(WriteError::Invalid("init does not accept --as".into()));
+        }
+        let board = board.as_deref().unwrap_or(".tasklode/boards/main");
+        return init(&root, board, &prefix, json);
+    }
     if actor.is_some()
         && matches!(
             command,
@@ -350,7 +361,11 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
                 emit(output::single_line(&format!("{id}: restored to {status}")))?;
             }
         }
-        Command::Serve { .. } | Command::Validate | Command::User(_) | Command::Priority(_) => {
+        Command::Init { .. }
+        | Command::Serve { .. }
+        | Command::Validate
+        | Command::User(_)
+        | Command::Priority(_) => {
             unreachable!()
         }
     }
@@ -417,6 +432,29 @@ fn read_body(body: Body) -> Result<Option<String>, WriteError> {
     };
     body.map(Some)
         .map_err(|e| WriteError::File(format!("{}: {e}", path.display())))
+}
+
+fn init(root: &Path, board: &str, prefix: &str, json: bool) -> Result<ExitCode, WriteError> {
+    let Some(created) = Config::init(root, board, prefix)? else {
+        report_error(&format!(
+            "{} already exists",
+            root.join(".tasklode/config.yml").display()
+        ));
+        return Ok(ExitCode::from(2));
+    };
+    let next = ["tasklode validate", "tasklode serve"];
+    if json {
+        emit(json!({ "board": board, "created": created, "next": next }))?;
+    } else {
+        for path in created {
+            emit(format!(
+                "Created {}",
+                output::single_line(&path.to_string_lossy())
+            ))?;
+        }
+        emit("Next, run `tasklode validate` and `tasklode serve` from the repository root.")?;
+    }
+    Ok(ExitCode::SUCCESS)
 }
 
 fn validate(root: &Path, json: bool) -> Result<ExitCode, WriteError> {

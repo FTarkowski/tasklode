@@ -17,10 +17,12 @@
 ```
 
 - A **board** is a folder of task files (default) or a filter defined in `config.yml` (e.g. "all tasks with tag `infra` under `notes/`").
-- `config.yml` may point boards at folders outside `.tasklode/` so existing notes can be adopted without moving them.
+- A board path in `config.yml` is relative to the repository root. It may point outside `.tasklode/` and must resolve inside the repository. Absolute paths and paths with a `..` component are rejected. Tasklode reads and edits the files where they are. [Decision 0011](decisions/0011-files-stay-in-place.md)
 - File name: `<ID>-<slug>.md`. The **ID in frontmatter is authoritative**; the file name is only a convenience. Renaming a task title does not have to rename the file (configurable).
 
 ## 2. A task file
+
+Tasklode scans Markdown files directly in the board folder. Markdown without YAML frontmatter, without a top-level `type` key, or with a type other than `task` is an ordinary note and is skipped. A file that declares `type: task` and fails validation is reported as invalid.
 
 ```markdown
 ---
@@ -99,7 +101,7 @@ The MVP card panel can replace the whole Markdown body when the user explicitly 
 1. Change only the keys that were edited; keep the order of all other keys, comments and formatting in the frontmatter.
 2. Rewrite the body only on an explicit body edit. Section-specific operations change only the section being edited.
 3. Write atomically (temporary file + rename) and refuse the write if the file changed since it was read (version check by content hash).
-4. An invalid file (bad YAML, unknown status, duplicate ID) is shown on the board with a diagnostic and is **read-only** until fixed. Other cards keep working.
+4. An invalid task file (bad YAML, unknown status, duplicate ID) is shown on the board with a diagnostic and is **read-only** until fixed. Other cards keep working.
 
 ## 6. `config.yml` (sketch)
 

@@ -14,12 +14,16 @@ const TL6: &str = "TL-6-broken-file.md";
 struct Repo(PathBuf);
 
 impl Repo {
-    fn demo() -> Self {
+    fn empty() -> Self {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         let id = NEXT.fetch_add(1, Ordering::Relaxed);
         let dir = std::env::temp_dir().join(format!("tasklode-cli-{}-{id}", std::process::id()));
         fs::create_dir(&dir).unwrap();
-        let repo = Self(dir);
+        Self(dir)
+    }
+
+    fn demo() -> Self {
+        let repo = Self::empty();
         copy(
             Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/demo")),
             &repo.0,
@@ -84,6 +88,126 @@ fn ids(cards: &Value) -> Vec<&str> {
         .iter()
         .map(|card| card["id"].as_str().unwrap())
         .collect()
+}
+
+#[test]
+fn initializes_defaults_and_refuses_to_replace_existing_config() {
+    let repo = Repo::empty();
+    let text = repo.text(&["init"]);
+    for expected in [
+        ".tasklode/config.yml",
+        ".tasklode/users.yml",
+        MAIN,
+        "tasklode validate",
+        "tasklode serve",
+    ] {
+        assert!(text.contains(expected), "{text}");
+    }
+    let config_file = repo.0.join(".tasklode/config.yml");
+    let before = fs::read_to_string(&config_file).unwrap();
+    assert!(before.starts_with("version: 1\n"));
+    let config = tasklode_core::Config::load(&repo.0).unwrap();
+    assert_eq!(config.id_prefix, "TL");
+    assert_eq!(config.done_statuses, ["done"]);
+    assert_eq!(config.priorities, ["critical", "high", "medium", "low"]);
+    assert_eq!(
+        config
+            .statuses
+            .iter()
+            .map(|s| s.id.as_str())
+            .collect::<Vec<_>>(),
+        ["todo", "in-progress", "review", "done"]
+    );
+    assert_eq!(config.boards.len(), 1);
+    assert_eq!(config.boards[0].id, "main");
+    assert_eq!(config.boards[0].path, Path::new(MAIN));
+    assert!(repo.0.join(MAIN).is_dir());
+    assert_eq!(
+        fs::read(repo.0.join(".tasklode/users.yml")).unwrap(),
+        b"users: []\n"
+    );
+
+    let out = repo.run(&["init", "--board", "other", "--json"]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(out.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&out.stderr).contains(".tasklode/config.yml already exists"));
+    assert_eq!(fs::read_to_string(config_file).unwrap(), before);
+    assert!(!repo.0.join("other").exists());
+}
+
+#[test]
+fn initializes_using_existing_notes_and_registry_in_place() {
+    let repo = Repo::empty();
+    let folder = "docs/notes # reference";
+    let board = repo.0.join(folder);
+    fs::create_dir_all(&board).unwrap();
+    let notes: [(&str, &[u8]); 2] = [
+        (
+            "plain.md",
+            b"\xef\xbb\xbf# A note\r\n\r\nNo trailing newline",
+        ),
+        (
+            "reference.md",
+            b"---\r\ntype: reference\r\n---\r\n# Reference\r\n",
+        ),
+    ];
+    for (name, bytes) in notes {
+        fs::write(board.join(name), bytes).unwrap();
+    }
+    fs::create_dir(repo.0.join(".tasklode")).unwrap();
+    let users_path = repo.0.join(".tasklode/users.yml");
+    let users = b"# Existing registry\r\nusers: []\r\n";
+    fs::write(&users_path, users).unwrap();
+
+    let root = repo.0.to_str().unwrap();
+    let out = repo
+        .command(&[
+            "--root", root, "init", "--board", folder, "--prefix", "DOC2", "--json",
+        ])
+        .current_dir(&board)
+        .output()
+        .unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(&success(out)).unwrap(),
+        json!({
+            "board": folder,
+            "created": [".tasklode/config.yml"],
+            "next": ["tasklode validate", "tasklode serve"]
+        })
+    );
+    let config = tasklode_core::Config::load(&repo.0).unwrap();
+    assert_eq!(config.id_prefix, "DOC2");
+    assert_eq!(config.boards[0].path, Path::new(folder));
+    assert_eq!(fs::read(&users_path).unwrap(), users);
+    assert_eq!(fs::read_dir(&board).unwrap().count(), notes.len());
+    for (name, bytes) in notes {
+        assert_eq!(fs::read(board.join(name)).unwrap(), bytes);
+    }
+    assert!(!repo.0.join(MAIN).exists());
+    assert_eq!(repo.text(&["validate"]), "ok: 0 tasks in 1 boards\n");
+}
+
+#[test]
+fn rejects_invalid_board_paths_before_creating_files() {
+    let repo = Repo::empty();
+    let absolute = repo.0.to_str().unwrap();
+    for folder in [
+        absolute,
+        "../notes",
+        "docs/../notes",
+        ".tasklode/config.yml/nested",
+        ".tasklode/users.tasklode-tmp",
+        #[cfg(windows)]
+        ".TASKLODE/USERS.YML",
+    ] {
+        let out = repo.run(&["init", "--board", folder]);
+        assert!(!out.status.success());
+        assert!(String::from_utf8_lossy(&out.stderr).contains("board `main`"));
+        assert!(!repo.0.join(".tasklode").exists());
+    }
+    let nested = "docs/todo";
+    repo.text(&["init", "--board", nested]);
+    assert!(repo.0.join(nested).is_dir());
 }
 
 #[test]
@@ -381,6 +505,62 @@ fn validates_the_demo_without_writing() {
     assert_eq!(
         repo.json(&["validate"]),
         json!({"ok": true, "tasks": 5, "problems": []})
+    );
+}
+
+#[test]
+fn lists_tasks_and_reports_only_broken_tasks_in_a_notes_folder() {
+    let repo = Repo::empty();
+    repo.text(&["init", "--board", "notes"]);
+    for (name, text) in [
+        ("plain.md", "# Plain note\n\ntype: task\n"),
+        ("empty.md", "---\n---\n"),
+        (
+            "metadata.md",
+            "---\ntitle: Note\nother: {type: task}\n---\n",
+        ),
+        ("reference.md", "---\ntype: reference\n---\n"),
+        ("malformed-note.md", "---\ntype: note\nmeta: [\n---\n"),
+        (
+            "unclosed-note.md",
+            "---\n\n# Starts with a horizontal rule\n",
+        ),
+        (
+            "task.md",
+            "---\n{type: task, id: TL-1, title: First, task_status: todo, created: 2026-12-10}\n---\n",
+        ),
+        ("broken-task.md", "---\ntype: task\n---\n"),
+        (
+            "malformed-task.md",
+            "---\n\"type\": 'task' # explicit\nmeta: [\n---\n",
+        ),
+        ("unclosed-task.md", "---\ntype: task\n"),
+    ] {
+        fs::write(repo.0.join("notes").join(name), text).unwrap();
+    }
+    fs::write(repo.0.join("notes/legacy.md"), b"# Caf\xe9\n").unwrap();
+    assert_eq!(ids(&repo.json(&["list"])), ["TL-1"]);
+    let out = repo.run(&["validate", "--json"]);
+    assert_eq!(out.status.code(), Some(1));
+    let data: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(data["tasks"], 1);
+    let problems = data["problems"].as_array().unwrap();
+    let paths = problems
+        .iter()
+        .map(|p| p["path"].as_str().unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        paths,
+        [
+            "notes/broken-task.md",
+            "notes/malformed-task.md",
+            "notes/unclosed-task.md"
+        ]
+    );
+    assert_eq!(problems[0]["error"], "missing `task_status`");
+    assert_eq!(
+        problems[2]["error"],
+        "frontmatter has no closing '---' line"
     );
 }
 

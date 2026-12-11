@@ -5,6 +5,7 @@ use std::fmt;
 mod board;
 mod edit;
 mod fingerprint;
+mod init;
 mod notes;
 mod preferences;
 mod priorities;

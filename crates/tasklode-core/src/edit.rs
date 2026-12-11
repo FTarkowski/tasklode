@@ -160,7 +160,7 @@ fn splice(
     }
 }
 
-fn key_colon(line: &str, key: &str) -> Option<usize> {
+pub(crate) fn key_colon(line: &str, key: &str) -> Option<usize> {
     let (spelling, rest) = line.split_once(':')?;
     let name = spelling.trim_end_matches([' ', '\t']);
     let name = name

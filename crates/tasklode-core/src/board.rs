@@ -2,12 +2,13 @@
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::io::ErrorKind;
+use std::path::{Component, Path, PathBuf};
 
 use saphyr::{LoadableYamlNode, Scalar, Yaml};
 use serde::Serialize;
 
-use crate::TaskFile;
+use crate::{ParseError, TaskFile, edit::key_colon};
 
 /// The parts of `.tasklode/config.yml` the board needs.
 #[derive(Debug, Clone, PartialEq)]
@@ -141,14 +142,14 @@ impl Config {
         let path = root.join(".tasklode/config.yml");
         fs::read_to_string(&path)
             .map_err(|e| e.to_string())
-            .and_then(|text| Self::parse(&text))
+            .and_then(|text| Self::parse(root, &text))
             .map_err(|error| Invalid {
                 path: path.display().to_string(),
                 error,
             })
     }
 
-    pub(crate) fn parse(text: &str) -> Result<Self, String> {
+    pub(crate) fn parse(root: &Path, text: &str) -> Result<Self, String> {
         let docs = Yaml::load_from_str(text).map_err(|e| e.to_string())?;
         let doc = docs.first().ok_or("empty file")?;
         let statuses = get(doc, "statuses")
@@ -170,10 +171,11 @@ impl Config {
             .ok_or("`boards` must be a list")?
             .iter()
             .map(|b| match (text_of(b, "id"), text_of(b, "path")) {
-                (Some(id), Some(path)) => Ok(BoardDef {
-                    id,
-                    path: path.into(),
-                }),
+                (Some(id), Some(path)) => {
+                    let path = PathBuf::from(path);
+                    resolve_board_path(root, &id, &path)?;
+                    Ok(BoardDef { id, path })
+                }
                 _ => Err("each board needs `id` and `path`".to_string()),
             })
             .collect::<Result<Vec<_>, _>>()?;
@@ -259,7 +261,22 @@ impl Config {
         };
         let mut paths: Vec<PathBuf> = paths
             .filter_map(|entry| match entry {
-                Ok(entry) => Some(entry.path()),
+                Ok(entry) => {
+                    let path = entry.path();
+                    if path.extension().is_none_or(|x| x != "md") {
+                        return None;
+                    }
+                    let kind = entry.file_type().ok()?;
+                    (kind.is_file()
+                        || (kind.is_symlink()
+                            && path.is_file()
+                            && path
+                                .canonicalize()
+                                .ok()
+                                .zip(root.canonicalize().ok())
+                                .is_some_and(|(file, root)| file.starts_with(root))))
+                    .then_some(path)
+                }
                 Err(e) => {
                     invalid.push(Invalid {
                         path: def.path.display().to_string(),
@@ -268,7 +285,6 @@ impl Config {
                     None
                 }
             })
-            .filter(|p| p.extension().is_some_and(|x| x == "md") && p.is_file())
             .collect();
         paths.sort();
         for path in paths {
@@ -276,11 +292,19 @@ impl Config {
             let rel = rel
                 .to_string_lossy()
                 .replace(std::path::MAIN_SEPARATOR, "/");
-            match fs::read_to_string(&path)
+            match fs::read(&path)
                 .map_err(|e| e.to_string())
-                .and_then(|text| self.card(rel.clone(), &text))
-            {
-                Ok(card) => cards.push(card),
+                .and_then(|bytes| match str::from_utf8(&bytes) {
+                    Ok(text) => self.scan_card(rel.clone(), text),
+                    Err(error) => {
+                        match self.scan_card(rel.clone(), &String::from_utf8_lossy(&bytes)) {
+                            Ok(None) => Ok(None),
+                            _ => Err(error.to_string()),
+                        }
+                    }
+                }) {
+                Ok(Some(card)) => cards.push(card),
+                Ok(None) => {}
                 Err(error) => invalid.push(Invalid { path: rel, error }),
             }
         }
@@ -399,9 +423,43 @@ impl Config {
             .first()
             .filter(|d| d.is_mapping())
             .ok_or("frontmatter is not a mapping")?;
-        if text_of(doc, "type").as_deref() != Some("task") {
+        if !is_task(doc) {
             return Err("`type` must be `task`".into());
         }
+        self.card_from_yaml(path, doc)
+    }
+
+    fn scan_card(&self, path: String, text: &str) -> Result<Option<Card>, String> {
+        let file = match TaskFile::parse(text) {
+            Ok(file) => file,
+            Err(ParseError::MissingFrontmatter) => return Ok(None),
+            Err(error @ ParseError::UnclosedFrontmatter) => {
+                let yaml = text.split_once('\n').map_or("", |(_, yaml)| yaml);
+                let declared = match Yaml::load_from_str(yaml) {
+                    Ok(docs) => docs.first().is_some_and(is_task),
+                    Err(_) => declares_task_in_broken_yaml(yaml),
+                };
+                return if declared {
+                    Err(error.to_string())
+                } else {
+                    Ok(None)
+                };
+            }
+        };
+        match Yaml::load_from_str(file.frontmatter()) {
+            Ok(docs) => docs
+                .first()
+                .filter(|doc| is_task(doc))
+                .map(|doc| self.card_from_yaml(path, doc).map(|(card, _)| card))
+                .transpose(),
+            Err(error) if declares_task_in_broken_yaml(file.frontmatter()) => {
+                Err(error.to_string())
+            }
+            Err(_) => Ok(None),
+        }
+    }
+
+    fn card_from_yaml(&self, path: String, doc: &Yaml) -> Result<(Card, String), String> {
         let required = |key: &str| text_of(doc, key).ok_or(format!("missing `{key}`"));
         let status = required(&self.status_field)?;
         if !self.statuses.iter().any(|s| s.id == status) {
@@ -433,6 +491,47 @@ impl Config {
         };
         Ok((card, created))
     }
+}
+
+pub(crate) fn resolve_board_path(root: &Path, id: &str, path: &Path) -> Result<PathBuf, String> {
+    let error = |why: &str| format!("board `{id}` path `{}`: {why}", path.display());
+    if path.as_os_str().is_empty()
+        || path
+            .components()
+            .any(|c| !matches!(c, Component::Normal(_) | Component::CurDir))
+    {
+        return Err(error("use a repository-relative folder without `..`"));
+    }
+    let relative: PathBuf = path.components().collect();
+    let target = root.join(relative);
+    let root = root.canonicalize().map_err(|e| error(&e.to_string()))?;
+    // shortcut: validate links at load time, use directory handles if paths must be safe against concurrent symlink swaps.
+    for ancestor in target.ancestors() {
+        match fs::symlink_metadata(ancestor) {
+            Ok(_) => {
+                let resolved = ancestor.canonicalize().map_err(|e| error(&e.to_string()))?;
+                if !resolved.starts_with(&root) {
+                    return Err(error("folder resolves outside the repository"));
+                }
+                return Ok(resolved.join(target.strip_prefix(ancestor).unwrap()));
+            }
+            Err(e) if e.kind() == ErrorKind::NotFound => {}
+            Err(e) => return Err(error(&e.to_string())),
+        }
+    }
+    Err(error("repository folder no longer exists"))
+}
+
+fn is_task(doc: &Yaml) -> bool {
+    text_of(doc, "type").as_deref() == Some("task")
+}
+
+fn declares_task_in_broken_yaml(yaml: &str) -> bool {
+    // shortcut: recover standalone top-level type declarations, add YAML error recovery if malformed files use multiline declarations.
+    yaml.lines().any(|line| {
+        key_colon(line, "type").is_some()
+            && Yaml::load_from_str(line).is_ok_and(|docs| docs.first().is_some_and(is_task))
+    })
 }
 
 pub(crate) fn duplicate_ids<'a>(
@@ -619,25 +718,86 @@ mod tests {
     const CONFIG: &str = "statuses: [todo, done]\nboards:\n  - id: main\n    path: b\n";
 
     fn card(text: &str) -> Result<Card, String> {
-        Config::parse(CONFIG).unwrap().card("x.md".into(), text)
+        parse_config(CONFIG).unwrap().card("x.md".into(), text)
+    }
+
+    fn parse_config(text: &str) -> Result<Config, String> {
+        Config::parse(Path::new("."), text)
     }
 
     #[test]
     fn parses_config_with_default_status_field() {
-        let c = Config::parse(CONFIG).unwrap();
+        let c = parse_config(CONFIG).unwrap();
         let ids: Vec<_> = c.statuses.iter().map(|s| s.id.as_str()).collect();
         assert_eq!(ids, ["todo", "done"]);
         assert_eq!(c.statuses[0].name, "todo");
         assert_eq!(c.boards[0].path, PathBuf::from("b"));
         assert_eq!(c.status_field, "task_status");
         let mapped = format!("{CONFIG}fields:\n  status: state\n");
-        assert_eq!(Config::parse(&mapped).unwrap().status_field, "state");
-        assert!(Config::parse("boards: []").is_err());
+        assert_eq!(parse_config(&mapped).unwrap().status_field, "state");
+        assert!(parse_config("boards: []").is_err());
+    }
+
+    #[test]
+    fn config_paths_are_relative_to_the_repository() {
+        let repo = crate::tempdir::Dir::new();
+        let config = |path: &str| {
+            Config::parse(
+                &repo.0,
+                &format!(
+                    "statuses: [todo]\nboards: [{{id: project, path: {}}}]",
+                    crate::settings::quote(path)
+                ),
+            )
+        };
+        let absolute = repo.0.to_str().unwrap();
+        for path in [absolute, "../docs", "docs/../notes"] {
+            assert!(config(path).unwrap_err().contains("board `project`"));
+        }
+        #[cfg(windows)]
+        for path in [
+            r"C:notes",
+            r"\notes",
+            r"docs\..\notes",
+            r"\\server\share\notes",
+        ] {
+            assert!(config(path).unwrap_err().contains("board `project`"));
+        }
+        assert_eq!(
+            config("docs/notes").unwrap().boards[0].path,
+            Path::new("docs/notes")
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn board_paths_cannot_follow_links_outside_the_repository() {
+        use std::os::unix::fs::symlink;
+
+        let repo = crate::tempdir::Dir::new();
+        let outside = crate::tempdir::Dir::new();
+        symlink(&outside.0, repo.0.join("external")).unwrap();
+        symlink(outside.0.join("missing"), repo.0.join("dangling")).unwrap();
+        fs::create_dir(repo.0.join("notes")).unwrap();
+        symlink("notes", repo.0.join("alias")).unwrap();
+        for path in ["external", "external/new", "dangling/"] {
+            assert!(
+                resolve_board_path(&repo.0, "main", Path::new(path)).is_err(),
+                "{path}"
+            );
+        }
+        let task =
+            "---\ntype: task\nid: TL-1\ntitle: Task\ntask_status: todo\ncreated: 2026-12-10\n---\n";
+        fs::write(outside.0.join("task.md"), task).unwrap();
+        symlink(outside.0.join("task.md"), repo.0.join("notes/task.md")).unwrap();
+        let config = Config::parse(&repo.0, &CONFIG.replace("path: b", "path: alias")).unwrap();
+        let board = config.load_board(&repo.0, "main").unwrap();
+        assert!(board.cards.is_empty() && board.invalid.is_empty());
     }
 
     #[test]
     fn parses_status_mappings() {
-        let c = Config::parse(
+        let c = parse_config(
             "statuses:\n  - todo\n  - id: doing\n    name: In progress\n    color: \"#E5A50A\"\n\
              \x20   description: Being worked on\nboards: []\n",
         )
@@ -651,7 +811,7 @@ mod tests {
             "statuses: [a, a]\nboards: []",
             "statuses: [{name: x}]\nboards: []",
         ] {
-            assert!(Config::parse(bad).is_err(), "{bad}");
+            assert!(parse_config(bad).is_err(), "{bad}");
         }
     }
 
