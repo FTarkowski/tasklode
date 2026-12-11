@@ -4,7 +4,7 @@ import { useSortable } from '@dnd-kit/react/sortable'
 import { archiveColumn, archiveTask, copyTask, deleteStatus, moveStatus, openTaskFile } from './api.ts'
 import type { Board, BoardColumn as Column, Card, CardMove, MoveDirection } from './api.ts'
 import ActionMenu from './ActionMenu.tsx'
-import { localDate, statusStyle, taskNumber } from './cardDisplay.ts'
+import { localDate, statusStyle, syncPriorityPulse, taskNumber } from './cardDisplay.ts'
 import { dropSlot, resolveCardMove } from './cardMove.ts'
 import { opensCard, withUrlParam } from './cardPanel.ts'
 import ColumnEditor from './ColumnEditor.tsx'
@@ -31,7 +31,7 @@ function CardContent({ card, today, hiddenFields }: { card: Card; today: string;
           <span className="card-number" title={card.id}>{taskNumber(card.id)}</span>
         </span>
         {card.priority && !hiddenFields.includes('priority') && (
-          <span className="priority" data-priority={card.priority}>
+          <span className="priority" data-priority={card.priority} onAnimationStart={syncPriorityPulse}>
             <span className="visually-hidden">Priority: </span>
             {card.priority}
           </span>

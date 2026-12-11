@@ -1,6 +1,6 @@
 import { useId, useMemo, useRef, useState } from 'react'
 import type { Board } from './api.ts'
-import { formatUpdated, localDate, statusStyle, taskNumber } from './cardDisplay.ts'
+import { formatUpdated, localDate, statusStyle, syncPriorityPulse, taskNumber } from './cardDisplay.ts'
 import { opensCard } from './cardPanel.ts'
 import DueDate from './DueDate.tsx'
 import { createCardFilter } from './filter.ts'
@@ -120,7 +120,9 @@ export default function TableView({ board, query, sort, hiddenFields, highlighte
                 )}
                 {!hiddenFields.includes('priority') && (
                   <td title={card.priority ?? undefined}>
-                    {card.priority && <span className="priority" data-priority={card.priority}>{card.priority}</span>}
+                    {card.priority && (
+                      <span className="priority" data-priority={card.priority} onAnimationStart={syncPriorityPulse}>{card.priority}</span>
+                    )}
                   </td>
                 )}
                 {!hiddenFields.includes('assignees') && <td title={assignees || undefined}>{assignees}</td>}

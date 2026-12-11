@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react'
+import type { AnimationEvent, CSSProperties } from 'react'
 import type { BoardColumn } from './api.ts'
 
 const updatedDateFormat = new Intl.DateTimeFormat('en-US', {
@@ -10,6 +10,15 @@ const updatedDateFormat = new Intl.DateTimeFormat('en-US', {
 export function taskNumber(id: string): string {
   const number = id.match(/-(\d+)$/)?.[1]
   return number ? `#${number}` : id
+}
+
+export function syncPriorityPulse(event: AnimationEvent<HTMLSpanElement>) {
+  if (event.animationName !== 'priority-pulse') return
+  for (const animation of event.currentTarget.getAnimations({ subtree: true })) {
+    if (animation instanceof CSSAnimation && animation.animationName === 'priority-pulse') {
+      animation.startTime = 0
+    }
+  }
 }
 
 export function formatUpdated(value: string, now = Date.now()): string {
