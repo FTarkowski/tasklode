@@ -41,6 +41,27 @@ flowchart LR
 - **Yours to shape.** Columns, priorities, areas, members (people and agents) and the ID prefix are edited in the UI or in `config.yml`.
 - **One binary.** Written in Rust, with the web UI built in. Runs locally on `127.0.0.1` with a strict Content Security Policy.
 
+## Screenshots
+
+<table>
+  <tr>
+    <td><img src="docs/assets/table.png" alt="Table view with number, title, area, status, priority, assignees, tags and due columns"></td>
+    <td><img src="docs/assets/task-editor.png" alt="Task editor with body, notes, status, area, priority, assignees, tags and due date"></td>
+  </tr>
+  <tr>
+    <td align="center">Table view</td>
+    <td align="center">Task editor</td>
+  </tr>
+  <tr>
+    <td><img src="docs/assets/members.png" alt="Settings window listing people and agents as members"></td>
+    <td></td>
+  </tr>
+  <tr>
+    <td align="center">People and agents as members</td>
+    <td></td>
+  </tr>
+</table>
+
 ## A task on disk
 
 ```markdown
