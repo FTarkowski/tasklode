@@ -555,6 +555,25 @@ button.danger-action {
   flex: none;
 }
 
+.column-add-task > button {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  inline-size: 100%;
+  border-color: transparent;
+}
+
+.columns[data-dragging='true'] .column-add-task {
+  visibility: hidden;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .column:not(:hover):not(:focus-within) .column-add-task > button {
+    opacity: 0;
+  }
+}
+
 .card-slot[data-shift='true'] > .card {
   transform: translateY(8px);
 }

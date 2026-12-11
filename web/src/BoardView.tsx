@@ -233,6 +233,14 @@ function BoardColumn({
           />
         ))}
         <li className="drop-tail" role="presentation" aria-hidden="true" data-drop-line={dropIndex === count} />
+        {!locked && (
+          <li className="column-add-task">
+            <button type="button" aria-haspopup="dialog" aria-label={`Add task below cards in ${name}`}
+              onClick={(event) => setDialog({ kind: 'task', trigger: event.currentTarget })}>
+              <PlusIcon /> Add task
+            </button>
+          </li>
+        )}
       </ul>
       {dialog?.kind === 'edit' && (
         <ColumnEditor column={column} trigger={dialog.trigger} onSaved={onSaved} onClose={() => setDialog(undefined)} />
