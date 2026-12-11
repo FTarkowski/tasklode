@@ -227,7 +227,7 @@ function BoardColumn({
   }
 
   return (
-    <section className="column" style={statusStyle(column.color)}>
+    <section className="column" data-column-id={column.id} tabIndex={-1} aria-label={name} style={statusStyle(column.color)}>
       <header className="column-heading">
         <div className="column-title">
           <span className="status-dot" aria-hidden="true" />
@@ -410,6 +410,7 @@ export default function BoardView({
     }
   }
 
+  const hoveredColumn = useRef<string | undefined>(undefined)
   const pointerType = useRef('')
   const firstClick = useRef<string | null>(null)
   const instructionsId = useId()
@@ -468,6 +469,32 @@ export default function BoardView({
     >
       <div className="columns" ref={boardRef} role="region" aria-label={`Board columns: ${board.id}`}
         tabIndex={-1} data-dragging={preview !== null} onScrollCapture={updateAfterScroll}
+        onPointerMove={(event) => {
+          if (event.target instanceof Element) {
+            hoveredColumn.current = event.target.closest<HTMLElement>('[data-column-id]')?.dataset.columnId
+          }
+        }}
+        onPointerLeave={() => { hoveredColumn.current = undefined }}
+        onKeyDown={(event) => {
+          if (event.key === 'Tab') hoveredColumn.current = undefined
+          if (event.defaultPrevented || event.repeat || !event.ctrlKey || event.altKey || event.shiftKey ||
+            preview || !(event.target instanceof Element) ||
+            event.target.closest('input, textarea, select, [contenteditable], dialog, [popover]') ||
+            window.getSelection()?.toString()) return
+
+          const key = event.key.toLowerCase()
+          if (key === 'c' && selectedId && board.cards.some(({ id }) => id === selectedId)) {
+            event.preventDefault()
+            copyFile(selectedId)
+          }
+          if (key === 'v' && copiedId && !disabled) {
+            const status = hoveredColumn.current ?? event.target.closest<HTMLElement>('[data-column-id]')?.dataset.columnId
+            if (status && !hidden.includes(status) && board.columns.some(({ id }) => id === status)) {
+              event.preventDefault()
+              void pasteFile(status)
+            }
+          }
+        }}
         onPointerDownCapture={(event) => {
           pointerType.current = event.pointerType
           resetPointerDrag()
@@ -477,6 +504,7 @@ export default function BoardView({
             event.target.closest('[data-card-id], button, dialog, [popover]')) return
           firstClick.current = null
           setSelectedId(null)
+          event.target.closest<HTMLElement>('[data-column-id]')?.focus({ preventScroll: true })
         }}
       >
         {board.columns.map((column, index) => !hidden.includes(column.id) && (
