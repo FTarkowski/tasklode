@@ -1,15 +1,16 @@
 import { BoardIcon, TableIcon } from './icons.tsx'
+import { t } from './i18n/index.ts'
 
 const views = [
-  { value: 'board', label: 'Board', Icon: BoardIcon },
-  { value: 'table', label: 'Table', Icon: TableIcon },
+  { value: 'board', label: t('view.board'), Icon: BoardIcon },
+  { value: 'table', label: t('view.table'), Icon: TableIcon },
 ] as const
 
 export type View = (typeof views)[number]['value']
 
 export default function ViewTabs({ id, view, onChange }: { id: string; view: View; onChange: (view: View) => void }) {
   return (
-    <div className="view-tabs" role="tablist" aria-label="Board views">
+    <div className="view-tabs" role="tablist" aria-label={t('view.tabs')}>
       {views.map(({ value, label, Icon }, index) => (
         <button
           key={value}

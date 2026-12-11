@@ -64,6 +64,7 @@
 
 ## Later / ideas
 
+- UI translations (language switcher)
 - View options: alternative board column grouping, swimlanes, table grouping, multi-field sorting, numeric column totals, quick filters by field values, and saved named views
 - Adapters: adopt existing Obsidian/OKF vaults in place; import from GitHub Issues, Backlog.md, YAML/CSV
 - Timeline / roadmap view, weekly report generation

@@ -61,7 +61,7 @@ Use **Manage areas** beside the edit lock to add, rename, or delete areas. Renam
 
 ### Card actions and copies
 
-The board card's **⋯** button has a transparent background and a visible keyboard focus ring. It appears beside the task number on hover or keyboard focus and stays visible on touch. It offers **Open file**, **Copy file path**, **Copy link**, **Copy file**, move actions and **Archive**. Move actions place the card at either end of its column or at the bottom of another column. Archiving asks for confirmation.
+The board card's **⋯** button has a transparent background and a visible keyboard focus ring. It appears beside the task number on hover or keyboard focus and stays visible on touch. **Edit** is first and shows the Enter shortcut. It opens the same window as a double-click and opens it in view-only mode when editing is locked. The menu also offers **Open file**, **Copy file path**, **Copy link**, **Copy file**, move actions and **Archive**. Move actions place the card at either end of its column or at the bottom of another column. Archiving asks for confirmation.
 
 **Copy file** remembers the source card in the current Board view. **Paste file** in a column's menu creates a new Markdown file in the board folder and gives it that column's status and a fresh ID. The title ends in ` - Copy`, then ` - Copy (2)` and so on when the destination already has the previous title. Each paste copies the current source body, tags, assignees and other task data. The copy has a new creation date and no rank or update timestamp.
 
@@ -160,3 +160,9 @@ Columns (status dot) use a palette name or any `#rrggbb` value ([decision 0009](
 | `purple` | `#be8bff` | `#7030bc` | `#ab7df8` | `#8250df` |
 
 The system font stack is `-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif`. The base uses 14 px with 1.5 line height. Card titles and column names use weight 600 and the primary text color. Card metadata uses 12 px and the muted text color.
+
+## 3. Text and translations
+
+UI messages live in `web/src/i18n/en.ts`. Call `t('card.menu.edit')` with a catalog key. Pass values for named placeholders as an object, for example `{ count, name }`. Use `.one` and `.other` keys for plural messages. Keep repository data, server error text, and the Tasklode name as supplied. `npm run lint` checks JSX for inline text and reports unused catalog keys.
+
+To add a language, create a matching catalog with the same keys and placeholders. Select the catalog and date locale in `web/src/i18n/index.ts`, add any plural forms the language needs, and update the plural selection and the document’s `lang` attribute.

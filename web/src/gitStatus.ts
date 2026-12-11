@@ -1,5 +1,7 @@
+import { t } from './i18n/index.ts'
+
 export function taskCommitMessage(paths: string[], idPrefix: string | null): string {
-  if (idPrefix === null) return 'Update tasks'
+  if (idPrefix === null) return t('git.suggestedMessage')
   const prefix = idPrefix + '-'
   // shortcut: infer IDs from conventional file names; read frontmatter if adopted names need suggestions.
   const ids = new Set(paths.flatMap((path) => {
@@ -9,5 +11,5 @@ export function taskCommitMessage(paths: string[], idPrefix: string | null): str
     return number ? [prefix + number] : []
   }))
   const sorted = [...ids].sort((a, b) => a.localeCompare(b, 'en', { numeric: true }))
-  return sorted.length ? `Update tasks: ${sorted.join(', ')}` : 'Update tasks'
+  return sorted.length ? t('git.suggestedMessageWithIds', { ids: sorted.join(', ') }) : t('git.suggestedMessage')
 }

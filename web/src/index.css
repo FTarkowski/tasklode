@@ -655,6 +655,13 @@ button:disabled {
   cursor: default;
 }
 
+.action-menu kbd {
+  float: inline-end;
+  margin-inline-start: 8px;
+  color: var(--muted);
+  font: inherit;
+}
+
 .action-menu button:focus-visible {
   outline-offset: -2px;
 }

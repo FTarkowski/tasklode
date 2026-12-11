@@ -2,6 +2,7 @@ import { createTask } from './api.ts'
 import type { Board, BoardColumn } from './api.ts'
 import AssigneePicker from './AssigneePicker.tsx'
 import EditorDialog from './EditorDialog.tsx'
+import { t } from './i18n/index.ts'
 
 export default function TaskEditor({
   board, column, trigger, onCreated, onClose,
@@ -14,7 +15,7 @@ export default function TaskEditor({
 }) {
   async function save(data: FormData) {
     const title = String(data.get('title')).trim()
-    if (!title) throw new Error('Enter a task title.')
+    if (!title) throw new Error(t('task.titleRequired'))
 
     const priority = data.get('priority')?.toString()
     const area = data.get('area')?.toString()
@@ -38,37 +39,37 @@ export default function TaskEditor({
   return (
     <EditorDialog
       trigger={trigger}
-      title="New task"
-      submitLabel="Create task"
-      pendingLabel="Creating…"
+      title={t('task.new')}
+      submitLabel={t('task.create')}
+      pendingLabel={t('task.creating')}
       onSubmit={save}
       onClose={onClose}
     >
       <label className="editor-field">
-        Title
+        {t('field.title')}
         <input data-initial-focus name="title" required />
       </label>
       {!!board.areas?.length && (
         <label className="editor-field">
-          Area
+          {t('field.area')}
           <select name="area" defaultValue="">
-            <option value="">None</option>
+            <option value="">{t('common.none')}</option>
             {board.areas.map((area) => <option key={area} value={area}>{area}</option>)}
           </select>
         </label>
       )}
       {board.priorities.length > 0 && (
         <label className="editor-field">
-          Priority
+          {t('field.priority')}
           <select name="priority" defaultValue="">
-            <option value="">None</option>
+            <option value="">{t('common.none')}</option>
             {board.priorities.map((priority) => <option key={priority} value={priority}>{priority}</option>)}
           </select>
         </label>
       )}
       {board.users.length > 0 && (
         <fieldset>
-          <legend>Assignees</legend>
+          <legend>{t('field.assignees')}</legend>
           <AssigneePicker>
             {board.users.map(({ id }) => (
               <label key={id}><input type="checkbox" name="assignees" value={id} />{id}</label>
@@ -77,15 +78,15 @@ export default function TaskEditor({
         </fieldset>
       )}
       <label className="editor-field">
-        Tags
-        <input name="tags" placeholder="Comma-separated tags" />
+        {t('field.tags')}
+        <input name="tags" placeholder={t('task.tagsHint')} />
       </label>
       <label className="editor-field">
-        Due
+        {t('field.due')}
         <input name="due" type="date" />
       </label>
       <label className="editor-field">
-        Description
+        {t('field.description')}
         <textarea name="description" rows={3} />
       </label>
     </EditorDialog>

@@ -1,6 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { useBackdropDismiss } from './useBackdropDismiss.ts'
+import { t } from './i18n/index.ts'
 
 export default function EditorDialog({
   trigger, title, submitLabel, pendingLabel, danger, description, children, onSubmit, onClose, afterSubmitFocus,
@@ -68,7 +69,7 @@ export default function EditorDialog({
       await onSubmit(data)
       close(true)
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : 'The request could not be completed.')
+      setError(failure instanceof Error ? failure.message : t('request.incomplete'))
     } finally {
       setSaving(false)
     }
@@ -92,7 +93,7 @@ export default function EditorDialog({
         {children && <fieldset className="editor-content" disabled={saving}>{children}</fieldset>}
         {error && <p ref={errorRef} className="editor-error" role="alert" tabIndex={-1}>{error}</p>}
         <div className="editor-actions">
-          <button type="button" disabled={saving} data-initial-focus={!children || undefined} onClick={() => close()}>Cancel</button>
+          <button type="button" disabled={saving} data-initial-focus={!children || undefined} onClick={() => close()}>{t('common.cancel')}</button>
           <button className={danger ? 'danger-action' : 'save-column'} type="submit" disabled={saving}>
             {saving ? pendingLabel : submitLabel}
           </button>

@@ -1,3 +1,5 @@
+import { t } from './i18n/index.ts'
+
 export interface BoardSummary {
   id: string
 }
@@ -119,12 +121,12 @@ async function request(path: string, options: RequestInit): Promise<Response> {
   const response = await fetch(path, options)
 
   if (response.headers.get('Content-Type')?.startsWith('text/html')) {
-    throw new RequestError(response.status, 'The API returned a web page. Rebuild and restart the Tasklode server, then reload this page.')
+    throw new RequestError(response.status, t('request.html'))
   }
 
   if (!response.ok) {
     const message = (await response.text()).trim()
-    throw new RequestError(response.status, message || `Request failed (HTTP ${response.status}).`)
+    throw new RequestError(response.status, message || t('request.httpError', { status: response.status }))
   }
 
   return response

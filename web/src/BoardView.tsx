@@ -14,6 +14,7 @@ import { createCardFilter } from './filter.ts'
 import { MoreIcon, PlusIcon } from './icons.tsx'
 import TaskEditor from './TaskEditor.tsx'
 import { boardPlugins, boardSensors, useBoardDrag } from './useBoardDrag.ts'
+import { t } from './i18n/index.ts'
 
 function CardContent({ card, today, hiddenFields }: { card: Card; today: string; hiddenFields: string[] }) {
   const details = [
@@ -32,8 +33,8 @@ function CardContent({ card, today, hiddenFields }: { card: Card; today: string;
         </span>
         {card.priority && !hiddenFields.includes('priority') && (
           <span className="priority" data-priority={card.priority} onAnimationStart={syncPriorityPulse}>
-            <span className="visually-hidden">Priority: </span>
-            {card.priority}
+            <span className="visually-hidden">{t('card.priority', { priority: card.priority })}</span>
+            <span aria-hidden="true">{card.priority}</span>
           </span>
         )}
       </div>
@@ -87,12 +88,12 @@ function TaskCard({ boardId, locked, columns, columnCards, onMove, onArchived, o
       await action()
       if (success) setFeedback({ text: success })
     } catch (error) {
-      setFeedback({ text: error instanceof Error ? error.message : 'The action failed.', error: true })
+      setFeedback({ text: error instanceof Error ? error.message : t('card.actionError'), error: true })
     }
   }
 
   async function archive() {
-    if (archiving.current || !window.confirm(`Archive ${card.id}? It disappears from the board; the file stays.`)) return
+    if (archiving.current || !window.confirm(t('card.archiveConfirm', { id: card.id }))) return
     archiving.current = true
     try {
       await fileAction(async () => {
@@ -107,11 +108,11 @@ function TaskCard({ boardId, locked, columns, columnCards, onMove, onArchived, o
   const first = columnCards[0]?.id
   const last = columnCards.at(-1)?.id
   const moveActions = locked ? [] : [
-    { label: 'Position', actions: [
-      { label: 'Move to top', disabled: disabled || first === card.id, run: () => void onMove({ id: card.id, status: card.status, before: first ?? null }) },
-      { label: 'Move to bottom', disabled: disabled || last === card.id, run: () => void onMove({ id: card.id, status: card.status, before: null }) },
+    { label: t('menu.position'), actions: [
+      { label: t('card.menu.moveTop'), disabled: disabled || first === card.id, run: () => void onMove({ id: card.id, status: card.status, before: first ?? null }) },
+      { label: t('card.menu.moveBottom'), disabled: disabled || last === card.id, run: () => void onMove({ id: card.id, status: card.status, before: null }) },
     ] },
-    { label: 'Move to column', actions: columns.filter(({ id }) => id !== card.status).map(({ id, name }) => ({
+    { label: t('card.menu.moveColumn'), actions: columns.filter(({ id }) => id !== card.status).map(({ id, name }) => ({
       id, label: name, disabled, run: () => void onMove({ id: card.id, status: id, before: null }),
     })) },
   ].filter(({ actions }) => actions.length > 0)
@@ -148,17 +149,18 @@ function TaskCard({ boardId, locked, columns, columnCards, onMove, onArchived, o
       </div>
       {!placeholder && (
         <div className="card-actions">
-          <ActionMenu label={`Actions for ${card.id}`} className="icon-button" groups={[
+          <ActionMenu label={t('card.menu.forCard', { id: card.id })} className="icon-button" groups={[
             { actions: [
-              ...(!locked ? [{ label: 'Open file', run: () => void fileAction(() => openTaskFile(boardId, card.id)) }] : []),
-              { label: 'Copy file', run: () => onCopy(card.id) },
-              { label: 'Copy file path', run: () => void fileAction(() => navigator.clipboard.writeText(card.path), 'File path copied') },
-              { label: 'Copy link', run: () => void fileAction(
-                () => navigator.clipboard.writeText(withUrlParam(location.href, 'card', card.id).href), 'Link copied',
+              { label: t('card.menu.edit'), shortcut: t('shortcut.enter'), run: (trigger) => onActivate(card.id, trigger, 0) },
+              ...(!locked ? [{ label: t('card.menu.openFile'), run: () => void fileAction(() => openTaskFile(boardId, card.id)) }] : []),
+              { label: t('card.menu.copyFile'), run: () => onCopy(card.id) },
+              { label: t('card.menu.copyPath'), run: () => void fileAction(() => navigator.clipboard.writeText(card.path), t('card.feedback.pathCopied')) },
+              { label: t('card.menu.copyLink'), run: () => void fileAction(
+                () => navigator.clipboard.writeText(withUrlParam(location.href, 'card', card.id).href), t('card.feedback.linkCopied'),
               ) },
             ] },
             ...moveActions,
-            ...(!locked ? [{ actions: [{ label: 'Archive', danger: true, disabled, run: () => void archive() }] }] : []),
+            ...(!locked ? [{ actions: [{ label: t('card.menu.archive'), danger: true, disabled, run: () => void archive() }] }] : []),
           ]}>
             <MoreIcon />
           </ActionMenu>
@@ -208,7 +210,7 @@ function BoardColumn({
   const { ref } = useDroppable({ id: `column:${column.id}`, accept: 'card', disabled: dragDisabled })
   const overLimit = limit !== null && count > limit
   const dialog = locked ? undefined : openDialog
-  const hideAction = { label: 'Hide from view', run: onHide }
+  const hideAction = { label: t('column.menu.hide'), run: onHide }
   if (locked && openDialog) setDialog(undefined)
 
   useLayoutEffect(() => {
@@ -225,7 +227,7 @@ function BoardColumn({
       moveTrigger.current = trigger
       onSaved()
     } catch (failure) {
-      setMoveError(failure instanceof Error ? failure.message : 'Could not move column.')
+      setMoveError(failure instanceof Error ? failure.message : t('column.moveError'))
     } finally {
       setMoving(false)
     }
@@ -238,33 +240,31 @@ function BoardColumn({
           <span className="status-dot" aria-hidden="true" />
           <h2 title={name}>{name}</h2>
           <span className={overLimit ? 'count over-limit' : 'count'}>
-            {count}
-            {limit === null ? (
-              <span className="visually-hidden">{count === 1 ? ' task' : ' tasks'}</span>
-            ) : (
-              <>
-                <span aria-hidden="true">/{limit}</span>
-                <span className="visually-hidden"> of {limit} tasks{overLimit && ', over limit'}</span>
-              </>
-            )}
+            <span aria-hidden="true">{count}{limit !== null && `/${limit}`}</span>
+            <span className="visually-hidden">
+              {limit === null
+                ? t(count === 1 ? 'column.count.one' : 'column.count.other', { count })
+                : t(limit === 1 ? 'column.limitedCount.one' : 'column.limitedCount.other', { count, limit })}
+              {overLimit && t('column.overLimit')}
+            </span>
           </span>
           <div className="column-actions">
             <ActionMenu
-              label={`Actions for column: ${name}`}
+              label={t('column.menu.forColumn', { name })}
               className="icon-button"
-              groups={locked ? [{ label: 'Column', actions: [hideAction] }] : [
-                { label: 'Column', actions: [
-                  { label: 'Edit details', run: (trigger) => setDialog({ kind: 'edit', trigger }) },
+              groups={locked ? [{ label: t('column.menu.group'), actions: [hideAction] }] : [
+                { label: t('column.menu.group'), actions: [
+                  { label: t('column.menu.edit'), run: (trigger) => setDialog({ kind: 'edit', trigger }) },
                   hideAction,
-                  { label: 'Delete', danger: true, run: (trigger) => setDialog({ kind: 'delete', trigger }) },
+                  { label: t('common.delete'), danger: true, run: (trigger) => setDialog({ kind: 'delete', trigger }) },
                 ] },
-                { label: 'Items', actions: [
-                  ...(onPaste ? [{ label: 'Paste file', run: onPaste }] : []),
-                  { label: 'Archive all', disabled: cards.length === 0, run: (trigger) => setDialog({ kind: 'archive', trigger }) },
+                { label: t('column.menu.items'), actions: [
+                  ...(onPaste ? [{ label: t('column.menu.paste'), run: onPaste }] : []),
+                  { label: t('column.menu.archiveAll'), disabled: cards.length === 0, run: (trigger) => setDialog({ kind: 'archive', trigger }) },
                 ] },
-                { label: 'Position', actions: [
-                  { label: 'Move left', disabled: moving || index === 0, run: (trigger) => void move('left', trigger) },
-                  { label: 'Move right', disabled: moving || index === board.columns.length - 1, run: (trigger) => void move('right', trigger) },
+                { label: t('menu.position'), actions: [
+                  { label: t('column.menu.moveLeft'), disabled: moving || index === 0, run: (trigger) => void move('left', trigger) },
+                  { label: t('column.menu.moveRight'), disabled: moving || index === board.columns.length - 1, run: (trigger) => void move('right', trigger) },
                 ] },
               ]}
             >
@@ -275,8 +275,8 @@ function BoardColumn({
                 className="icon-button"
                 type="button"
                 aria-haspopup="dialog"
-                aria-label={`Add task to ${name}`}
-                title={`Add task to ${name}`}
+                aria-label={t('column.addTaskTo', { name })}
+                title={t('column.addTaskTo', { name })}
                 onClick={(event) => setDialog({ kind: 'task', trigger: event.currentTarget })}
               >
                 <PlusIcon />
@@ -289,7 +289,7 @@ function BoardColumn({
         </p>
         {moveError && <p className="editor-error" role="alert">{moveError}</p>}
       </header>
-      <ul ref={ref} className="cards" role="list" aria-label={`${name} tasks`} tabIndex={-1}
+      <ul ref={ref} className="cards" role="list" aria-label={t('column.tasks', { name })} tabIndex={-1}
         data-drop-column={column.id} data-column-name={name}
       >
         {visibleCards.map((card, cardIndex) => (
@@ -322,9 +322,9 @@ function BoardColumn({
         <li className="drop-tail" role="presentation" aria-hidden="true" data-drop-line={dropIndex === count} />
         {!locked && (
           <li className="column-add-task">
-            <button type="button" aria-haspopup="dialog" aria-label={`Add task below cards in ${name}`}
+            <button type="button" aria-haspopup="dialog" aria-label={t('column.addTaskBelow', { name })}
               onClick={(event) => setDialog({ kind: 'task', trigger: event.currentTarget })}>
-              <PlusIcon /> Add task
+              <PlusIcon /> {t('column.addTask')}
             </button>
           </li>
         )}
@@ -338,10 +338,10 @@ function BoardColumn({
       {dialog?.kind === 'archive' && (
         <EditorDialog
           trigger={dialog.trigger}
-          title="Archive all tasks?"
-          description={`Archive ${cards.length} ${cards.length === 1 ? 'task' : 'tasks'} in ${name}?`}
-          submitLabel="Archive all"
-          pendingLabel="Archiving…"
+          title={t('archive.confirmTitle')}
+          description={t(cards.length === 1 ? 'archive.confirm.one' : 'archive.confirm.other', { count: cards.length, name })}
+          submitLabel={t('column.menu.archiveAll')}
+          pendingLabel={t('archive.archiving')}
           onSubmit={async () => {
             await archiveColumn(board.id, column.id)
             onSaved()
@@ -352,10 +352,10 @@ function BoardColumn({
       {dialog?.kind === 'delete' && (
         <EditorDialog
           trigger={dialog.trigger}
-          title="Delete column?"
-          description={`Delete the ${name} column?`}
-          submitLabel="Delete column"
-          pendingLabel="Deleting…"
+          title={t('column.deleteTitle')}
+          description={t('column.confirmDelete', { name })}
+          submitLabel={t('column.delete')}
+          pendingLabel={t('common.deleting')}
           danger
           onSubmit={async () => {
             await deleteStatus(column.id)
@@ -400,7 +400,7 @@ export default function BoardView({
 
   function copyFile(id: string) {
     setCopiedId(id)
-    setClipboardMessage({ text: `${id} ready to paste` })
+    setClipboardMessage({ text: t('card.readyToPaste', { id }) })
   }
 
   async function pasteFile(status: string) {
@@ -409,9 +409,9 @@ export default function BoardView({
     try {
       const task = await copyTask(board.id, copiedId, status)
       onSaved(task.id)
-      setClipboardMessage({ text: `Created ${task.id}` })
+      setClipboardMessage({ text: t('card.pasteSuccess', { id: task.id }) })
     } catch (error) {
-      setClipboardMessage({ text: error instanceof Error ? error.message : 'Could not paste task.', error: true })
+      setClipboardMessage({ text: error instanceof Error ? error.message : t('card.pasteError'), error: true })
     } finally {
       pasting.current = false
     }
@@ -503,7 +503,7 @@ export default function BoardView({
         dragHandlers.onDragStart(event, manager)
       }}
     >
-      <div className="columns" ref={boardRef} role="region" aria-label={`Board columns: ${board.id}`}
+      <div className="columns" ref={boardRef} role="region" aria-label={t('board.columns', { id: board.id })}
         tabIndex={-1} data-dragging={preview !== null} onScrollCapture={updateAfterScroll}
         onPointerMove={(event) => {
           if (event.target instanceof Element) {
@@ -551,7 +551,7 @@ export default function BoardView({
         ))}
         {!locked && (
           <button className="add-column" type="button" aria-haspopup="dialog" onClick={(event) => setAddTrigger(event.currentTarget)}>
-            <PlusIcon /> Add column
+            <PlusIcon /> {t('column.add')}
           </button>
         )}
         {!locked && addTrigger && <ColumnEditor trigger={addTrigger} onSaved={onSaved} onClose={() => setAddTrigger(undefined)} />}
@@ -569,7 +569,7 @@ export default function BoardView({
         )}
       </DragOverlay>
       <p className="visually-hidden" id={instructionsId}>
-        Press Enter to open this card. Press Space to pick it up. Use the arrow keys to move it. Press Space or Enter to drop it, or Escape to cancel.
+        {t('board.dragInstructions')}
       </p>
       <p className="visually-hidden" role="status" aria-live="polite" aria-atomic="true">{announcement}</p>
     </DragDropProvider>

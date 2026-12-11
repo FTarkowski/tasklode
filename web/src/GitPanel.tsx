@@ -2,6 +2,7 @@ import { useEffect, useId, useState } from 'react'
 import { commitTasks, getGit } from './api.ts'
 import type { GitStatus } from './api.ts'
 import { taskCommitMessage } from './gitStatus.ts'
+import { t } from './i18n/index.ts'
 
 export default function GitPanel({ refresh, locked, offline }: {
   refresh: number
@@ -29,7 +30,7 @@ export default function GitPanel({ refresh, locked, offline }: {
     }, (error: unknown) => {
       if (controller.signal.aborted) return
       setStatus(undefined)
-      setReadError(error instanceof Error ? error.message : 'Git status could not be read.')
+      setReadError(error instanceof Error ? error.message : t('git.readError'))
     })
     return () => controller.abort()
   }, [refresh, opened, committing, offline])
@@ -43,7 +44,7 @@ export default function GitPanel({ refresh, locked, offline }: {
       setDraft(undefined)
       setStatus(undefined)
     } catch (error) {
-      setCommitError(error instanceof Error ? error.message : 'The commit could not be created.')
+      setCommitError(error instanceof Error ? error.message : t('git.commitError'))
     } finally {
       setCommitting(false)
     }
@@ -52,36 +53,41 @@ export default function GitPanel({ refresh, locked, offline }: {
   return (
     <>
       <button className="git-trigger" type="button" popoverTarget={panelId}
-        aria-label={status ? `Git status: ${status.branch}, ${dirty ? 'changed files' : 'clean'}, ${status.ahead} ahead, ${status.behind} behind` : 'Git status'}
+        aria-label={status ? t('git.summary', {
+          branch: status.branch,
+          state: dirty ? t('git.state.dirty') : t('git.state.clean'),
+          ahead: status.ahead,
+          behind: status.behind,
+        }) : t('git.status')}
         onClick={() => setOpened((value) => value + 1)}>
         {dirty && <span className="status-dot" aria-hidden="true" />}
-        <span className="git-branch">{status?.branch ?? 'Git'}</span>
+        <span className="git-branch">{status?.branch ?? t('git.label')}</span>
         {status && <span className="git-counts" aria-hidden="true">↑{status.ahead} ↓{status.behind}</span>}
       </button>
       <section id={panelId} className="git-panel" popover="auto" aria-labelledby={headingId}>
-        <h2 id={headingId}>Git status</h2>
-        {!status && <p role="status">{readError || (offline ? 'Server offline.' : 'Loading Git status…')}</p>}
+        <h2 id={headingId}>{t('git.status')}</h2>
+        {!status && <p role="status">{readError || (offline ? t('git.offline') : t('git.loading'))}</p>}
         {status && (
           <>
-            <h3>Changed files</h3>
+            <h3>{t('git.changedFiles')}</h3>
             {dirty ? <ul className="git-files">
               {status.dirty.map((path, index) => <li key={index}>{path}</li>)}
-            </ul> : <p>No changes under .tasklode/.</p>}
-            <h3>Last commit</h3>
+            </ul> : <p>{t('git.noChanges')}</p>}
+            <h3>{t('git.lastCommit')}</h3>
             {status.last_commit ? <>
               <p>{status.last_commit.subject}</p>
               <p className="git-commit-meta"><code title={status.last_commit.hash}>{status.last_commit.hash.slice(0, 7)}</code>
                 {' · '}{status.last_commit.author}{' · '}<time dateTime={status.last_commit.date}>{status.last_commit.date.slice(0, 10)}</time>
               </p>
-            </> : <p>No commits yet.</p>}
+            </> : <p>{t('git.noCommits')}</p>}
             {!locked && dirty && (
               <form className="git-commit-form" onSubmit={(event) => {
                 event.preventDefault()
                 void commit()
               }}>
-                <label htmlFor={`${panelId}-message`}>Commit message</label>
+                <label htmlFor={`${panelId}-message`}>{t('git.message')}</label>
                 <input id={`${panelId}-message`} value={message} onChange={(event) => setDraft(event.target.value)} disabled={committing} />
-                <button type="submit" disabled={committing || offline || !message.trim()}>{committing ? 'Committing…' : 'Commit'}</button>
+                <button type="submit" disabled={committing || offline || !message.trim()}>{committing ? t('git.committing') : t('git.commit')}</button>
               </form>
             )}
           </>

@@ -7,6 +7,7 @@ import { createCardFilter } from './filter.ts'
 import { SortIcon } from './icons.tsx'
 import { nextTableSort, sortTableCards, tableFieldLabels, tableFields } from './tableSort.ts'
 import type { TableSort } from './tableSort.ts'
+import { t } from './i18n/index.ts'
 
 export default function TableView({ board, query, sort, hiddenFields, highlightedId, onSortChange, onClearFilter, onOpenCard }: {
   board: Board
@@ -35,8 +36,8 @@ export default function TableView({ board, query, sort, hiddenFields, highlighte
   if (cards.length === 0) {
     return (
       <div className="notice table-empty">
-        <p role="status">No tasks match the filter</p>
-        <button type="button" onClick={onClearFilter}>Clear filter</button>
+        <p role="status">{t('table.noMatches')}</p>
+        <button type="button" onClick={onClearFilter}>{t('filter.clear')}</button>
       </div>
     )
   }
@@ -45,7 +46,7 @@ export default function TableView({ board, query, sort, hiddenFields, highlighte
     <div className="table-scroll">
       <table className="task-table">
         <caption className="visually-hidden">
-          Tasks. Sort using the column headers.
+          {t('table.caption')}
         </caption>
         <colgroup>
           {fields.map((field) => <col key={field} className={`table-col-${field}`} />)}
@@ -139,7 +140,7 @@ export default function TableView({ board, query, sort, hiddenFields, highlighte
         </tbody>
       </table>
       <p id={instructionsId} className="visually-hidden">
-        Use the up and down arrow keys to select a task. Press Enter to open it.
+        {t('table.instructions')}
       </p>
     </div>
   )

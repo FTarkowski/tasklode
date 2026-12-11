@@ -4,6 +4,7 @@ import type { Board, Card } from './api.ts'
 import { formatUpdated, localDate } from './cardDisplay.ts'
 import { createCardFilter } from './filter.ts'
 import { useBackdropDismiss } from './useBackdropDismiss.ts'
+import { t } from './i18n/index.ts'
 
 export default function ArchiveDialog({ board, fingerprint, locked, focusFilter, onRestored }: {
   board: Board
@@ -40,7 +41,7 @@ export default function ArchiveDialog({ board, fingerprint, locked, focusFilter,
       setLoadError(undefined)
     }).catch((failure: unknown) => {
       if (request.signal.aborted) return
-      setLoadError(failure instanceof Error ? failure.message : 'The request could not be completed.')
+      setLoadError(failure instanceof Error ? failure.message : t('request.incomplete'))
     })
     return () => request.abort()
   }, [boardId, fingerprint, open])
@@ -65,7 +66,7 @@ export default function ArchiveDialog({ board, fingerprint, locked, focusFilter,
       await restoreTask(boardId, id)
       close(id)
     } catch (failure) {
-      setRestoreError(failure instanceof Error ? failure.message : 'The request could not be completed.')
+      setRestoreError(failure instanceof Error ? failure.message : t('request.incomplete'))
     } finally {
       setRestoring(undefined)
     }
@@ -87,7 +88,7 @@ export default function ArchiveDialog({ board, fingerprint, locked, focusFilter,
             setOpen(true)
           }}
         >
-          Archived <span>{board.archived_count}</span>
+          {t('archive.toggle')} <span>{board.archived_count}</span>
         </button>
       )}
       {open && (
@@ -102,15 +103,15 @@ export default function ArchiveDialog({ board, fingerprint, locked, focusFilter,
           }}
         >
           <div className="editor-content">
-            <h2 id={headingId}>Archived tasks</h2>
+            <h2 id={headingId}>{t('archive.title')}</h2>
             <label className="editor-field">
-              Filter archived tasks
+              {t('archive.filter')}
               <input ref={filterRef} type="search" value={query} onChange={(event) => setQuery(event.target.value)} />
             </label>
-            {loadError && <p className="editor-error" role="alert">Could not load archived tasks. {loadError}</p>}
-            {!cards && !loadError && <p role="status">Loading archived tasks…</p>}
+            {loadError && <p className="editor-error" role="alert">{t('archive.loadError', { error: loadError })}</p>}
+            {!cards && !loadError && <p role="status">{t('archive.loading')}</p>}
             {matches?.length === 0 && (
-              <p role="status">{cards?.length ? 'No archived tasks match the filter.' : 'No archived tasks.'}</p>
+              <p role="status">{cards?.length ? t('archive.noMatches') : t('archive.empty')}</p>
             )}
             {matches && matches.length > 0 && (
               <ul className="archive-list">
@@ -121,27 +122,27 @@ export default function ArchiveDialog({ board, fingerprint, locked, focusFilter,
                       <div className="archive-task-details">
                         <span>{board.columns.find(({ id }) => id === card.status)?.name ?? card.status}</span>
                         {card.updated && (
-                          <time dateTime={card.updated} title={card.updated}>Archived {formatUpdated(card.updated)}</time>
+                          <time dateTime={card.updated} title={card.updated}>{t('archive.archivedAt', { date: formatUpdated(card.updated) })}</time>
                         )}
                       </div>
                     </div>
                     {!locked && (
                       <button
                         type="button"
-                        aria-label={`Restore ${card.id}`}
+                        aria-label={t('archive.restoreTask', { id: card.id })}
                         aria-disabled={Boolean(restoring)}
                         onClick={() => void restore(card.id)}
                       >
-                        {restoring === card.id ? 'Restoring…' : 'Restore'}
+                        {restoring === card.id ? t('archive.restoring') : t('archive.restore')}
                       </button>
                     )}
                   </li>
                 ))}
               </ul>
             )}
-            {restoreError && <p className="editor-error" role="alert">Could not restore task. {restoreError}</p>}
+            {restoreError && <p className="editor-error" role="alert">{t('archive.restoreError', { error: restoreError })}</p>}
             <div className="editor-actions">
-              <button type="button" disabled={Boolean(restoring)} onClick={() => close()}>Close</button>
+              <button type="button" disabled={Boolean(restoring)} onClick={() => close()}>{t('common.close')}</button>
             </div>
           </div>
         </dialog>

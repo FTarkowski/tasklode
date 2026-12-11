@@ -1,20 +1,21 @@
 import type { Board, Card } from './api.ts'
 import { taskNumber } from './cardDisplay.ts'
+import { t } from './i18n/index.ts'
 
 export const tableFields = ['id', 'title', 'area', 'status', 'priority', 'assignees', 'tags', 'due', 'updated'] as const
 export type TableField = (typeof tableFields)[number]
 export type TableSort = TableField | `-${TableField}` | null
 
 export const tableFieldLabels: Record<TableField, string> = {
-  id: 'Number',
-  area: 'Area',
-  title: 'Title',
-  status: 'Status',
-  priority: 'Priority',
-  assignees: 'Assignees',
-  tags: 'Tags',
-  due: 'Due',
-  updated: 'Updated',
+  id: t('field.number'),
+  area: t('field.area'),
+  title: t('field.title'),
+  status: t('field.status'),
+  priority: t('field.priority'),
+  assignees: t('field.assignees'),
+  tags: t('field.tags'),
+  due: t('field.due'),
+  updated: t('field.updated'),
 }
 
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })

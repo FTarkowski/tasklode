@@ -8,6 +8,7 @@ import { useBackdropDismiss } from './useBackdropDismiss.ts'
 import { bodyPatch, editDraft, fieldPatch, withUrlParam } from './cardPanel.ts'
 import type { TaskDraft } from './cardPanel.ts'
 import { CloseIcon, MoreIcon } from './icons.tsx'
+import { t } from './i18n/index.ts'
 
 function PlainMarkdown({ children }: { children?: string | null }) {
   return <div className="markdown-plain">{children}</div>
@@ -17,12 +18,13 @@ function PlainMarkdown({ children }: { children?: string | null }) {
 const Markdown = lazy(() => import('react-markdown').catch(() => ({ default: PlainMarkdown })))
 
 type Field = keyof TaskFields | 'body' | 'note'
+const noteLimit = 500
 
 function MarkdownPreview({ task, notes = false }: { task: TaskDetails; notes?: boolean }) {
   const range = task.notes
   const text = !range ? task.body : notes ? task.body.slice(range.content_start, range.end)
     : task.body.slice(0, range.start) + task.body.slice(range.end)
-  const empty = notes ? 'No notes yet.' : 'No body yet.'
+  const empty = notes ? t('card.notes.empty') : t('card.body.empty')
   if (notes && !range) return <p>{empty}</p>
   if (!text.trim()) return <p>{empty}</p>
   // Task text is untrusted. Drop raw HTML, unsafe URLs and remote images.
@@ -53,7 +55,7 @@ function Property({ label, children }: { label: string; children: ReactNode }) {
 }
 
 function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : 'The request could not be completed.'
+  return error instanceof Error ? error.message : t('request.incomplete')
 }
 
 function keepFocus(event: KeyboardEvent<HTMLDialogElement>) {
@@ -168,15 +170,15 @@ export default function CardPanel({
   async function copy(text: string) {
     try {
       await navigator.clipboard.writeText(text)
-      setCopyStatus({ text: 'Copied' })
+      setCopyStatus({ text: t('card.feedback.copied') })
     } catch {
-      setCopyStatus({ text: 'Could not copy' })
+      setCopyStatus({ text: t('card.feedback.copyError') })
     }
   }
 
   async function runAction(next: 'open' | 'archive') {
     if (locked || missing || action || saving) return
-    if (next === 'archive' && !window.confirm(`Archive ${id}? It disappears from the board; the file stays.`)) return
+    if (next === 'archive' && !window.confirm(t('card.archiveConfirm', { id }))) return
     if (next === 'archive') reading.current?.abort()
     setAction(next)
     setActionError('')
@@ -199,7 +201,7 @@ export default function CardPanel({
   }
 
   function focusDraft() {
-    const control = body !== null ? 'textarea:enabled' : 'input[aria-label="Title"]:enabled'
+    const control = body !== null ? 'textarea:enabled' : '.card-title-form input:enabled'
     const target = dialogRef.current?.querySelector<HTMLElement>(control) ?? closeRef.current
     target?.focus({ preventScroll: true })
   }
@@ -223,44 +225,44 @@ export default function CardPanel({
           {path && <span className="card-file-path" title={path}>{path}</span>}
           {copyStatus && <span className="card-copy-status" role="status">{copyStatus.text}</span>}
         </div>
-        <ActionMenu label="Card actions" className="icon-button" groups={[
+        <ActionMenu label={t('card.menu.label')} className="icon-button" groups={[
           { actions: [
-            { label: 'Copy ID', run: () => void copy(id) },
-            { label: 'Copy link', run: () => void copy(withUrlParam(location.href, 'card', id).href) },
-            ...(path ? [{ label: 'Copy file path', run: () => void copy(path) }] : []),
+            { label: t('card.menu.copyId'), run: () => void copy(id) },
+            { label: t('card.menu.copyLink'), run: () => void copy(withUrlParam(location.href, 'card', id).href) },
+            ...(path ? [{ label: t('card.menu.copyPath'), run: () => void copy(path) }] : []),
             ...(!locked && !missing && task ? [
-              { label: 'Open in editor', disabled: action !== null || saving !== null, run: () => void runAction('open') },
-              { label: 'Archive', danger: true, disabled: action !== null || saving !== null, run: () => void runAction('archive') },
+              { label: t('card.menu.openEditor'), disabled: action !== null || saving !== null, run: () => void runAction('open') },
+              { label: t('card.menu.archive'), danger: true, disabled: action !== null || saving !== null, run: () => void runAction('archive') },
             ] : []),
           ] },
         ]}>
           <MoreIcon />
         </ActionMenu>
-        <button ref={closeRef} type="button" className="icon-button" aria-label="Close card details" title="Close card details"
+        <button ref={closeRef} type="button" className="icon-button" aria-label={t('card.close')} title={t('card.close')}
           disabled={saving === 'body' || saving === 'note'} onClick={requestClose}>
           <CloseIcon />
         </button>
       </header>
       {confirmClose && (
         <div className="card-panel-discard" role="group" aria-labelledby={discardId}>
-          <p id={discardId}>Discard changes?</p>
+          <p id={discardId}>{t('card.discardConfirm')}</p>
           <div className="editor-actions">
             <button ref={keepEditingRef} type="button" onClick={() => {
               setConfirmClose(false)
               focusDraft()
-            }}>Keep editing</button>
-            <button type="button" className="danger-action" onClick={onClose}>Discard</button>
+            }}>{t('card.keepEditing')}</button>
+            <button type="button" className="danger-action" onClick={onClose}>{t('common.discard')}</button>
           </div>
         </div>
       )}
-      <div className="card-panel-content" role="region" aria-label="Task content" tabIndex={0}>
-        {result === null && <p role="status">Loading task…</p>}
-        {missing && <p className="card-panel-conflict" role="status">This task no longer exists</p>}
+      <div className="card-panel-content" role="region" aria-label={t('card.content')} tabIndex={0}>
+        {result === null && <p role="status">{t('card.loading')}</p>}
+        {missing && <p className="card-panel-conflict" role="status">{t('card.missing')}</p>}
         {actionError && <p className="card-panel-conflict" role="alert">{actionError}</p>}
         {result?.error && (
           <div className="card-panel-conflict">
             <p role="alert">{result.error}</p>
-            <button type="button" disabled={saving !== null || action !== null} onClick={reloadTask}>Reload</button>
+            <button type="button" disabled={saving !== null || action !== null} onClick={reloadTask}>{t('common.reload')}</button>
           </div>
         )}
         {task && <CardDetails key={reload} task={task} board={board} locked={locked} disabled={missing || action !== null}
@@ -314,7 +316,7 @@ function CardDetails({ task, board, locked, disabled, body, onBodyChange, title,
   const restoreFocus = useRef<{ control: HTMLElement | null; field: Field } | null>(null)
   const editingBody = body !== null
   const stale = failure?.stale === true
-  const noteTooLong = Array.from(note).length > 500
+  const noteTooLong = Array.from(note).length > noteLimit
 
   useLayoutEffect(() => {
     if (stale) reloadRef.current?.focus()
@@ -367,7 +369,7 @@ function CardDetails({ task, board, locked, disabled, body, onBodyChange, title,
   }
 
   function feedback(field: Field) {
-    if (saving === field) return <small className="card-field-feedback" role="status">Saving…</small>
+    if (saving === field) return <small className="card-field-feedback" role="status">{t('common.saving')}</small>
     if (failure?.field === field && !stale) return <small className="card-field-feedback editor-error" role="alert">{failure.message}</small>
   }
 
@@ -381,45 +383,45 @@ function CardDetails({ task, board, locked, disabled, body, onBodyChange, title,
     <>
       {(stale || changedOnDisk) && !disabled && (
         <div className="card-panel-conflict">
-          <p role={stale ? 'alert' : 'status'}>This task changed on disk</p>
+          <p role={stale ? 'alert' : 'status'}>{t('card.changedOnDisk')}</p>
           <div className="editor-actions">
-            <button ref={reloadRef} type="button" disabled={saving !== null} onClick={onReload}>Reload</button>
-            {!stale && <button type="button" disabled={saving !== null} onClick={onKeepEditing}>Keep editing</button>}
+            <button ref={reloadRef} type="button" disabled={saving !== null} onClick={onReload}>{t('common.reload')}</button>
+            {!stale && <button type="button" disabled={saving !== null} onClick={onKeepEditing}>{t('card.keepEditing')}</button>}
           </div>
         </div>
       )}
       <fieldset className="card-panel-fields" disabled={disabled || saving !== null || stale}>
-        <legend className="visually-hidden">Task details</legend>
+        <legend className="visually-hidden">{t('card.details')}</legend>
         {locked ? <h3 className="card-panel-title">{task.title}</h3> : (
           <form className="card-title-form" onSubmit={(event) => {
             event.preventDefault()
             if (title !== undefined) saveField('title', title.trim(), () => onTitleChange(null))
           }}>
-            <input ref={titleRef} className="card-panel-title" aria-label="Title" value={title ?? task.title}
+            <input ref={titleRef} className="card-panel-title" aria-label={t('field.title')} value={title ?? task.title}
               onChange={(event) => {
                 if (failure?.field === 'title' && !stale) setFailure(null)
                 onTitleChange(event.target.value)
               }} />
-            {title !== undefined && <button type="submit" className="card-panel-save">Save</button>}
+            {title !== undefined && <button type="submit" className="card-panel-save">{t('common.save')}</button>}
             {failure?.field === 'title' && !stale
               ? <p className="card-title-error" role="alert">{failure.message}</p>
               : feedback('title')}
           </form>
         )}
         <div className="card-properties">
-          <Property label="Status">
+          <Property label={t('field.status')}>
             {locked ? board.columns.find(({ id }) => id === task.status)?.name ?? task.status : (
-              <select aria-label="Status" value={task.status} onChange={(event) => saveField('status', event.target.value)}>
+              <select aria-label={t('field.status')} value={task.status} onChange={(event) => saveField('status', event.target.value)}>
                 {board.columns.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
               </select>
             )}
             {feedback('status')}
           </Property>
           {(task.area || !!board.areas?.length) && (
-            <Property label="Area">
-              {locked ? task.area ?? 'None' : (
-                <select aria-label="Area" value={task.area ?? ''} onChange={(event) => saveField('area', event.target.value || null)}>
-                  <option value="">None</option>
+            <Property label={t('field.area')}>
+              {locked ? task.area ?? t('common.none') : (
+                <select aria-label={t('field.area')} value={task.area ?? ''} onChange={(event) => saveField('area', event.target.value || null)}>
+                  <option value="">{t('common.none')}</option>
                   {task.area && !board.areas?.includes(task.area) && <option value={task.area}>{task.area}</option>}
                   {board.areas?.map((area) => <option key={area} value={area}>{area}</option>)}
                 </select>
@@ -427,19 +429,19 @@ function CardDetails({ task, board, locked, disabled, body, onBodyChange, title,
               {feedback('area')}
             </Property>
           )}
-          <Property label="Priority">
-            {locked ? task.priority ?? 'None' : (
-              <select aria-label="Priority" value={task.priority ?? ''} onChange={(event) => saveField('priority', event.target.value || null)}>
-                <option value="">None</option>
+          <Property label={t('field.priority')}>
+            {locked ? task.priority ?? t('common.none') : (
+              <select aria-label={t('field.priority')} value={task.priority ?? ''} onChange={(event) => saveField('priority', event.target.value || null)}>
+                <option value="">{t('common.none')}</option>
                 {task.priority && !board.priorities.includes(task.priority) && <option value={task.priority}>{task.priority}</option>}
                 {board.priorities.map((priority) => <option key={priority} value={priority}>{priority}</option>)}
               </select>
             )}
             {feedback('priority')}
           </Property>
-          <Property label="Assignees">
-            {locked || board.users.length === 0 ? task.assignees.join(', ') || 'None' : (
-              <AssigneePicker value={task.assignees.join(', ') || 'None'}>
+          <Property label={t('field.assignees')}>
+            {locked || board.users.length === 0 ? task.assignees.join(', ') || t('common.none') : (
+              <AssigneePicker value={task.assignees.join(', ') || t('common.none')}>
                 {board.users.map(({ id }) => (
                   <label key={id}>
                     <input type="checkbox" checked={task.assignees.includes(id)} onChange={(event) => {
@@ -453,14 +455,14 @@ function CardDetails({ task, board, locked, disabled, body, onBodyChange, title,
             )}
             {feedback('assignees')}
           </Property>
-          <Property label="Tags">
+          <Property label={t('field.tags')}>
             {task.tags.length > 0 && (
-              <ul className="card-tags" aria-label="Tags">
+              <ul className="card-tags" aria-label={t('field.tags')}>
                 {task.tags.map((label, index) => (
                   <li key={JSON.stringify([label, index])}>
                     {label}
                     {!locked && (
-                      <button type="button" aria-label={`Remove tag ${label}`}
+                      <button type="button" aria-label={t('card.tag.remove', { tag: label })}
                         onClick={() => saveField('tags', task.tags.filter((_, position) => position !== index))}>
                         <CloseIcon />
                       </button>
@@ -469,33 +471,33 @@ function CardDetails({ task, board, locked, disabled, body, onBodyChange, title,
                 ))}
               </ul>
             )}
-            {locked ? task.tags.length === 0 && 'None' : (
+            {locked ? task.tags.length === 0 && t('common.none') : (
               <form className="card-field-actions" onSubmit={(event) => { event.preventDefault(); addTag() }}>
-                <input ref={tagRef} aria-label="New tag" placeholder="Add tag" value={tag} onChange={(event) => setTag(event.target.value)} />
-                <button type="submit" disabled={!tag.trim()}>Add</button>
+                <input ref={tagRef} aria-label={t('card.tag.new')} placeholder={t('card.tag.add')} value={tag} onChange={(event) => setTag(event.target.value)} />
+                <button type="submit" disabled={!tag.trim()}>{t('common.add')}</button>
               </form>
             )}
             {feedback('tags')}
           </Property>
-          <Property label="Due">
-            {locked ? task.due ?? 'None' : (
+          <Property label={t('field.due')}>
+            {locked ? task.due ?? t('common.none') : (
               <div className="card-field-actions">
-                <input ref={dueRef} type="date" aria-label="Due date" value={task.due ?? ''} onChange={(event) => {
+                <input ref={dueRef} type="date" aria-label={t('card.due.label')} value={task.due ?? ''} onChange={(event) => {
                   if (event.target.value) saveField('due', event.target.value)
                 }} />
-                {task.due && <button type="button" onClick={() => saveField('due', null)}>Clear</button>}
+                {task.due && <button type="button" onClick={() => saveField('due', null)}>{t('common.clear')}</button>}
               </div>
             )}
             {feedback('due')}
           </Property>
-          <Property label="Created"><time dateTime={task.created}>{task.created}</time></Property>
-          <Property label="Updated">{task.updated ? <time dateTime={task.updated}>{task.updated}</time> : '—'}</Property>
+          <Property label={t('field.created')}><time dateTime={task.created}>{task.created}</time></Property>
+          <Property label={t('field.updated')}>{task.updated ? <time dateTime={task.updated}>{task.updated}</time> : '—'}</Property>
         </div>
         <section className="card-body">
           <header>
-            <h3>Body</h3>
+            <h3>{t('card.body.title')}</h3>
             {!locked && !editingBody && (
-              <button ref={bodyEditRef} type="button" onClick={() => onBodyChange(task.body.replace(/\r\n/g, '\n'))}>Edit</button>
+              <button ref={bodyEditRef} type="button" onClick={() => onBodyChange(task.body.replace(/\r\n/g, '\n'))}>{t('card.body.edit')}</button>
             )}
           </header>
           {!locked && body !== null ? (
@@ -505,10 +507,10 @@ function CardDetails({ task, board, locked, disabled, body, onBodyChange, title,
               if (patch) void save('body', patch, () => onBodyChange(null))
               else onBodyChange(null)
             }}>
-              <textarea ref={bodyRef} aria-label="Task body" value={body} onChange={(event) => onBodyChange(event.target.value)} />
+              <textarea ref={bodyRef} aria-label={t('card.body.label')} value={body} onChange={(event) => onBodyChange(event.target.value)} />
               <div className="editor-actions">
-                <button type="button" onClick={() => onBodyChange(null)}>Cancel</button>
-                <button type="submit" className="card-panel-save">Save</button>
+                <button type="button" onClick={() => onBodyChange(null)}>{t('common.cancel')}</button>
+                <button type="submit" className="card-panel-save">{t('common.save')}</button>
               </div>
             </form>
           ) : (
@@ -518,7 +520,7 @@ function CardDetails({ task, board, locked, disabled, body, onBodyChange, title,
           )}
           {feedback('body')}
           <section className="card-notes">
-            <h3>Notes</h3>
+            <h3>{t('card.notes.title')}</h3>
             <div className="markdown"><MarkdownPreview task={task} notes /></div>
             {!locked && (
               <form className="card-note-form" onSubmit={(event) => {
@@ -526,13 +528,13 @@ function CardDetails({ task, board, locked, disabled, body, onBodyChange, title,
                 if (editingBody || noteTooLong || !note.trim()) return
                 void save('note', { version: task.version, text: note }, () => setNote(''))
               }}>
-                <input ref={noteRef} aria-label="Add a note" placeholder="Add a note" value={note}
+                <input ref={noteRef} aria-label={t('card.notes.placeholder')} placeholder={t('card.notes.placeholder')} value={note}
                   onChange={(event) => setNote(event.target.value)} />
-                <button type="submit" disabled={editingBody || noteTooLong || !note.trim()}>Add note</button>
+                <button type="submit" disabled={editingBody || noteTooLong || !note.trim()}>{t('card.notes.add')}</button>
               </form>
             )}
-            {!locked && editingBody && <small className="card-field-feedback">Save or cancel the body edit to add a note.</small>}
-            {!locked && noteTooLong && <small className="editor-error" role="status">Use at most 500 characters.</small>}
+            {!locked && editingBody && <small className="card-field-feedback">{t('card.notes.editingBody')}</small>}
+            {!locked && noteTooLong && <small className="editor-error" role="status">{t('card.notes.tooLong', { limit: noteLimit })}</small>}
             {feedback('note')}
           </section>
         </section>

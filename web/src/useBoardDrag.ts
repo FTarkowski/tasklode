@@ -6,6 +6,7 @@ import { Accessibility, AutoScroller, Feedback, PointerActivationConstraints } f
 import type { Card } from './api.ts'
 import { dropSlot } from './cardMove.ts'
 import type { CardPosition } from './cardMove.ts'
+import { t } from './i18n/index.ts'
 
 // Let the keyboard sensor handle pickup, drop and cancellation. The board moves by slots.
 class BoardKeyboardSensor extends KeyboardSensor {
@@ -102,7 +103,7 @@ export function useBoardDrag({ cards, disabled, onDragChange, onDrop }: {
 
   function describe(position: CardPosition, column?: HTMLElement) {
     const name = (column ?? lists().find((list) => list.dataset.dropColumn === position.status))?.dataset.columnName
-    return `position ${position.index + 1} in ${name ?? position.status}`
+    return t('drag.position', { position: position.index + 1, column: name ?? position.status })
   }
 
   function project(position: CardPosition | null) {
@@ -111,7 +112,7 @@ export function useBoardDrag({ cards, disabled, onDragChange, onDrop }: {
 
     active.current = { ...drag, position }
     setPreview(active.current)
-    setAnnouncement(position ? `${drag.id}, ${describe(position)}.` : `${drag.id} is outside the columns.`)
+    setAnnouncement(position ? t('drag.moved', { id: drag.id, position: describe(position) }) : t('drag.outside', { id: drag.id }))
   }
 
   function updatePointer(point: Point) {
@@ -135,7 +136,7 @@ export function useBoardDrag({ cards, disabled, onDragChange, onDrop }: {
     pointer.current = keyboard ? null : operation.position.current
     if (!keyboard) pointerDragged.current = true
     setPreview(active.current)
-    setAnnouncement(`Picked up ${source.id}, ${describe(origin)}.`)
+    setAnnouncement(t('drag.pickedUp', { id: source.id, position: describe(origin) }))
   }
 
   function onDragMove(event: DragMoveEvent, manager: DragDropManager) {
@@ -189,12 +190,12 @@ export function useBoardDrag({ cards, disabled, onDragChange, onDrop }: {
       : drag.position
     const originChanged = source.group !== drag.origin.status || source.index !== drag.origin.index
     if (event.canceled || disabled || originChanged || !position) {
-      setAnnouncement(`Move cancelled. ${source.id} stayed in ${describe(drag.origin)}.`)
+      setAnnouncement(t('drag.cancelled', { id: source.id, position: describe(drag.origin) }))
     } else if (onDrop(drag.id, drag.origin, position)) {
       if (drag.keyboard) focusAfterMove.current = { id: drag.id, status: position.status }
-      setAnnouncement(`Dropped ${source.id} at ${describe(position)}.`)
+      setAnnouncement(t('drag.dropped', { id: source.id, position: describe(position) }))
     } else {
-      setAnnouncement(`${source.id} stayed in ${describe(drag.origin)}.`)
+      setAnnouncement(t('drag.stayed', { id: source.id, position: describe(drag.origin) }))
     }
   }
 

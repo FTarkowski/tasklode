@@ -18,6 +18,7 @@ import TableView from './TableView.tsx'
 import ViewOptions from './ViewOptions.tsx'
 import ViewTabs from './ViewTabs.tsx'
 import type { View } from './ViewTabs.tsx'
+import { t } from './i18n/index.ts'
 
 type Snapshot = {
   options: BoardSummary[]
@@ -29,7 +30,7 @@ type Snapshot = {
 const lockStorageKey = 'tasklode-edit-locked'
 
 function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : 'An unexpected error occurred.'
+  return error instanceof Error ? error.message : t('app.unexpectedError')
 }
 
 function hiddenStorageKey(boardId: string): string {
@@ -114,7 +115,7 @@ function ThemeControls() {
   return (
     <>
       <ToolbarSelect
-        aria-label="Theme"
+        aria-label={t('theme.label')}
         value={theme}
         onChange={(event) => {
           setTheme(event.target.value)
@@ -122,19 +123,19 @@ function ThemeControls() {
         }}
       >
         <option value="tasklode">Tasklode</option>
-        <option value="github">GitHub</option>
+        <option value="github">{t('theme.github')}</option>
       </ToolbarSelect>
       <ToolbarSelect
-        aria-label="Color mode"
+        aria-label={t('theme.colorMode')}
         value={mode}
         onChange={(event) => {
           setMode(event.target.value)
           applyPreference('mode', event.target.value)
         }}
       >
-        <option value="system">System</option>
-        <option value="dark">Dark</option>
-        <option value="light">Light</option>
+        <option value="system">{t('theme.system')}</option>
+        <option value="dark">{t('theme.dark')}</option>
+        <option value="light">{t('theme.light')}</option>
       </ToolbarSelect>
     </>
   )
@@ -251,10 +252,12 @@ export default function App() {
   }, [loadedBoard, pendingMove])
   const readOnly = board?.read_only === true
   const locked = editLocked || readOnly
-  const lockLabel = readOnly ? 'The server is read-only' : locked ? 'Unlock editing' : 'Lock editing'
+  const lockLabel = readOnly ? t('lock.serverReadOnly') : locked ? t('lock.unlock') : t('lock.lock')
   const invalidFiles = board?.invalid ?? []
   const hidden = boardId === undefined ? [] : hiddenByBoard.get(boardId) ?? storedHiddenColumns(boardId)
   const hiddenColumns = board?.columns.filter(({ id }) => hidden.includes(id)) ?? []
+  const hiddenCount = hiddenColumns.length
+  const hiddenLabel = t(hiddenCount === 1 ? 'board.hidden.one' : 'board.hidden.other', { count: hiddenCount })
   const highlightedId = highlighted?.boardId === board?.id ? highlighted?.id : undefined
   const hasHighlightedCard = Boolean(highlightedId && board?.cards.some(({ id }) => highlightedId === id))
 
@@ -433,7 +436,7 @@ export default function App() {
         <div className="controls">
           {options.length > 1 && (
             <ToolbarSelect
-              aria-label="Board"
+              aria-label={t('view.board')}
               value={boardId}
               onChange={(event) => {
                 const id = event.target.value
@@ -452,7 +455,7 @@ export default function App() {
           <button
             className="icon-button lock-button"
             type="button"
-            aria-label="Lock editing"
+            aria-label={t('lock.lock')}
             aria-pressed={locked}
             title={lockLabel}
             disabled={readOnly}
@@ -462,7 +465,7 @@ export default function App() {
           </button>
           <button type="button" aria-haspopup="dialog" disabled={!board || locked || offline}
             onClick={(event) => setAreaTrigger(event.currentTarget)}>
-            Manage areas
+            {t('area.manage')}
           </button>
           {areaTrigger && board && !locked && (
             <AreaManager trigger={areaTrigger} areas={board.areas ?? []}
@@ -476,14 +479,14 @@ export default function App() {
                 return { ...previous, board: { ...board, areas, cards } }
               })} />
           )}
-          {locked && <span className="toolbar-status">{readOnly ? 'Read-only' : 'Locked'}</span>}
-          {offline && <span className="toolbar-status" role="status">Offline</span>}
+          {locked && <span className="toolbar-status">{readOnly ? t('lock.readOnly') : t('lock.locked')}</span>}
+          {offline && <span className="toolbar-status" role="status">{t('app.offline')}</span>}
           {hiddenColumns.length > 0 && (
             <ActionMenu
-              label={`${hiddenColumns.length} hidden`}
+              label={hiddenLabel}
               className="hidden-columns-toggle"
               groups={[{
-                label: 'Show column',
+                label: t('column.menu.show'),
                 actions: hiddenColumns.map(({ id, name }) => ({
                   id,
                   label: name,
@@ -491,16 +494,16 @@ export default function App() {
                 })),
               }]}
             >
-              {hiddenColumns.length} hidden
+              {hiddenLabel}
             </ActionMenu>
           )}
           {invalidFiles.length > 0 && (
             <button
               className="problems-toggle"
               type="button"
-              aria-label={`Invalid files (${invalidFiles.length})`}
+              aria-label={t(invalidFiles.length === 1 ? 'board.invalidCount.one' : 'board.invalidCount.other', { count: invalidFiles.length })}
               popoverTarget={problemsId}
-              title="Invalid files"
+              title={t('board.invalidFiles')}
             >
               <AlertIcon />
               {invalidFiles.length}
@@ -509,7 +512,7 @@ export default function App() {
         </div>
         {invalidFiles.length > 0 && (
           <section className="problems" id={problemsId} aria-labelledby={problemsHeadingId} popover="auto">
-            <h2 id={problemsHeadingId}>Invalid files are read-only until fixed.</h2>
+            <h2 id={problemsHeadingId}>{t('board.invalidFilesHelp')}</h2>
             <ul aria-labelledby={problemsHeadingId}>
               {invalidFiles.map(({ path, error }, index) => (
                 <li key={`${path}-${index}`}>
@@ -543,9 +546,9 @@ export default function App() {
           <input
             ref={filterRef}
             type="search"
-            aria-label="Filter by keyword or by field"
+            aria-label={t('filter.label')}
             aria-keyshortcuts="/"
-            placeholder="Filter by keyword or by field"
+            placeholder={t('filter.label')}
             spellCheck={false}
             value={query}
             onChange={(event) => updateQuery(event.target.value)}
@@ -559,11 +562,11 @@ export default function App() {
         {board && <ViewOptions view={view} hiddenFields={hiddenFields} sort={sort} onToggle={toggleField} onSortChange={updateSort} />}
       </div>
 
-      {!snapshot && !offline && <p className="notice" role="status">Loading boards…</p>}
-      {snapshot && !snapshot.error && boardId === undefined && <p className="notice">No boards found.</p>}
-      {boardId !== undefined && !board && !snapshot?.error && !offline && <p className="notice" role="status">Loading board…</p>}
+      {!snapshot && !offline && <p className="notice" role="status">{t('board.loadingList')}</p>}
+      {snapshot && !snapshot.error && boardId === undefined && <p className="notice">{t('board.empty')}</p>}
+      {boardId !== undefined && !board && !snapshot?.error && !offline && <p className="notice" role="status">{t('board.loading')}</p>}
       {snapshot?.error && (
-        <p className="notice error" role="alert">Could not load board. {snapshot.error}</p>
+        <p className="notice error" role="alert">{t('board.loadError', { error: snapshot.error })}</p>
       )}
       {boardId !== undefined && (
         <>

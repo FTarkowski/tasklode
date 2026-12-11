@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { addArea, changeArea } from './api.ts'
 import EditorDialog from './EditorDialog.tsx'
+import { t } from './i18n/index.ts'
 
 export default function AreaManager({ trigger, areas, onClose, onSaved }: {
   trigger: HTMLButtonElement
@@ -13,12 +14,12 @@ export default function AreaManager({ trigger, areas, onClose, onSaved }: {
 
   return (
     <EditorDialog key={action?.kind ?? 'manage'} trigger={trigger}
-      title={deleting ? 'Delete area?' : action ? 'Rename area' : 'Manage areas'}
+      title={deleting ? t('area.deleteTitle') : action ? t('area.rename') : t('area.manage')}
       description={action && (deleting
-        ? `Remove “${action.name}” from all tasks, including archived tasks?`
-        : `Rename “${action.name}” on all tasks, including archived tasks.`)}
-      submitLabel={deleting ? 'Delete area' : action ? 'Rename area' : 'Add area'}
-      pendingLabel={deleting ? 'Deleting…' : action ? 'Renaming…' : 'Adding…'}
+        ? t('area.confirmDelete', { name: action.name })
+        : t('area.confirmRename', { name: action.name }))}
+      submitLabel={deleting ? t('area.delete') : action ? t('area.rename') : t('area.add')}
+      pendingLabel={deleting ? t('common.deleting') : action ? t('area.renaming') : t('common.adding')}
       danger={deleting}
       onClose={action ? () => setAction(undefined) : onClose}
       onSubmit={async (data) => {
@@ -32,20 +33,20 @@ export default function AreaManager({ trigger, areas, onClose, onSaved }: {
       }}
     >
       {!action && (areas.length ? (
-        <ul className="area-list" aria-label="Available areas">
+        <ul className="area-list" aria-label={t('area.available')}>
           {areas.map((name) => (
             <li key={name}>
               <span>{name}</span>
-              <button type="button" aria-label={`Rename ${name}`} onClick={() => setAction({ kind: 'rename', name })}>Rename</button>
-              <button type="button" className="danger-action" aria-label={`Delete ${name}`}
-                onClick={() => setAction({ kind: 'delete', name })}>Delete</button>
+              <button type="button" aria-label={t('area.renameNamed', { name })} onClick={() => setAction({ kind: 'rename', name })}>{t('common.rename')}</button>
+              <button type="button" className="danger-action" aria-label={t('area.deleteNamed', { name })}
+                onClick={() => setAction({ kind: 'delete', name })}>{t('common.delete')}</button>
             </li>
           ))}
         </ul>
-      ) : <p>No areas yet.</p>)}
+      ) : <p>{t('area.empty')}</p>)}
       {!deleting && (
         <label className="editor-field">
-          Area name
+          {t('area.name')}
           <input data-initial-focus name="name" required maxLength={60} defaultValue={action?.name} />
         </label>
       )}
