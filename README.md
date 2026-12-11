@@ -22,12 +22,13 @@ A growing `TODO.md` is hard to see, and an agent has to read all of it to change
 Tasklode keeps one Markdown file per task, next to your code, and puts a live board and a CLI on top of the same files. People drag cards in the browser; agents run `tasklode next`, read one task and move it when done. Git keeps the history of who changed what.
 
 ```mermaid
-flowchart LR
-    people["People<br/>browser board"] --> core
-    agents["AI agents<br/>CLI · JSON"] --> core
-    core["Tasklode<br/>validation · safe line edits"] --> files[".tasklode/boards/*.md<br/>in your git repository"]
+flowchart TB
+    people["People<br/>board in the browser"] --> server["tasklode serve<br/>local web server"]
+    agents["AI agents<br/>tasklode CLI · JSON"] --> core
+    server --> core["Tasklode core<br/>validation · safe line edits"]
+    core --> files["Task files (.md)<br/>in your git repository"]
     editor["Any editor · git pull"] --> files
-    files -. live reload .-> people
+    files -. live reload .-> server
 ```
 
 ## Features
@@ -43,24 +44,17 @@ flowchart LR
 
 ## Screenshots
 
-<table>
-  <tr>
-    <td><img src="docs/assets/table.png" alt="Table view with number, title, area, status, priority, assignees, tags and due columns"></td>
-    <td><img src="docs/assets/task-editor.png" alt="Task editor with body, notes, status, area, priority, assignees, tags and due date"></td>
-  </tr>
-  <tr>
-    <td align="center">Table view</td>
-    <td align="center">Task editor</td>
-  </tr>
-  <tr>
-    <td><img src="docs/assets/members.png" alt="Settings window listing people and agents as members"></td>
-    <td></td>
-  </tr>
-  <tr>
-    <td align="center">People and agents as members</td>
-    <td></td>
-  </tr>
-</table>
+**Table view**
+
+<img src="docs/assets/table.png" alt="Table view with number, title, area, status, priority, assignees, tags and due columns" width="100%">
+
+**Task editor**
+
+<img src="docs/assets/task-editor.png" alt="Task editor with body, notes, status, area, priority, assignees, tags and due date" width="70%">
+
+**People and agents as members**
+
+<img src="docs/assets/members.png" alt="Settings window listing people and agents as members" width="80%">
 
 ## A task on disk
 
