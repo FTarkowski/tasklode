@@ -119,6 +119,8 @@ Themes are sets of CSS custom properties; components use only the variables, nev
 | Token | Tasklode Dark | Tasklode Light | GitHub Dark | GitHub Light |
 |---|---|---|---|---|
 | `--bg` (page) | `#141517` | `#ffffff` | `#010409` | `#f6f8fa` |
+| `--board` (space around columns) | `#1d1e22` | `#f6f6f7` | `#121820` | `#f6f8fa` |
+| `--board-column` (board column) | `#151618` | `#ededf0` | `#090d13` | `#eaf0f6` |
 | `--column` | `#1a1b1e` | `#f6f6f7` | `#0d1117` | `#ffffff` |
 | `--card` | `#202125` | `#ffffff` | `#151b23` | `#ffffff` |
 | `--border` | `#2e3034` | `#e3e4e8` | `#3d444d` | `#d1d9e0` |
@@ -130,7 +132,7 @@ Themes are sets of CSS custom properties; components use only the variables, nev
 
 ### Column colors
 
-Columns (status dot) use a palette name or any `#rrggbb` value ([decision 0009](decisions/0009-column-settings-in-config.md)). Each theme has its own shade of every palette color, at least 3:1 against `--column`.
+Columns (status dot) use a palette name or any `#rrggbb` value ([decision 0009](decisions/0009-column-settings-in-config.md)). Each theme has its own shade of every palette color, at least 3:1 against `--board-column`.
 
 | Color | Tasklode Dark | Tasklode Light | GitHub Dark | GitHub Light |
 |---|---|---|---|---|
