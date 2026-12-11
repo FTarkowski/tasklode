@@ -82,6 +82,7 @@ fn router(root: PathBuf, port: u16, read_only: bool) -> Router {
             "/api/boards/{id}/columns/{status}/archive",
             post(archive_column),
         )
+        .route("/api/areas", post(add_area))
         .route("/api/statuses", post(add_status))
         .route(
             "/api/statuses/{id}",
@@ -243,6 +244,20 @@ async fn update_status(
     written(
         Config::update_status(&app.root, &id, &patch),
         StatusCode::NO_CONTENT,
+    )
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NewArea {
+    name: String,
+}
+
+async fn add_area(State(app): State<App>, Json(new): Json<NewArea>) -> Response {
+    let _guard = app.writer.lock().await;
+    written(
+        Config::add_area(&app.root, &new.name).map(Json),
+        StatusCode::CREATED,
     )
 }
 

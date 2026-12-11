@@ -53,7 +53,7 @@ An "Add column" placeholder follows the last column.
 
 ### Areas
 
-Define area names in the `areas` list in `.tasklode/config.yml`. When the list has entries, the task creation and edit forms offer an optional **Area** field. The selected area appears between the ID and the card actions.
+Use **Manage areas** beside the edit lock to see and add area names. The list is stored under `areas` in `.tasklode/config.yml`. When the list has entries, the task creation and edit forms offer an optional **Area** field. The selected area appears between the ID and the card actions.
 
 ### Card actions and copies
 

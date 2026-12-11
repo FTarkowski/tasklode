@@ -85,6 +85,33 @@ const NAME_MAX: usize = 60;
 const DESCRIPTION_MAX: usize = 500;
 
 impl Config {
+    pub fn add_area(root: &Path, name: &str) -> Result<Vec<String>, WriteError> {
+        let name = name.trim();
+        if name.is_empty() || name.chars().count() > NAME_MAX || name.chars().any(char::is_control)
+        {
+            return Err(WriteError::Invalid(
+                "area name must be one line of 1 to 60 characters".into(),
+            ));
+        }
+        edit_config(root, "areas", |mut config| {
+            if config.status_field == "task_area" {
+                return Err(WriteError::Invalid(
+                    "`task_area` is configured as the status field".into(),
+                ));
+            }
+            if config.areas.iter().any(|area| area == name) {
+                return Err(WriteError::Invalid(format!("area `{name}` already exists")));
+            }
+            config.areas.push(name.to_owned());
+            let items = config
+                .areas
+                .iter()
+                .map(|area| quote(area))
+                .collect::<Vec<_>>();
+            Ok((format!("[{}]", items.join(", ")), config.areas))
+        })
+    }
+
     /// Apply `patch` to status `id`.
     pub fn update_status(root: &Path, id: &str, patch: &StatusPatch) -> Result<(), WriteError> {
         edit_statuses(root, |config| {
@@ -174,19 +201,27 @@ fn edit_statuses(
     root: &Path,
     change: impl FnOnce(&mut Config) -> Result<(), WriteError>,
 ) -> Result<(), WriteError> {
+    edit_config(root, "statuses", |mut config| {
+        change(&mut config)?;
+        Ok((render_statuses(&config.statuses), ()))
+    })
+}
+
+fn edit_config<T>(
+    root: &Path,
+    key: &str,
+    change: impl FnOnce(Config) -> Result<(String, T), WriteError>,
+) -> Result<T, WriteError> {
     let path = root.join(".tasklode/config.yml");
     let file_err = |e: &dyn std::fmt::Display| WriteError::File(format!("{}: {e}", path.display()));
     let text = fs::read_to_string(&path).map_err(|e| file_err(&e))?;
-    let mut config = Config::parse(&text).map_err(|e| file_err(&e))?;
-    change(&mut config)?;
+    let config = Config::parse(&text).map_err(|e| file_err(&e))?;
+    let (value, result) = change(config)?;
     let eol = if text.contains("\r\n") { "\r\n" } else { "\n" };
-    let value = render_statuses(&config.statuses);
-    let set = Edit::Set {
-        key: "statuses",
-        value: &value,
-    };
-    let new = edit::apply(&text, set, eol).map_err(|e| file_err(&e))?;
-    write_if_unchanged(&path, &text, &new)
+    let new =
+        edit::apply(&text, Edit::Set { key, value: &value }, eol).map_err(|e| file_err(&e))?;
+    write_if_unchanged(&path, &text, &new)?;
+    Ok(result)
 }
 
 fn apply_patch(status: &mut Status, patch: &StatusPatch) -> Result<(), WriteError> {
@@ -331,6 +366,30 @@ mod tests {
     }
 
     const CONFIG: &str = "# board settings\nstatuses: [todo, doing, done]  # columns\n\nboards:\n  - id: main\n    path: b\n";
+
+    #[test]
+    fn adds_areas_without_rewriting_other_settings() {
+        let config = format!("{CONFIG}\nareas: [Platform] # keep this comment\ncustom: true\n")
+            .replace('\n', "\r\n");
+        let dir = repo(&config);
+        assert_eq!(
+            Config::add_area(&dir.0, " Public: site ").unwrap(),
+            ["Platform", "Public: site"]
+        );
+        let expected = config.replace("[Platform]", "[Platform, \"Public: site\"]");
+        assert_eq!(read(&dir), expected);
+        for invalid in ["Platform", " ", "First\nSecond"] {
+            assert!(matches!(
+                Config::add_area(&dir.0, invalid),
+                Err(WriteError::Invalid(_))
+            ));
+            assert_eq!(read(&dir), expected);
+        }
+
+        let dir = repo(CONFIG);
+        assert_eq!(Config::add_area(&dir.0, "Platform").unwrap(), ["Platform"]);
+        assert_eq!(read(&dir), format!("{CONFIG}areas: [Platform]\n"));
+    }
 
     #[test]
     fn updates_only_the_statuses_key() {

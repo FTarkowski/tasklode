@@ -790,6 +790,14 @@ button.danger-action {
   gap: 9px;
 }
 
+.area-list {
+  max-block-size: 8rem;
+  margin: 0;
+  padding-inline-start: 1.4em;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+
 .editor-field {
   display: grid;
   gap: 4px;

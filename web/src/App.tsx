@@ -1,11 +1,12 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { SelectHTMLAttributes } from 'react'
-import { getBoard, getBoards, getChanges, moveCard, RequestError, writeActivity } from './api.ts'
+import { addArea, getBoard, getBoards, getChanges, moveCard, RequestError, writeActivity } from './api.ts'
 import type { Board, BoardSummary, CardMove } from './api.ts'
 import ActionMenu from './ActionMenu.tsx'
 import ArchiveDialog from './ArchiveDialog.tsx'
 import BoardView from './BoardView.tsx'
 import CardPanel from './CardPanel.tsx'
+import EditorDialog from './EditorDialog.tsx'
 import { withUrlParam } from './cardPanel.ts'
 import { applyCardMove } from './cardMove.ts'
 import { AlertIcon, ChevronDownIcon, LockIcon, SearchIcon } from './icons.tsx'
@@ -142,6 +143,7 @@ export default function App() {
   const [preferredBoardId, setPreferredBoardId] = useState(() => new URLSearchParams(location.search).get('board'))
   const [offline, setOffline] = useState(false)
   const dragging = useRef(false)
+  const [areaTrigger, setAreaTrigger] = useState<HTMLButtonElement>()
   const [editLocked, setEditLocked] = useState(storedEditLock)
   const [pendingMove, setPendingMove] = useState<{ boardId: string; move: CardMove } | null>(null)
   const pendingMoveRef = useRef(false)
@@ -430,6 +432,30 @@ export default function App() {
           >
             <LockIcon locked={locked} />
           </button>
+          <button type="button" aria-haspopup="dialog" disabled={!board || locked || offline}
+            onClick={(event) => setAreaTrigger(event.currentTarget)}>
+            Manage areas
+          </button>
+          {areaTrigger && board && !locked && (
+            <EditorDialog trigger={areaTrigger} title="Manage areas" submitLabel="Add area" pendingLabel="Adding…"
+              onClose={() => setAreaTrigger(undefined)}
+              onSubmit={async (data) => {
+                const areas = await addArea(String(data.get('name')))
+                setSnapshot((previous) => previous?.board
+                  ? { ...previous, board: { ...previous.board, areas } }
+                  : previous)
+              }}>
+              {board.areas?.length ? (
+                <ul className="area-list" aria-label="Available areas">
+                  {board.areas.map((area) => <li key={area}>{area}</li>)}
+                </ul>
+              ) : <p>No areas yet.</p>}
+              <label className="editor-field">
+                Area name
+                <input data-initial-focus name="name" required maxLength={60} />
+              </label>
+            </EditorDialog>
+          )}
           {locked && <span className="toolbar-status">{readOnly ? 'Read-only' : 'Locked'}</span>}
           {offline && <span className="toolbar-status" role="status">Offline</span>}
           {hiddenColumns.length > 0 && (

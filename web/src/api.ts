@@ -162,6 +162,11 @@ export async function updateStatus(id: string, patch: StatusPatch): Promise<void
   await write(`/api/statuses/${encodeURIComponent(id)}`, 'PATCH', patch)
 }
 
+export async function addArea(name: string): Promise<string[]> {
+  const response = await write('/api/areas', 'POST', { name })
+  return response.json()
+}
+
 export async function createStatus(status: NewStatus): Promise<void> {
   await write('/api/statuses', 'POST', status)
 }
