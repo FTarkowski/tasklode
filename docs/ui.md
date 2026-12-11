@@ -123,7 +123,7 @@ Every theme has a dark and a light variant. The default follows the system setti
 
 | Theme | Variants | Character |
 |---|---|---|
-| **Tasklode** (default) | Tasklode Dark, Tasklode Light | neutral graphite greys without a blue tint, neutral accent (light grey on dark, near-black on light) |
+| **Tasklode** (default) | Tasklode Dark, Tasklode Light | near-black canvas with graphite columns and cards in dark mode, white cards on light grey in light mode, neutral accent |
 | **GitHub** | GitHub Dark, GitHub Light | colors of GitHub's Primer design system, blue accent |
 
 Themes are sets of CSS custom properties; components use only the variables, never raw colors. Adding a theme means adding one block of variables.
@@ -132,17 +132,17 @@ Themes are sets of CSS custom properties; components use only the variables, nev
 
 | Token | Tasklode Dark | Tasklode Light | GitHub Dark | GitHub Light |
 |---|---|---|---|---|
-| `--bg` (page) | `#141517` | `#ffffff` | `#010409` | `#f6f8fa` |
-| `--board` (space around columns) | `#1d1e22` | `#f6f6f7` | `#121820` | `#f6f8fa` |
-| `--board-column` (board column) | `#151618` | `#ededf0` | `#090d13` | `#eaf0f6` |
-| `--column` | `#1a1b1e` | `#f6f6f7` | `#0d1117` | `#ffffff` |
-| `--card` | `#202125` | `#ffffff` | `#151b23` | `#ffffff` |
-| `--border` | `#2e3034` | `#e3e4e8` | `#3d444d` | `#d1d9e0` |
-| `--text` | `#f2f2f3` | `#1b1c1f` | `#f0f6fc` | `#1f2328` |
-| `--muted` | `#9b9ca3` | `#62646b` | `#9198a1` | `#59636e` |
+| `--bg` (page) | `#0b0b0d` | `#f3f3f5` | `#010409` | `#f6f8fa` |
+| `--board` (space around columns) | `#0f0f12` | `#eeeef1` | `#121820` | `#f6f8fa` |
+| `--board-column` (board column) | `#141417` | `#e8e8ed` | `#090d13` | `#eaf0f6` |
+| `--column` (secondary surface) | `#18181c` | `#f6f6f8` | `#0d1117` | `#ffffff` |
+| `--card` | `#1c1c20` | `#ffffff` | `#151b23` | `#ffffff` |
+| `--border` | `#303037` | `#c9c9d2` | `#3d444d` | `#d1d9e0` |
+| `--text` | `#f0f0f3` | `#18181c` | `#f0f6fc` | `#1f2328` |
+| `--muted` | `#a9a9b3` | `#575861` | `#9198a1` | `#59636e` |
 | `--accent` | `#e4e4e7` | `#27272a` | `#4493f8` | `#0969da` |
-| `--danger` | `#f85149` | `#cf222e` | `#f85149` | `#d1242f` |
-| `--warning` | `#d29922` | `#9a6700` | `#d29922` | `#9a6700` |
+| `--danger` (includes critical priority) | `#ff5751` | `#c3132b` | `#f85149` | `#d1242f` |
+| `--warning` (includes high priority) | `#f4c12a` | `#805900` | `#d29922` | `#9a6700` |
 
 ### Column colors
 
@@ -150,13 +150,13 @@ Columns (status dot) use a palette name or any `#rrggbb` value ([decision 0009](
 
 | Color | Tasklode Dark | Tasklode Light | GitHub Dark | GitHub Light |
 |---|---|---|---|---|
-| `gray` | `#9b9ca3` | `#62646b` | `#9198a1` | `#59636e` |
-| `blue` | `#69a8ff` | `#0969da` | `#4493f8` | `#0969da` |
-| `green` | `#3fb950` | `#1a7f37` | `#3fb950` | `#1a7f37` |
-| `yellow` | `#e5bf49` | `#8a6400` | `#d29922` | `#9a6700` |
-| `orange` | `#ed995b` | `#a84b11` | `#f0883e` | `#bc4c00` |
-| `red` | `#f85149` | `#cf222e` | `#f85149` | `#d1242f` |
-| `pink` | `#e78ab7` | `#a93671` | `#db61a2` | `#bf3989` |
-| `purple` | `#b899f2` | `#7546b5` | `#ab7df8` | `#8250df` |
+| `gray` | `#a9a9b3` | `#575861` | `#9198a1` | `#59636e` |
+| `blue` | `#519cff` | `#075cd6` | `#4493f8` | `#0969da` |
+| `green` | `#34cf54` | `#087733` | `#3fb950` | `#1a7f37` |
+| `yellow` | `#f4cb2f` | `#825d00` | `#d29922` | `#9a6700` |
+| `orange` | `#fa9345` | `#a34506` | `#f0883e` | `#bc4c00` |
+| `red` | `#ff5751` | `#c3132b` | `#f85149` | `#d1242f` |
+| `pink` | `#f877b7` | `#a32168` | `#db61a2` | `#bf3989` |
+| `purple` | `#be8bff` | `#7030bc` | `#ab7df8` | `#8250df` |
 
-Font: system UI stack (`system-ui, -apple-system, "Segoe UI", sans-serif`), 14 px base, 12 px for secondary text.
+The system font stack is `-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif`. The base uses 14 px with 1.5 line height. Card titles and column names use weight 600 and the primary text color. Card metadata uses 12 px and the muted text color.

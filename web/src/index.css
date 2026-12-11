@@ -1,31 +1,31 @@
 :root {
   color-scheme: light dark;
-  font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+  font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif;
   background: var(--bg);
   color: var(--text);
 
-  --bg: light-dark(#ffffff, #141517);
-  --board: light-dark(#f6f6f7, #1d1e22);
-  --board-column: light-dark(#ededf0, #151618);
-  --column: light-dark(#f6f6f7, #1a1b1e);
-  --card: light-dark(#ffffff, #202125);
-  --border: light-dark(#e3e4e8, #2e3034);
-  --text: light-dark(#1b1c1f, #f2f2f3);
-  --muted: light-dark(#62646b, #9b9ca3);
+  --bg: light-dark(#f3f3f5, #0b0b0d);
+  --board: light-dark(#eeeef1, #0f0f12);
+  --board-column: light-dark(#e8e8ed, #141417);
+  --column: light-dark(#f6f6f8, #18181c);
+  --card: light-dark(#ffffff, #1c1c20);
+  --border: light-dark(#c9c9d2, #303037);
+  --text: light-dark(#18181c, #f0f0f3);
+  --muted: light-dark(#575861, #a9a9b3);
   --accent: light-dark(#27272a, #e4e4e7);
   --on-accent: light-dark(#fafafa, #18181b);
-  --danger: light-dark(#cf222e, #f85149);
-  --warning: light-dark(#9a6700, #d29922);
+  --danger: light-dark(#c3132b, #ff5751);
+  --warning: light-dark(#805900, #f4c12a);
   --scrim: rgb(0 0 0 / 48%);
   --dialog-shadow: 0 12px 40px rgb(0 0 0 / 28%);
-  --color-gray: light-dark(#62646b, #9b9ca3);
-  --color-blue: light-dark(#0969da, #69a8ff);
-  --color-green: light-dark(#1a7f37, #3fb950);
-  --color-yellow: light-dark(#8a6400, #e5bf49);
-  --color-orange: light-dark(#a84b11, #ed995b);
-  --color-red: light-dark(#cf222e, #f85149);
-  --color-pink: light-dark(#a93671, #e78ab7);
-  --color-purple: light-dark(#7546b5, #b899f2);
+  --color-gray: var(--muted);
+  --color-blue: light-dark(#075cd6, #519cff);
+  --color-green: light-dark(#087733, #34cf54);
+  --color-yellow: light-dark(#825d00, #f4cb2f);
+  --color-orange: light-dark(#a34506, #fa9345);
+  --color-red: var(--danger);
+  --color-pink: light-dark(#a32168, #f877b7);
+  --color-purple: light-dark(#7030bc, #be8bff);
   --motion-duration: 150ms;
 }
 
@@ -742,7 +742,7 @@ button.danger-action {
 }
 
 .card {
-  --metadata-line: calc(12px * 1.4);
+  --metadata-line: calc(12px * 1.5);
   display: grid;
   grid-template-rows: var(--metadata-line) 2lh var(--metadata-line);
   grid-template-columns: minmax(0, 1fr);
@@ -790,6 +790,7 @@ button.danger-action {
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   overflow: hidden;
+  color: var(--text);
 }
 
 .card-details {
