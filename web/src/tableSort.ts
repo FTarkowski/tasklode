@@ -4,6 +4,17 @@ export const tableFields = ['id', 'title', 'status', 'priority', 'assignees', 't
 export type TableField = (typeof tableFields)[number]
 export type TableSort = TableField | `-${TableField}` | null
 
+export const tableFieldLabels: Record<TableField, string> = {
+  id: 'ID',
+  title: 'Title',
+  status: 'Status',
+  priority: 'Priority',
+  assignees: 'Assignees',
+  tags: 'Tags',
+  due: 'Due',
+  updated: 'Updated',
+}
+
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
 
 export function parseTableSort(value: string | null): TableSort {

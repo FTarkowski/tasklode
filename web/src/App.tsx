@@ -14,6 +14,7 @@ import { deferReload, retryDelay } from './liveReload.ts'
 import { parseTableSort } from './tableSort.ts'
 import type { TableSort } from './tableSort.ts'
 import TableView from './TableView.tsx'
+import ViewOptions from './ViewOptions.tsx'
 import ViewTabs from './ViewTabs.tsx'
 import type { View } from './ViewTabs.tsx'
 
@@ -138,6 +139,15 @@ function ThemeControls() {
   )
 }
 
+function readHiddenFields(key: string): string[] {
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(key) ?? '[]')
+    return Array.isArray(saved) ? saved.filter((field): field is string => typeof field === 'string') : []
+  } catch {
+    return []
+  }
+}
+
 export default function App() {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null)
   const [preferredBoardId, setPreferredBoardId] = useState(() => new URLSearchParams(location.search).get('board'))
@@ -151,6 +161,7 @@ export default function App() {
   const [query, setQuery] = useState(queryFromUrl)
   const [cardId, setCardId] = useState(() => new URLSearchParams(location.search).get('card'))
   const [viewParam, setViewParam] = useState(() => viewFromUrl(new URLSearchParams(location.search)))
+  const [hiddenFieldsByView, setHiddenFieldsByView] = useState(new Map<string, string[]>())
   const [sort, setSort] = useState(() => parseTableSort(new URLSearchParams(location.search).get('sort')))
   const previouslyOpen = useRef<string | null>(null)
   const closingCard = useRef(false)
@@ -364,6 +375,19 @@ export default function App() {
     }
   }
 
+  const viewFieldsKey = `tasklode-view-fields:${view}:${boardId}`
+  const hiddenFields = hiddenFieldsByView.get(viewFieldsKey) ?? readHiddenFields(viewFieldsKey)
+
+  function toggleField(field: string) {
+    const next = hiddenFields.includes(field) ? hiddenFields.filter((item) => item !== field) : [...hiddenFields, field]
+    setHiddenFieldsByView((previous) => new Map(previous).set(viewFieldsKey, next))
+    try {
+      localStorage.setItem(viewFieldsKey, JSON.stringify(next))
+    } catch {
+      // The preference still applies for this page.
+    }
+  }
+
   function updateSort(next: TableSort) {
     setSort(next)
     history.replaceState(history.state, '', withUrlParam(location.href, 'sort', next))
@@ -509,24 +533,27 @@ export default function App() {
         </div>
       )}
 
-      <label className="filter-bar">
-        <SearchIcon />
-        <input
-          ref={filterRef}
-          type="search"
-          aria-label="Filter by keyword or by field"
-          aria-keyshortcuts="/"
-          placeholder="Filter by keyword or by field"
-          spellCheck={false}
-          value={query}
-          onChange={(event) => updateQuery(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key !== 'Escape') return
-            event.preventDefault()
-            updateQuery('')
-          }}
-        />
-      </label>
+      <div className="filter-tools">
+        <label className="filter-bar">
+          <SearchIcon />
+          <input
+            ref={filterRef}
+            type="search"
+            aria-label="Filter by keyword or by field"
+            aria-keyshortcuts="/"
+            placeholder="Filter by keyword or by field"
+            spellCheck={false}
+            value={query}
+            onChange={(event) => updateQuery(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key !== 'Escape') return
+              event.preventDefault()
+              updateQuery('')
+            }}
+          />
+        </label>
+        {board && <ViewOptions view={view} hiddenFields={hiddenFields} sort={sort} onToggle={toggleField} onSortChange={updateSort} />}
+      </div>
 
       {!snapshot && !offline && <p className="notice" role="status">Loading boards…</p>}
       {snapshot && !snapshot.error && boardId === undefined && <p className="notice">No boards found.</p>}
@@ -547,6 +574,7 @@ export default function App() {
                 onDragChange={(active) => { dragging.current = active }}
                 query={query}
                 hidden={hidden}
+                hiddenFields={hiddenFields}
                 highlightedId={highlightedId}
                 onSaved={(createdId) => {
                   if (createdId) setHighlighted({ boardId: board.id, id: createdId })
@@ -566,6 +594,7 @@ export default function App() {
                 board={board}
                 query={query}
                 sort={sort}
+                hiddenFields={hiddenFields}
                 highlightedId={highlightedId}
                 onSortChange={updateSort}
                 onClearFilter={() => {

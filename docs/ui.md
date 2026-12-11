@@ -73,11 +73,13 @@ The padlock in the top bar locks editing in this browser: no dragging, no adding
 
 ### Filter bar
 
-A full-width input under the view tabs filters both views (press `/` to focus, `Esc` to clear). Free words match ID, title, tags and assignees; fields narrow it down: `tag:ui`, `assignee:@anna`, `priority:high`, `status:review`, `due:overdue`, `due:none`; a leading `-` negates (`-tag:ui`); values with spaces go in quotes. The query is kept in the URL (`?q=`), so a filtered board can be shared as a link.
+An input beside **View** under the view tabs filters both views (press `/` to focus, `Esc` to clear). Free words match ID, title, tags and assignees; fields narrow it down: `tag:ui`, `assignee:@anna`, `priority:high`, `status:review`, `due:overdue`, `due:none`; a leading `-` negates (`-tag:ui`); values with spaces go in quotes. The query is kept in the URL (`?q=`), so a filtered board can be shared as a link.
 
 ### Views
 
 The **Board** and **Table** tabs sit between the top bar and the filter. The active tab has an accent underline. Left and Right switch tabs. Home and End go to the first and last tab.
+
+Open **View** beside the filter to show or hide optional fields. The browser remembers selections separately for Board and Table on each board. Table's **Sort by** control uses the same sorting as the column headers.
 
 Table lists one row per task, including tasks in columns hidden from Board. It shows ID, title, status with a colored dot, priority, assignees, tags, due date, and last update. Overdue dates are red. **Updated** shows a short time such as `2h ago` or `Dec 10`, with the full timestamp available on hover. The header stays visible while scrolling, and ID and title stay pinned when scrolling sideways on narrow screens. Long titles are truncated and show the full text on hover. When no tasks match, **Clear filter** clears the query and focuses the filter.
 

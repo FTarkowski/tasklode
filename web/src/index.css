@@ -147,11 +147,20 @@ h1, h2, h3 {
   min-inline-size: 0;
 }
 
-.filter-bar {
+.filter-tools {
   display: flex;
   align-items: center;
+  gap: 8px;
+  padding: 12px 16px 8px;
+  background: var(--board);
+}
+
+.filter-bar {
+  display: flex;
+  flex: 1;
+  align-items: center;
   gap: 6px;
-  margin: 8px 16px 0;
+  min-inline-size: 0;
   padding-inline: 8px;
   border: 1px solid var(--border);
   border-radius: 4px;
@@ -183,6 +192,73 @@ h1, h2, h3 {
 .filter-bar:focus-within {
   border-color: var(--accent);
   outline: 1px solid var(--accent);
+}
+
+.view-options-trigger {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  padding-inline: 8px;
+}
+
+.view-options {
+  position: fixed;
+  position-area: block-end span-inline-start;
+  position-try-fallbacks: flip-block;
+  justify-self: end;
+  inline-size: min(224px, calc(100vw - 32px));
+  max-block-size: min(24rem, 75dvh);
+  margin: 4px 0;
+  padding: 10px 12px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--card);
+  color: var(--text);
+  font-size: 12px;
+}
+
+.view-options:popover-open {
+  animation: panel-in var(--motion-duration) ease-out;
+}
+
+.view-options h2 {
+  margin-block-end: 8px;
+  font-size: 14px;
+}
+
+.view-options fieldset {
+  display: grid;
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.view-options legend {
+  margin-block-end: 3px;
+  padding: 0;
+  color: var(--muted);
+}
+
+.view-options fieldset label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-block-size: 26px;
+}
+
+.view-options input {
+  accent-color: var(--accent);
+}
+
+.view-sort {
+  display: grid;
+  gap: 4px;
+  margin-block-start: 8px;
+  padding-block-start: 8px;
+  border-block-start: 1px solid var(--border);
 }
 
 .controls {

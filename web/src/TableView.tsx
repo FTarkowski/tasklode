@@ -5,24 +5,14 @@ import { opensCard } from './cardPanel.ts'
 import DueDate from './DueDate.tsx'
 import { createCardFilter } from './filter.ts'
 import { SortIcon } from './icons.tsx'
-import { nextTableSort, sortTableCards, tableFields } from './tableSort.ts'
-import type { TableField, TableSort } from './tableSort.ts'
+import { nextTableSort, sortTableCards, tableFieldLabels, tableFields } from './tableSort.ts'
+import type { TableSort } from './tableSort.ts'
 
-const labels: Record<TableField, string> = {
-  id: 'ID',
-  title: 'Title',
-  status: 'Status',
-  priority: 'Priority',
-  assignees: 'Assignees',
-  tags: 'Tags',
-  due: 'Due',
-  updated: 'Updated',
-}
-
-export default function TableView({ board, query, sort, highlightedId, onSortChange, onClearFilter, onOpenCard }: {
+export default function TableView({ board, query, sort, hiddenFields, highlightedId, onSortChange, onClearFilter, onOpenCard }: {
   board: Board
   query: string
   sort: TableSort
+  hiddenFields: string[]
   highlightedId?: string
   onSortChange: (sort: TableSort) => void
   onClearFilter: () => void
@@ -39,6 +29,7 @@ export default function TableView({ board, query, sort, highlightedId, onSortCha
     const matches = createCardFilter(query, board.columns, today)
     return sortTableCards(board.cards.filter(matches), board, sort)
   }, [board, query, sort, today])
+  const fields = tableFields.filter((field) => field === 'id' || field === 'title' || !hiddenFields.includes(field))
   const focusId = cards.find(({ id }) => id === selectedId)?.id ?? cards[0]?.id
 
   if (cards.length === 0) {
@@ -57,16 +48,16 @@ export default function TableView({ board, query, sort, highlightedId, onSortCha
           Tasks. Sort using the column headers.
         </caption>
         <colgroup>
-          {tableFields.map((field) => <col key={field} className={`table-col-${field}`} />)}
+          {fields.map((field) => <col key={field} className={`table-col-${field}`} />)}
         </colgroup>
         <thead>
           <tr>
-            {tableFields.map((field) => {
+            {fields.map((field) => {
               const direction = sort === field ? 'ascending' : sort === `-${field}` ? 'descending' : undefined
               return (
                 <th key={field} scope="col" aria-sort={direction}>
                   <button type="button" onClick={() => onSortChange(nextTableSort(sort, field))}>
-                    {labels[field]} <SortIcon direction={direction} />
+                    {tableFieldLabels[field]} <SortIcon direction={direction} />
                   </button>
                 </th>
               )
@@ -120,19 +111,25 @@ export default function TableView({ board, query, sort, highlightedId, onSortCha
                     {card.title}
                   </button>
                 </td>
-                <td title={column?.name ?? card.status}>
-                  <span className="status-dot" aria-hidden="true" style={statusStyle(column?.color ?? null)} />
-                  {column?.name ?? card.status}
-                </td>
-                <td title={card.priority ?? undefined}>
-                  {card.priority && <span className="priority" data-priority={card.priority}>{card.priority}</span>}
-                </td>
-                <td title={assignees || undefined}>{assignees}</td>
-                <td title={tags || undefined}>{tags}</td>
-                <td>{card.due && <DueDate due={card.due} today={today} />}</td>
-                <td>{card.updated && (
-                  <time dateTime={card.updated} title={card.updated}>{formatUpdated(card.updated)}</time>
-                )}</td>
+                {!hiddenFields.includes('status') && (
+                  <td title={column?.name ?? card.status}>
+                    <span className="status-dot" aria-hidden="true" style={statusStyle(column?.color ?? null)} />
+                    {column?.name ?? card.status}
+                  </td>
+                )}
+                {!hiddenFields.includes('priority') && (
+                  <td title={card.priority ?? undefined}>
+                    {card.priority && <span className="priority" data-priority={card.priority}>{card.priority}</span>}
+                  </td>
+                )}
+                {!hiddenFields.includes('assignees') && <td title={assignees || undefined}>{assignees}</td>}
+                {!hiddenFields.includes('tags') && <td title={tags || undefined}>{tags}</td>}
+                {!hiddenFields.includes('due') && <td>{card.due && <DueDate due={card.due} today={today} />}</td>}
+                {!hiddenFields.includes('updated') && (
+                  <td>{card.updated && (
+                    <time dateTime={card.updated} title={card.updated}>{formatUpdated(card.updated)}</time>
+                  )}</td>
+                )}
               </tr>
             )
           })}

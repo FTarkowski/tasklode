@@ -15,6 +15,7 @@
 - [ ] `tasklode serve` — opens the board for the current repository on `localhost`
 - [ ] Board view: columns from `config.yml`, cards with title, assignees, priority, tags, due date
 - [x] Table view: sortable list of the same board, with Board and Table tabs
+- [x] View options for visible board and table fields and table sorting
 - [ ] Drag and drop between columns and within a column (`rank`) → file written immediately
 - [ ] Edit lock: padlock in the top bar (per browser) and `tasklode serve --read-only`
 - [x] Card panel: linkable details, title, status, tags, priority, assignees (from `users.yml`), due date, and plain-text Markdown body editing
@@ -62,6 +63,7 @@
 
 ## Later / ideas
 
+- View options: alternative board column grouping, swimlanes, table grouping, multi-field sorting, numeric column totals, quick filters by field values, and saved named views
 - Adapters: adopt existing Obsidian/OKF vaults in place; import from GitHub Issues, Backlog.md, YAML/CSV
 - Timeline / roadmap view, weekly report generation
 - Dependencies graph (`blocked_by`), critical path

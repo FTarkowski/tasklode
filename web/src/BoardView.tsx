@@ -15,23 +15,23 @@ import { MoreIcon, PlusIcon } from './icons.tsx'
 import TaskEditor from './TaskEditor.tsx'
 import { boardPlugins, boardSensors, useBoardDrag } from './useBoardDrag.ts'
 
-function CardContent({ card, today }: { card: Card; today: string }) {
+function CardContent({ card, today, hiddenFields }: { card: Card; today: string; hiddenFields: string[] }) {
   const number = card.id.match(/-(\d+)$/)?.[1]
   const details = [
     { key: 'assignees', content: card.assignees.join(', ') },
     { key: 'tags', content: card.tags.join(', ') },
     { key: 'due', content: card.due && <DueDate due={card.due} today={today} /> },
-  ].filter(({ content }) => content)
+  ].filter(({ key, content }) => content && !hiddenFields.includes(key))
 
   return (
     <>
       <div className="card-heading">
         <span className="card-id">
           <span className="status-dot" aria-hidden="true" />
-          {card.area && <span className="card-area" title={card.area}>{card.area}</span>}
+          {card.area && !hiddenFields.includes('area') && <span className="card-area" title={card.area}>{card.area}</span>}
           <span className="card-number" title={card.id}>{number ? `#${number}` : card.id}</span>
         </span>
-        {card.priority && (
+        {card.priority && !hiddenFields.includes('priority') && (
           <span className="priority" data-priority={card.priority}>
             <span className="visually-hidden">Priority: </span>
             {card.priority}
@@ -41,7 +41,9 @@ function CardContent({ card, today }: { card: Card; today: string }) {
       <h3 title={card.title}>{card.title}</h3>
       {details.length > 0 && (
         <p className="card-details" title={[
-          card.assignees.join(', '), card.tags.join(', '), card.due,
+          !hiddenFields.includes('assignees') && card.assignees.join(', '),
+          !hiddenFields.includes('tags') && card.tags.join(', '),
+          !hiddenFields.includes('due') && card.due,
         ].filter(Boolean).join(' · ')}>
           {details.map(({ key, content }, index) => (
             <Fragment key={key}>
@@ -57,7 +59,7 @@ function CardContent({ card, today }: { card: Card; today: string }) {
 
 type CardActivation = (id: string, element: HTMLElement, clickCount: number) => void
 
-function TaskCard({ boardId, locked, columns, columnCards, onMove, onArchived, onCopy, card, today, index, highlighted, selected, disabled, placeholder, shift, drop, instructionsId, onActivate }: {
+function TaskCard({ boardId, locked, columns, columnCards, onMove, onArchived, onCopy, card, today, hiddenFields, index, highlighted, selected, disabled, placeholder, shift, drop, instructionsId, onActivate }: {
   boardId: string
   locked: boolean
   columns: Column[]
@@ -67,6 +69,7 @@ function TaskCard({ boardId, locked, columns, columnCards, onMove, onArchived, o
   onMove: (move: CardMove) => Promise<void>
   card: Card
   today: string
+  hiddenFields: string[]
   index: number
   highlighted: boolean
   selected: boolean
@@ -142,7 +145,7 @@ function TaskCard({ boardId, locked, columns, columnCards, onMove, onArchived, o
         data-placeholder={placeholder}
         data-selected={selected}
       >
-        <CardContent card={card} today={today} />
+        <CardContent card={card} today={today} hiddenFields={hiddenFields} />
       </div>
       {!placeholder && (
         <div className="card-actions">
@@ -172,7 +175,7 @@ function TaskCard({ boardId, locked, columns, columnCards, onMove, onArchived, o
 }
 
 function BoardColumn({
-  board, column, index, cards, visibleCards, today, highlightedId, selectedId, locked, dragDisabled, previewId, dropIndex,
+  board, column, index, cards, visibleCards, today, hiddenFields, highlightedId, selectedId, locked, dragDisabled, previewId, dropIndex,
   instructionsId, onSaved, onHide, onMove, onCopy, onPaste, onActivateCard, removalFocus,
 }: {
   board: Board
@@ -181,6 +184,7 @@ function BoardColumn({
   cards: Card[]
   visibleCards: Card[]
   today: string
+  hiddenFields: string[]
   highlightedId?: string
   selectedId: string | null
   locked: boolean
@@ -304,6 +308,7 @@ function BoardColumn({
             }}
             card={card}
             today={today}
+            hiddenFields={hiddenFields}
             index={cardIndex}
             highlighted={card.id === highlightedId}
             selected={card.id === selectedId}
@@ -366,11 +371,12 @@ function BoardColumn({
 }
 
 export default function BoardView({
-  board, query, hidden, highlightedId, locked, dragDisabled, onDragChange, onSaved, onHide, onMove, onOpenCard, removalFocus,
+  board, query, hidden, hiddenFields, highlightedId, locked, dragDisabled, onDragChange, onSaved, onHide, onMove, onOpenCard, removalFocus,
 }: {
   board: Board
   query: string
   hidden: string[]
+  hiddenFields: string[]
   highlightedId?: string
   locked: boolean
   dragDisabled: boolean
@@ -527,6 +533,7 @@ export default function BoardView({
             cards={cardsByStatus.get(column.id) ?? []}
             visibleCards={visibleCards.get(column.id) ?? []}
             today={today}
+            hiddenFields={hiddenFields}
             highlightedId={highlightedId}
             selectedId={selectedId}
             locked={locked}
@@ -558,7 +565,7 @@ export default function BoardView({
       <DragOverlay className="drag-overlay" dropAnimation={null}>
         {draggedCard && (
           <div className="card drag-copy" aria-hidden="true" style={statusStyle(draggedColumn?.color ?? null)}>
-            <CardContent card={draggedCard} today={today} />
+            <CardContent card={draggedCard} today={today} hiddenFields={hiddenFields} />
           </div>
         )}
       </DragOverlay>

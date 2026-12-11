@@ -35,6 +35,15 @@ export function PlusIcon() {
   return <Icon><path d="M3.5 8h9M8 3.5v9" /></Icon>
 }
 
+export function SettingsIcon() {
+  return (
+    <Icon>
+      <path d="M6.5 2h3l.4 1.6 1.3.8 1.6-.5 1.5 2.6-1.2 1.1v1.5l1.2 1.1-1.5 2.6-1.6-.5-1.3.8-.4 1.6h-3l-.4-1.6-1.3-.8-1.6.5-1.5-2.6 1.2-1.1V7.6L1.7 6.5l1.5-2.6 1.6.5 1.3-.8Z" />
+      <circle cx="8" cy="8.3" r="2" />
+    </Icon>
+  )
+}
+
 export function SearchIcon() {
   return <Icon><circle cx="7" cy="7" r="4" /><path d="m10 10 3 3" /></Icon>
 }
