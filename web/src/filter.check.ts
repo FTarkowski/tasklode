@@ -7,7 +7,7 @@ const columns: BoardColumn[] = [
 ]
 const cards: Card[] = [
   {
-    id: 'TL-1', title: 'Review backup job', status: 'in-progress', priority: 'High',
+    id: 'TL-1', area: 'Public Site', title: 'Review backup job', status: 'in-progress', priority: 'High',
     tags: ['needs review', 'infra'], assignees: ['@anna'], due: '2026-12-09', rank: null, updated: null, path: 'TL-1.md',
   },
   {
@@ -28,6 +28,9 @@ const cases: [query: string, expected: string[]][] = [
   ['review', ['TL-1', 'TL-2']],
   ['REVIEW INFRA ANNA tl-1', ['TL-1']],
   ['review bo', []],
+  ['area:"public site" #1', ['TL-1']],
+  ['public', ['TL-1']],
+  ['-area:"public site"', ['TL-2', 'TL-3', 'TL-4']],
   ['"backup job"', ['TL-1']],
   ['"fix \\"retry\\""', ['TL-3']],
   ['tag:"needs review" priority:HIGH', ['TL-1']],

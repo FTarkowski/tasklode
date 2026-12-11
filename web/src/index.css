@@ -382,7 +382,7 @@ button:disabled {
 }
 
 .table-col-id { inline-size: var(--table-id-width); }
-.table-col-status { inline-size: 9rem; }
+.table-col-area, .table-col-status { inline-size: 9rem; }
 .table-col-priority { inline-size: 7rem; }
 .table-col-assignees, .table-col-tags { inline-size: 10rem; }
 .table-col-due { inline-size: 8.5rem; }

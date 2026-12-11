@@ -1,6 +1,6 @@
 import { useId, useMemo, useRef, useState } from 'react'
 import type { Board } from './api.ts'
-import { formatUpdated, localDate, statusStyle } from './cardDisplay.ts'
+import { formatUpdated, localDate, statusStyle, taskNumber } from './cardDisplay.ts'
 import { opensCard } from './cardPanel.ts'
 import DueDate from './DueDate.tsx'
 import { createCardFilter } from './filter.ts'
@@ -85,7 +85,7 @@ export default function TableView({ board, query, sort, hiddenFields, highlighte
                   if (open) onOpenCard(card.id)
                 }}
               >
-                <td>{card.id}</td>
+                <td title={card.id}>{taskNumber(card.id)}</td>
                 <td>
                   <button
                     className="table-task-title"
@@ -111,6 +111,7 @@ export default function TableView({ board, query, sort, hiddenFields, highlighte
                     {card.title}
                   </button>
                 </td>
+                {!hiddenFields.includes('area') && <td title={card.area ?? undefined}>{card.area}</td>}
                 {!hiddenFields.includes('status') && (
                   <td title={column?.name ?? card.status}>
                     <span className="status-dot" aria-hidden="true" style={statusStyle(column?.color ?? null)} />

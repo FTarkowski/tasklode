@@ -6,10 +6,7 @@ import type { View } from './ViewTabs.tsx'
 
 const tableOptions = tableFields.filter((field) => field !== 'id' && field !== 'title')
   .map((field) => ({ field, label: tableFieldLabels[field] }))
-const boardOptions = [
-  { field: 'area', label: 'Area' },
-  ...tableOptions.filter(({ field }) => field !== 'status' && field !== 'updated'),
-]
+const boardOptions = tableOptions.filter(({ field }) => field !== 'status' && field !== 'updated')
 
 export default function ViewOptions({ view, hiddenFields, sort, onToggle, onSortChange }: {
   view: View

@@ -7,6 +7,11 @@ const updatedDateFormat = new Intl.DateTimeFormat('en-US', {
   timeZone: 'UTC',
 })
 
+export function taskNumber(id: string): string {
+  const number = id.match(/-(\d+)$/)?.[1]
+  return number ? `#${number}` : id
+}
+
 export function formatUpdated(value: string, now = Date.now()): string {
   const timestamp = Date.parse(value)
   if (!Number.isFinite(timestamp)) return value

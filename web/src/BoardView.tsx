@@ -4,7 +4,7 @@ import { useSortable } from '@dnd-kit/react/sortable'
 import { archiveColumn, archiveTask, copyTask, deleteStatus, moveStatus, openTaskFile } from './api.ts'
 import type { Board, BoardColumn as Column, Card, CardMove, MoveDirection } from './api.ts'
 import ActionMenu from './ActionMenu.tsx'
-import { localDate, statusStyle } from './cardDisplay.ts'
+import { localDate, statusStyle, taskNumber } from './cardDisplay.ts'
 import { dropSlot, resolveCardMove } from './cardMove.ts'
 import { opensCard, withUrlParam } from './cardPanel.ts'
 import ColumnEditor from './ColumnEditor.tsx'
@@ -16,7 +16,6 @@ import TaskEditor from './TaskEditor.tsx'
 import { boardPlugins, boardSensors, useBoardDrag } from './useBoardDrag.ts'
 
 function CardContent({ card, today, hiddenFields }: { card: Card; today: string; hiddenFields: string[] }) {
-  const number = card.id.match(/-(\d+)$/)?.[1]
   const details = [
     { key: 'assignees', content: card.assignees.join(', ') },
     { key: 'tags', content: card.tags.join(', ') },
@@ -29,7 +28,7 @@ function CardContent({ card, today, hiddenFields }: { card: Card; today: string;
         <span className="card-id">
           <span className="status-dot" aria-hidden="true" />
           {card.area && !hiddenFields.includes('area') && <span className="card-area" title={card.area}>{card.area}</span>}
-          <span className="card-number" title={card.id}>{number ? `#${number}` : card.id}</span>
+          <span className="card-number" title={card.id}>{taskNumber(card.id)}</span>
         </span>
         {card.priority && !hiddenFields.includes('priority') && (
           <span className="priority" data-priority={card.priority}>

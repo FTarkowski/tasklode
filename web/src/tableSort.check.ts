@@ -1,5 +1,5 @@
 import type { BoardColumn, Card } from './api.ts'
-import { formatUpdated } from './cardDisplay.ts'
+import { formatUpdated, taskNumber } from './cardDisplay.ts'
 import { nextTableSort, parseTableSort, sortTableCards } from './tableSort.ts'
 import type { TableSort } from './tableSort.ts'
 
@@ -11,8 +11,8 @@ const columns: BoardColumn[] = ['todo', 'review'].map((id) => ({
   id, name: id, color: null, description: null, limit: null,
 }))
 const board = { columns, priorities: ['urgent', 'high', 'low'] }
-const a = card('TL-10', { title: 'Gamma', rank: 'a', priority: 'low', tags: ['ui'], assignees: ['@amy'] })
-const b = card('TL-2', { title: 'Alpha', rank: 'b', priority: 'urgent', tags: ['api'], assignees: ['@zoe'], due: '2026-12-10', updated: '2026-12-10T12:00:00+02:00' })
+const a = card('TL-10', { title: 'Gamma', area: 'Website', rank: 'a', priority: 'low', tags: ['ui'], assignees: ['@amy'] })
+const b = card('TL-2', { title: 'Alpha', area: 'Platform', rank: 'b', priority: 'urgent', tags: ['api'], assignees: ['@zoe'], due: '2026-12-10', updated: '2026-12-10T12:00:00+02:00' })
 const c = card('TL-3', { title: 'Beta', rank: 'a', status: 'review', tags: ['docs'], due: '2026-12-01', updated: '2026-12-10T11:00:00Z' })
 const d = card('TL-4', { title: 'Gamma', rank: 'b', status: 'review', priority: 'urgent', due: '2026-12-10', updated: '2026-12-10T10:00:00Z' })
 const cards = [a, b, c, d]
@@ -20,6 +20,8 @@ const cards = [a, b, c, d]
 const cases: [TableSort, Card[]][] = [
   [null, [a, b, c, d]],
   ['id', [b, c, d, a]],
+  ['area', [b, a, c, d]],
+  ['-area', [a, b, c, d]],
   ['title', [b, c, a, d]],
   ['status', [a, b, c, d]],
   ['-status', [c, d, a, b]],
@@ -46,6 +48,7 @@ expectOrder(sortTableCards([b, c, d, a], board, null), [b, a, c, d], 'optimistic
 
 const sortCases: [TableSort, TableSort][] = [
   [parseTableSort('priority'), 'priority'],
+  [parseTableSort('-area'), '-area'],
   [parseTableSort('-due'), '-due'],
   [parseTableSort('updated'), 'updated'],
   [parseTableSort('-updated'), '-updated'],
@@ -74,4 +77,8 @@ for (const [value, expected] of dates) {
   if (actual !== expected) throw new Error(`Expected updated date ${expected}, got ${actual}.`)
 }
 
-console.log(`Table sort and date checks passed (${cases.length + sortCases.length + dates.length + 2} cases).`)
+for (const [id, number] of [['TL-4', '#4'], ['PROJ-TEAM-42', '#42'], ['legacy', 'legacy']]) {
+  if (taskNumber(id) !== number) throw new Error(`Expected ${number} for ${id}.`)
+}
+
+console.log(`Table sort, number, and date checks passed (${cases.length + sortCases.length + dates.length + 5} cases).`)

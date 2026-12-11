@@ -1,11 +1,13 @@
 import type { Board, Card } from './api.ts'
+import { taskNumber } from './cardDisplay.ts'
 
-export const tableFields = ['id', 'title', 'status', 'priority', 'assignees', 'tags', 'due', 'updated'] as const
+export const tableFields = ['id', 'title', 'area', 'status', 'priority', 'assignees', 'tags', 'due', 'updated'] as const
 export type TableField = (typeof tableFields)[number]
 export type TableSort = TableField | `-${TableField}` | null
 
 export const tableFieldLabels: Record<TableField, string> = {
-  id: 'ID',
+  id: 'Number',
+  area: 'Area',
   title: 'Title',
   status: 'Status',
   priority: 'Priority',
@@ -40,6 +42,9 @@ export function sortTableCards(cards: Card[], board: Pick<Board, 'columns' | 'pr
 
   function compare(a: Card, b: Card): number {
     switch (field) {
+      case 'area':
+        if (!a.area || !b.area) return Number(!a.area) - Number(!b.area)
+        return direction * collator.compare(a.area, b.area)
       case 'status':
         return direction * columnOrder(a, b)
       case 'priority': {
@@ -63,6 +68,7 @@ export function sortTableCards(cards: Card[], board: Pick<Board, 'columns' | 'pr
       case 'tags':
         return direction * collator.compare(a[field].join(', '), b[field].join(', '))
       case 'id':
+        return direction * collator.compare(taskNumber(a.id), taskNumber(b.id))
       case 'title':
         return direction * collator.compare(a[field], b[field])
       default:
