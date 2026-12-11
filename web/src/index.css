@@ -1095,6 +1095,24 @@ button.danger-action {
   flex-wrap: wrap;
 }
 
+.card-title-error {
+  position: absolute;
+  z-index: 1;
+  inset: 44px 14px auto;
+  inline-size: fit-content;
+  max-inline-size: calc(100% - 28px);
+  margin-inline: auto;
+  padding: 5px 8px;
+  border: 1px solid var(--danger);
+  border-radius: 4px;
+  background: var(--card);
+  color: var(--danger);
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  font-size: 12px;
+  animation: panel-in var(--motion-duration) ease-out;
+}
+
 h3.card-panel-title {
   grid-area: title;
 }

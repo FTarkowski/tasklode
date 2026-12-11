@@ -368,9 +368,14 @@ function CardDetails({ task, board, locked, disabled, body, onBodyChange, title,
             if (title !== undefined) saveField('title', title.trim(), () => onTitleChange(null))
           }}>
             <input ref={titleRef} className="card-panel-title" aria-label="Title" value={title ?? task.title}
-              onChange={(event) => onTitleChange(event.target.value)} />
+              onChange={(event) => {
+                if (failure?.field === 'title' && !stale) setFailure(null)
+                onTitleChange(event.target.value)
+              }} />
             {title !== undefined && <button type="submit" className="card-panel-save">Save</button>}
-            {feedback('title')}
+            {failure?.field === 'title' && !stale
+              ? <p className="card-title-error" role="alert">{failure.message}</p>
+              : feedback('title')}
           </form>
         )}
         <div className="card-properties">

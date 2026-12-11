@@ -551,3 +551,45 @@ fn copies_tasks_with_unique_titles_and_preserves_markdown_bytes() {
             .is_err()
     );
 }
+
+#[test]
+fn rejects_a_title_already_used_in_the_destination_column() {
+    let repo = Repo::copy_of_demo("duplicate-title");
+    let config = repo.config();
+    let task = |title: &str, status: &str| NewTask {
+        title: title.into(),
+        status: status.into(),
+        ..Default::default()
+    };
+    let source = config
+        .create_task(&repo.0, "main", &task("Source", "todo"))
+        .unwrap();
+    config
+        .create_task(&repo.0, "main", &task("Existing", "todo"))
+        .unwrap();
+    let path = repo.0.join(&source.path);
+    let bytes = fs::read(&path).unwrap();
+    let version = config
+        .task_details(&repo.0, "main", &source.id)
+        .unwrap()
+        .version;
+    let patch = |status: Option<&str>| tasklode_core::TaskPatch {
+        version: version.clone(),
+        fields: Some(tasklode_core::TaskFields {
+            title: Some("Existing".into()),
+            status: status.map(str::to_owned),
+            ..Default::default()
+        }),
+        body: None,
+    };
+    assert!(matches!(
+        config.edit_task(&repo.0, "main", &source.id, &patch(None)),
+        Err(WriteError::Invalid(message)) if message.contains("already exists")
+    ));
+    assert_eq!(fs::read(path).unwrap(), bytes);
+    let renamed = config
+        .edit_task(&repo.0, "main", &source.id, &patch(Some("done")))
+        .unwrap();
+    assert_eq!(renamed.card.title, "Existing");
+    assert_eq!(renamed.card.status, "done");
+}

@@ -304,6 +304,22 @@ impl Config {
                 "an edit must keep the task ID and archive state".into(),
             ));
         }
+        if details.card.title != original.card.title
+            && self
+                .read_board(root, self.board(board)?)
+                .0
+                .iter()
+                .any(|card| {
+                    !card.archived
+                        && card.id != id
+                        && card.status == details.card.status
+                        && card.title == details.card.title
+                })
+        {
+            return Err(WriteError::Invalid(
+                "a task with this title already exists in this column".into(),
+            ));
+        }
         write_if_unchanged(&root.join(path), &text, &new)?;
         Ok(details)
     }
