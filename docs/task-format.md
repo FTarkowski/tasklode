@@ -133,7 +133,7 @@ git:
 
 A column can only be deleted when no task file uses it (archived ones included). New tasks created from the board get the next free number after the highest ID on any board and a file name `<ID>-<slug>.md` made from the title.
 
-Area names are stored as text. If a configured area is removed, existing tasks retain their area until it is changed or cleared.
+Area names are stored as text. Renaming or deleting an area in **Manage areas** updates its assignments on every board, including archived tasks. Editing the configuration file directly changes the list. Existing assignments keep their stored name until changed or cleared.
 
 Status ids are what task files store, so renaming a column (`name`) never touches a task file. Palette colors: `gray`, `blue`, `green`, `yellow`, `orange`, `red`, `pink`, `purple`; each UI theme has its own shade of them. Changing a column in the UI rewrites only the `statuses` key of `config.yml` (comments inside that list block the edit).
 

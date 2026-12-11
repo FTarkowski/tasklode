@@ -171,6 +171,11 @@ export async function addArea(name: string): Promise<string[]> {
   return response.json()
 }
 
+export async function changeArea(name: string, replacement: string | null): Promise<string[]> {
+  const response = await write('/api/areas', 'PATCH', { name, replacement })
+  return response.json()
+}
+
 export async function createStatus(status: NewStatus): Promise<void> {
   await write('/api/statuses', 'POST', status)
 }

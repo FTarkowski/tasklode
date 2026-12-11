@@ -1,12 +1,12 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { SelectHTMLAttributes } from 'react'
-import { addArea, getBoard, getBoards, getChanges, moveCard, RequestError, writeActivity } from './api.ts'
+import { getBoard, getBoards, getChanges, moveCard, RequestError, writeActivity } from './api.ts'
 import type { Board, BoardSummary, CardMove } from './api.ts'
 import ActionMenu from './ActionMenu.tsx'
 import ArchiveDialog from './ArchiveDialog.tsx'
 import BoardView from './BoardView.tsx'
 import CardPanel from './CardPanel.tsx'
-import EditorDialog from './EditorDialog.tsx'
+import AreaManager from './AreaManager.tsx'
 import { withUrlParam } from './cardPanel.ts'
 import { applyCardMove } from './cardMove.ts'
 import { AlertIcon, ChevronDownIcon, LockIcon, SearchIcon } from './icons.tsx'
@@ -437,24 +437,16 @@ export default function App() {
             Manage areas
           </button>
           {areaTrigger && board && !locked && (
-            <EditorDialog trigger={areaTrigger} title="Manage areas" submitLabel="Add area" pendingLabel="Adding…"
+            <AreaManager trigger={areaTrigger} areas={board.areas ?? []}
               onClose={() => setAreaTrigger(undefined)}
-              onSubmit={async (data) => {
-                const areas = await addArea(String(data.get('name')))
-                setSnapshot((previous) => previous?.board
-                  ? { ...previous, board: { ...previous.board, areas } }
-                  : previous)
-              }}>
-              {board.areas?.length ? (
-                <ul className="area-list" aria-label="Available areas">
-                  {board.areas.map((area) => <li key={area}>{area}</li>)}
-                </ul>
-              ) : <p>No areas yet.</p>}
-              <label className="editor-field">
-                Area name
-                <input data-initial-focus name="name" required maxLength={60} />
-              </label>
-            </EditorDialog>
+              onSaved={(areas, change) => setSnapshot((previous) => {
+                if (!previous?.board) return previous
+                const { board } = previous
+                const cards = change
+                  ? board.cards.map((card) => card.area === change.name ? { ...card, area: change.replacement } : card)
+                  : board.cards
+                return { ...previous, board: { ...board, areas, cards } }
+              })} />
           )}
           {locked && <span className="toolbar-status">{readOnly ? 'Read-only' : 'Locked'}</span>}
           {offline && <span className="toolbar-status" role="status">Offline</span>}

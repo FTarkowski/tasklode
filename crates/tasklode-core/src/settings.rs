@@ -1,11 +1,13 @@
 //! Changing board settings in `.tasklode/config.yml`.
 
+use std::collections::HashSet;
 use std::fs;
 use std::io::Write;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 
+use crate::TaskFile;
 use crate::board::{Config, Status, valid_color};
 use crate::edit::{self, Edit};
 
@@ -86,13 +88,7 @@ const DESCRIPTION_MAX: usize = 500;
 
 impl Config {
     pub fn add_area(root: &Path, name: &str) -> Result<Vec<String>, WriteError> {
-        let name = name.trim();
-        if name.is_empty() || name.chars().count() > NAME_MAX || name.chars().any(char::is_control)
-        {
-            return Err(WriteError::Invalid(
-                "area name must be one line of 1 to 60 characters".into(),
-            ));
-        }
+        let name = valid_area_name(name)?;
         edit_config(root, "areas", |mut config| {
             if config.status_field == "task_area" {
                 return Err(WriteError::Invalid(
@@ -103,13 +99,77 @@ impl Config {
                 return Err(WriteError::Invalid(format!("area `{name}` already exists")));
             }
             config.areas.push(name.to_owned());
-            let items = config
-                .areas
-                .iter()
-                .map(|area| quote(area))
-                .collect::<Vec<_>>();
-            Ok((format!("[{}]", items.join(", ")), config.areas))
+            Ok((render_areas(&config.areas), config.areas))
         })
+    }
+
+    /// Rename an area or remove it and clear its assignments on every board.
+    pub fn change_area(
+        root: &Path,
+        name: &str,
+        replacement: Option<&str>,
+    ) -> Result<Vec<String>, WriteError> {
+        let replacement = replacement.map(valid_area_name).transpose()?;
+        let path = root.join(".tasklode/config.yml");
+        let text = read_settings(&path)?;
+        let mut config = parse_settings(&path, &text)?;
+        let index = config
+            .areas
+            .iter()
+            .position(|area| area == name)
+            .ok_or_else(|| WriteError::NotFound(format!("no area `{name}`")))?;
+
+        match replacement {
+            Some(next) if next == name => return Ok(config.areas),
+            Some(next) => {
+                if config.areas.iter().any(|area| area == next) {
+                    return Err(WriteError::Invalid(format!("area `{next}` already exists")));
+                }
+                config.areas[index] = next.into();
+            }
+            None => {
+                config.areas.remove(index);
+            }
+        }
+        let updated_config = replace_setting(&path, &text, "areas", &render_areas(&config.areas))?;
+        let replacement = replacement.map(quote);
+        let mut seen = HashSet::new();
+        let mut changes = Vec::new();
+        for board in &config.boards {
+            let (cards, _) = config.read_board(root, board);
+            for card in cards
+                .into_iter()
+                .filter(|card| card.area.as_deref() == Some(name))
+            {
+                let task_path = fs::canonicalize(root.join(&card.path))
+                    .map_err(|error| settings_error(&root.join(&card.path), &error))?;
+                if !seen.insert(task_path.clone()) {
+                    continue;
+                }
+                let task_text = read_settings(&task_path)?;
+                let current = config
+                    .card(card.path, &task_text)
+                    .map_err(|_| WriteError::Conflict(task_path.clone()))?;
+                if current.id != card.id || current.area != card.area {
+                    return Err(WriteError::Conflict(task_path));
+                }
+                let mut file = TaskFile::parse(&task_text)
+                    .map_err(|error| settings_error(&task_path, &error))?;
+                let edit = match &replacement {
+                    Some(value) => Edit::Set {
+                        key: "task_area",
+                        value,
+                    },
+                    None => Edit::Remove { key: "task_area" },
+                };
+                file.apply(edit)
+                    .map_err(|error| settings_error(&task_path, &error))?;
+                changes.push((task_path, task_text, file.to_text()));
+            }
+        }
+        changes.push((path, text, updated_config));
+        write_area_changes(&changes)?;
+        Ok(config.areas)
     }
 
     /// Apply `patch` to status `id`.
@@ -213,15 +273,72 @@ fn edit_config<T>(
     change: impl FnOnce(Config) -> Result<(String, T), WriteError>,
 ) -> Result<T, WriteError> {
     let path = root.join(".tasklode/config.yml");
-    let file_err = |e: &dyn std::fmt::Display| WriteError::File(format!("{}: {e}", path.display()));
-    let text = fs::read_to_string(&path).map_err(|e| file_err(&e))?;
-    let config = Config::parse(&text).map_err(|e| file_err(&e))?;
-    let (value, result) = change(config)?;
-    let eol = if text.contains("\r\n") { "\r\n" } else { "\n" };
-    let new =
-        edit::apply(&text, Edit::Set { key, value: &value }, eol).map_err(|e| file_err(&e))?;
+    let text = read_settings(&path)?;
+    let (value, result) = change(parse_settings(&path, &text)?)?;
+    let new = replace_setting(&path, &text, key, &value)?;
     write_if_unchanged(&path, &text, &new)?;
     Ok(result)
+}
+
+fn settings_error(path: &Path, error: &dyn std::fmt::Display) -> WriteError {
+    WriteError::File(format!("{}: {error}", path.display()))
+}
+
+fn read_settings(path: &Path) -> Result<String, WriteError> {
+    fs::read_to_string(path).map_err(|error| settings_error(path, &error))
+}
+
+fn parse_settings(path: &Path, text: &str) -> Result<Config, WriteError> {
+    Config::parse(text).map_err(|error| settings_error(path, &error))
+}
+
+fn replace_setting(path: &Path, text: &str, key: &str, value: &str) -> Result<String, WriteError> {
+    let eol = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    edit::apply(text, Edit::Set { key, value }, eol).map_err(|error| settings_error(path, &error))
+}
+
+fn valid_area_name(name: &str) -> Result<&str, WriteError> {
+    let name = name.trim();
+    if name.is_empty() || name.chars().count() > NAME_MAX || name.chars().any(char::is_control) {
+        return Err(WriteError::Invalid(
+            "area name must be one line of 1 to 60 characters".into(),
+        ));
+    }
+    Ok(name)
+}
+
+fn render_areas(areas: &[String]) -> String {
+    format!(
+        "[{}]",
+        areas
+            .iter()
+            .map(|area| quote(area))
+            .collect::<Vec<_>>()
+            .join(", ")
+    )
+}
+
+// shortcut: rollback handles write errors, add a journal if recovery after process
+// termination between file writes is needed.
+fn write_area_changes(changes: &[(PathBuf, String, String)]) -> Result<(), WriteError> {
+    for (index, (path, old, new)) in changes.iter().enumerate() {
+        if let Err(error) = write_if_unchanged(path, old, new) {
+            let failures: Vec<_> = changes[..index]
+                .iter()
+                .rev()
+                .filter_map(|(path, old, new)| write_if_unchanged(path, new, old).err())
+                .map(|error| error.to_string())
+                .collect();
+            if failures.is_empty() {
+                return Err(error);
+            }
+            return Err(WriteError::File(format!(
+                "{error}; could not roll back: {}",
+                failures.join(", ")
+            )));
+        }
+    }
+    Ok(())
 }
 
 fn apply_patch(status: &mut Status, patch: &StatusPatch) -> Result<(), WriteError> {
@@ -389,6 +506,62 @@ mod tests {
         let dir = repo(CONFIG);
         assert_eq!(Config::add_area(&dir.0, "Platform").unwrap(), ["Platform"]);
         assert_eq!(read(&dir), format!("{CONFIG}areas: [Platform]\n"));
+    }
+
+    #[test]
+    fn changes_area_assignments_across_boards_and_rolls_back_on_failure() {
+        let config = "# keep config\nstatuses: [todo]\nareas: [Platform, Other]\nboards:\n  - id: main\n    path: b\n  - id: second\n    path: c\n";
+        let dir = repo(config);
+        let fixture = |id: &str, archive: &str, area: &str| {
+            format!(
+                "---\r\ntype: task\r\nid: {id}\r\ntitle: Sample\r\ntask_area: {area}\r\ncustom: [one, two] # keep\r\ntask_status: todo\r\ncreated: 2026-01-01\r\n{archive}---\r\n\r\nText with trailing spaces  "
+            )
+        };
+        let cases = [
+            ("b/TL-1.md", fixture("TL-1", "", "Platform")),
+            (
+                "c/TL-2.md",
+                fixture("TL-2", "archived: true\r\n", "Platform"),
+            ),
+            ("c/TL-3.md", fixture("TL-3", "", "Other")),
+        ];
+        for (path, text) in &cases {
+            let path = dir.0.join(path);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, text).unwrap();
+        }
+        let assert_files = |replacement: &str| {
+            for (path, text) in &cases {
+                assert_eq!(
+                    fs::read_to_string(dir.0.join(path)).unwrap(),
+                    text.replace("task_area: Platform\r\n", replacement)
+                );
+            }
+        };
+        let blocked = dir.0.join(".tasklode/config.tasklode-tmp");
+        fs::write(&blocked, "simulated failed commit").unwrap();
+        assert!(Config::change_area(&dir.0, "Platform", Some("Website")).is_err());
+        assert_eq!(read(&dir), config);
+        assert_files("task_area: Platform\r\n");
+        fs::remove_file(blocked).unwrap();
+
+        assert!(Config::change_area(&dir.0, "Platform", Some("Other")).is_err());
+        assert_eq!(
+            Config::change_area(&dir.0, "Platform", Some("Website")).unwrap(),
+            ["Website", "Other"]
+        );
+        assert_eq!(
+            read(&dir),
+            config.replace("[Platform, Other]", "[Website, Other]")
+        );
+        assert_files("task_area: Website\r\n");
+
+        assert_eq!(
+            Config::change_area(&dir.0, "Website", None).unwrap(),
+            ["Other"]
+        );
+        assert_eq!(read(&dir), config.replace("[Platform, Other]", "[Other]"));
+        assert_files("");
     }
 
     #[test]

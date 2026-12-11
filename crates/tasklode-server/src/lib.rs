@@ -82,7 +82,7 @@ fn router(root: PathBuf, port: u16, read_only: bool) -> Router {
             "/api/boards/{id}/columns/{status}/archive",
             post(archive_column),
         )
-        .route("/api/areas", post(add_area))
+        .route("/api/areas", post(add_area).patch(change_area))
         .route("/api/statuses", post(add_status))
         .route(
             "/api/statuses/{id}",
@@ -258,6 +258,28 @@ async fn add_area(State(app): State<App>, Json(new): Json<NewArea>) -> Response 
     written(
         Config::add_area(&app.root, &new.name).map(Json),
         StatusCode::CREATED,
+    )
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AreaChange {
+    name: String,
+    #[serde(deserialize_with = "required_area_replacement")]
+    replacement: Option<String>,
+}
+
+fn required_area_replacement<'de, D: serde::Deserializer<'de>>(
+    value: D,
+) -> Result<Option<String>, D::Error> {
+    Option::<String>::deserialize(value)
+}
+
+async fn change_area(State(app): State<App>, Json(change): Json<AreaChange>) -> Response {
+    let _guard = app.writer.lock().await;
+    written(
+        Config::change_area(&app.root, &change.name, change.replacement.as_deref()).map(Json),
+        StatusCode::OK,
     )
 }
 
