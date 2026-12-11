@@ -1,5 +1,6 @@
 import { t } from './i18n/index.ts'
 import type { ColumnWidths } from './columnWidths.ts'
+import type { LocalCardChange } from './liveReload.ts'
 
 export interface BoardSummary {
   id: string
@@ -34,12 +35,13 @@ export interface Card {
   due: string | null
   rank: string | null
   updated: string | null
+  updated_by?: string
+  version: string
 }
 
 export interface TaskDetails extends Card {
   created: string
   body: string
-  version: string
   notes?: { start: number; content_start: number; end: number }
 }
 
@@ -178,21 +180,32 @@ export function getChanges(since: string | undefined, signal: AbortSignal): Prom
 }
 
 const writes = { pending: 0, revision: 0 }
+// shortcut: bulk writes match changed fields, return per-file versions if overlapping edits need exact attribution.
+const localCardChanges: LocalCardChange[] = []
 
 export function writeActivity(): Readonly<typeof writes> {
   return writes
 }
 
-async function write(path: string, method: 'PATCH' | 'POST' | 'DELETE' | 'PUT', body?: object, keepalive?: boolean): Promise<Response> {
+export function takeLocalCardChanges(): LocalCardChange[] {
+  return localCardChanges.splice(0)
+}
+
+async function write(path: string, method: 'PATCH' | 'POST' | 'DELETE' | 'PUT', body?: object, options?: {
+  keepalive?: boolean
+  cardChange?: LocalCardChange
+}): Promise<Response> {
   writes.pending++
   writes.revision++
   try {
-    return await request(path, {
+    const response = await request(path, {
       method,
-      keepalive,
+      keepalive: options?.keepalive,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     })
+    if (options?.cardChange) localCardChanges.push(options.cardChange)
+    return response
   } finally {
     writes.pending--
   }
@@ -212,7 +225,9 @@ export async function addArea(name: string): Promise<string[]> {
 }
 
 export async function changeArea(name: string, replacement: string | null): Promise<string[]> {
-  const response = await write('/api/areas', 'PATCH', { name, replacement })
+  const response = await write('/api/areas', 'PATCH', { name, replacement }, {
+    cardChange: (_, before, after) => before.area === name && (after.area ?? null) === replacement && name !== replacement,
+  })
   return response.json()
 }
 
@@ -225,11 +240,15 @@ export async function addPerson(person: BoardUser): Promise<void> {
 }
 
 export async function changePerson(id: string, patch: { id: string } | Partial<Pick<BoardUser, 'name' | 'kind' | 'email'>>): Promise<void> {
-  await write(`/api/users/${encodeURIComponent(id)}`, 'PATCH', patch)
+  await write(`/api/users/${encodeURIComponent(id)}`, 'PATCH', patch, 'id' in patch && patch.id !== id ? {
+    cardChange: (_, before, after) => before.assignees.includes(id) && after.assignees.includes(patch.id) && !after.assignees.includes(id),
+  } : undefined)
 }
 
 export async function removePerson(id: string, clear: boolean): Promise<void> {
-  await write(`/api/users/${encodeURIComponent(id)}?clear=${clear}`, 'DELETE')
+  await write(`/api/users/${encodeURIComponent(id)}?clear=${clear}`, 'DELETE', undefined, {
+    cardChange: (_, before, after) => before.assignees.includes(id) && !after.assignees.includes(id),
+  })
 }
 
 export async function createStatus(status: NewStatus): Promise<void> {
@@ -277,7 +296,7 @@ export function getPreferences(browser: string | null, user: string, signal: Abo
 }
 
 export async function savePreferences(browser: string | null, user: string, patch: Preferences): Promise<void> {
-  await write(`/api/me/preferences${profileQuery(browser, user)}`, 'PUT', patch, true)
+  await write(`/api/me/preferences${profileQuery(browser, user)}`, 'PUT', patch, { keepalive: true })
 }
 
 export function getAbout(signal: AbortSignal): Promise<{ version: string; path: string; read_only: boolean }> {
@@ -289,7 +308,9 @@ export async function addPriority(name: string, color?: string | null, animate?:
 }
 
 export async function renamePriority(id: string, name: string, color?: string | null, animate?: boolean | null): Promise<void> {
-  await write(`/api/priorities?id=${encodeURIComponent(id)}`, 'PATCH', { name, color, animate })
+  await write(`/api/priorities?id=${encodeURIComponent(id)}`, 'PATCH', { name, color, animate }, id === name ? undefined : {
+    cardChange: (_, before, after) => before.priority === id && after.priority === name,
+  })
 }
 
 export async function movePriority(id: string, direction: MoveDirection): Promise<void> {
@@ -297,7 +318,9 @@ export async function movePriority(id: string, direction: MoveDirection): Promis
 }
 
 export async function removePriority(id: string): Promise<void> {
-  await write(`/api/priorities?id=${encodeURIComponent(id)}&clear=true`, 'DELETE')
+  await write(`/api/priorities?id=${encodeURIComponent(id)}&clear=true`, 'DELETE', undefined, {
+    cardChange: (_, before, after) => before.priority === id && after.priority === null,
+  })
 }
 
 export async function updateIdPrefix(id_prefix: string): Promise<void> {
@@ -323,12 +346,20 @@ export function setTaskActor(user: string | null) {
   actor = user
 }
 
+export function taskActor(): string | null {
+  return actor
+}
+
 function attributed(path: string) {
   return actor ? `${path}?as=${encodeURIComponent(actor)}` : path
 }
 
 export async function moveCard(boardId: string, move: CardMove): Promise<void> {
-  await write(attributed(`/api/boards/${encodeURIComponent(boardId)}/move`), 'POST', move)
+  await write(attributed(`/api/boards/${encodeURIComponent(boardId)}/move`), 'POST', move, {
+    // A move may also assign ranks to existing cards in the destination.
+    cardChange: (id, before, after) => id === boardId && after.status === move.status &&
+      (before.rank !== after.rank || after.id === move.id && before.status !== after.status),
+  })
 }
 
 export async function archiveColumn(boardId: string, status: string): Promise<{ archived: number }> {
@@ -350,13 +381,25 @@ export function getTask(board: string, id: string, signal?: AbortSignal): Promis
 }
 
 export async function updateTask(board: string, id: string, patch: TaskPatch): Promise<TaskDetails> {
-  const response = await write(attributed(taskPath(board, id)), 'PATCH', patch)
-  return response.json()
+  return writeTaskEdit(taskPath(board, id), 'PATCH', patch)
 }
 
 export async function addNote(board: string, id: string, note: { version: string; text: string }): Promise<TaskDetails> {
-  const response = await write(attributed(`${taskPath(board, id)}/notes`), 'POST', note)
-  return response.json()
+  return writeTaskEdit(`${taskPath(board, id)}/notes`, 'POST', note)
+}
+
+async function writeTaskEdit(path: string, method: 'PATCH' | 'POST', body: object): Promise<TaskDetails> {
+  // Defer board loads until the response version is available for comparison.
+  writes.pending++
+  try {
+    const response = await write(attributed(path), method, body)
+    const task: TaskDetails = await response.json()
+    const { path: taskPath, version } = task
+    localCardChanges.push((_, __, after) => after.path === taskPath && after.version === version)
+    return task
+  } finally {
+    writes.pending--
+  }
 }
 
 export async function copyTask(board: string, id: string, status: string): Promise<CreatedTask> {

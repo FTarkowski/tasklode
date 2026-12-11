@@ -50,6 +50,8 @@ The right side of the top bar holds the Git indicator, edit padlock, invalid-fil
 
 The visible board refreshes when task files, board settings, or users change on disk. Updates wait until a drag or save finishes. The board stays on screen and keeps its filter, hidden columns, selection, and scroll position. Background tabs pause updates and resume when visible. If the connection drops, the top bar shows **Offline** while Tasklode retries.
 
+When an existing card's file version changes between loads of the same board, a short accent outline draws attention to it. The bottom-right of its metadata row shows `@member · just now` when the update includes attribution, or `changed on disk` otherwise. The label fades out after about a minute. Changes by the current browser user are excluded. Both the system reduced-motion setting and the **Reduce motion** preference show the label without animation and remove it when it expires.
+
 ### Column controls
 
 Each column header has two icon buttons:

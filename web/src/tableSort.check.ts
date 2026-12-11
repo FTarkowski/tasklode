@@ -6,7 +6,7 @@ import { nextTableSort, parseTableSort, sortTableCards } from './tableSort.ts'
 import type { TableSort } from './tableSort.ts'
 
 function card(id: string, fields: Partial<Card>): Card {
-  return { id, path: `${id}.md`, title: id, status: 'todo', assignees: [], tags: [], due: null, priority: null, rank: null, updated: null, ...fields }
+  return { id, path: `${id}.md`, title: id, status: 'todo', assignees: [], tags: [], due: null, priority: null, rank: null, updated: null, version: 'a', ...fields }
 }
 
 const columns: BoardColumn[] = ['todo', 'review'].map((id) => ({

@@ -90,11 +90,11 @@ Each diagnostic is one line on stderr beginning with `error: `. It includes the 
 | `validate` | `{ "ok": boolean, "tasks": number, "problems": [{ "path": string, "error": string }] }` |
 | `serve` | `{ "url": string, "read_only": boolean }` at startup |
 
-A card has string fields `id`, `path`, `title` and `status`, string arrays `assignees` and `tags`, nullable string fields `priority`, `due`, `rank` and `updated`, and optional strings `area` and `updated_by`. Task details add the strings `created`, `body` and `version`. Paths are relative to the repository. `validate` counts each successfully parsed task file once, including archived tasks and tasks with duplicate IDs or unknown references. It emits its JSON report even when it finds problems.
+A card has string fields `id`, `path`, `title`, `status` and `version`, string arrays `assignees` and `tags`, nullable string fields `priority`, `due`, `rank` and `updated`, and optional strings `area` and `updated_by`. The version is a hash of the full task file. Task details add the strings `created` and `body`. Paths are relative to the repository. `validate` counts each successfully parsed task file once, including archived tasks and tasks with duplicate IDs or unknown references. It emits its JSON report even when it finds problems.
 
 When a `## Notes` section is present, task details include `notes` with `start`, `content_start`, and `end` offsets into `body` in UTF-16 code units.
 
-With `--fields`, JSON objects contain only the named keys. `list`, `show`, and `next` accept `id,title,status,path,area,priority,assignees,tags,due,rank,updated,updated_by`. `show` and `next` also accept `created,body,version,notes`. Selected fields with no value are `null`. `show --body-only --json` returns the body as a JSON string.
+With `--fields`, JSON objects contain only the named keys. `list`, `show`, and `next` accept `id,title,status,path,area,priority,assignees,tags,due,rank,updated,updated_by,version`. `show` and `next` also accept `created,body,notes`. Selected fields with no value are `null`. `show --body-only --json` returns the body as a JSON string.
 
 ## Agent workflow
 

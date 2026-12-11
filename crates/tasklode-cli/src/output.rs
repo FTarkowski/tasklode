@@ -57,8 +57,9 @@ pub fn parse_fields(value: &str, details: bool) -> Result<Vec<&str>, WriteError>
         "rank",
         "updated",
         "updated_by",
+        "version",
     ];
-    let detail = ["created", "body", "version", "notes"];
+    let detail = ["created", "body", "notes"];
     let mut fields = Vec::new();
     for field in value.split(',').map(str::trim) {
         if !(card.contains(&field) || details && detail.contains(&field)) {
@@ -260,7 +261,7 @@ pub fn details(task: &TaskDetails) -> String {
         ("Rank", card.rank.as_deref().unwrap_or("-")),
         ("Created", &task.created),
         ("Updated", card.updated.as_deref().unwrap_or("-")),
-        ("Version", &task.version),
+        ("Version", &task.card.version),
     ];
     let mut text = fields
         .map(|(key, value)| format!("{key}: {}", single_line(value)))
@@ -294,7 +295,7 @@ pub fn edit_summary(current: &TaskDetails, updated: &TaskDetails) -> String {
         .collect();
     let id = single_line(&b.id);
     if changed.is_empty() {
-        let message = if current.version == updated.version {
+        let message = if current.card.version == updated.card.version {
             "no changes"
         } else {
             "updated task file"

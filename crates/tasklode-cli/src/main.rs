@@ -376,7 +376,7 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
                 board,
                 &id,
                 &NewNote {
-                    version: current.version,
+                    version: current.card.version,
                     text,
                     author,
                 },
@@ -437,7 +437,7 @@ fn edit_task(
     let tags =
         tag_changes(&current.card.tags, &edit.add_tag, &edit.remove_tag).map_err(task_error)?;
     let patch = TaskPatch {
-        version: edit.version.unwrap_or_else(|| current.version.clone()),
+        version: edit.version.unwrap_or_else(|| current.card.version.clone()),
         fields: Some(TaskFields {
             title: edit.title,
             area: edit.area.map(Some).or_else(|| edit.no_area.then_some(None)),

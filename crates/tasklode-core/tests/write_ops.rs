@@ -48,6 +48,36 @@ fn copy(from: &Path, to: &Path) {
 }
 
 #[test]
+fn board_version_matches_task_details_after_a_body_only_edit() {
+    let repo = Repo::copy_of_demo("board-version");
+    let config = repo.config();
+    let board_card = || {
+        config
+            .load_board(&repo.0, "main")
+            .unwrap()
+            .cards
+            .into_iter()
+            .find(|card| card.id == "TL-2")
+            .unwrap()
+    };
+    let before = board_card();
+    let path = repo.0.join(&before.path);
+    let mut text = fs::read_to_string(&path).unwrap();
+    text.push_str("\nAdditional context.\n");
+    fs::write(&path, text).unwrap();
+    let after = board_card();
+    let details = config.task_details(&repo.0, "main", "TL-2").unwrap();
+
+    assert_eq!(before.updated, after.updated);
+    assert_ne!(before.version, after.version);
+    assert_eq!(after.version, details.card.version);
+    assert_eq!(
+        serde_json::to_value(&after).unwrap()["version"],
+        after.version
+    );
+}
+
+#[test]
 fn appends_notes_without_rewriting_other_bytes() {
     let repo = Repo::copy_of_demo("append-note");
     let path = repo.0.join(".tasklode/boards/main/TL-7-test.md");
@@ -62,6 +92,7 @@ fn appends_notes_without_rewriting_other_bytes() {
         version: config
             .task_details(&repo.0, "main", "TL-7")
             .unwrap()
+            .card
             .version,
         text: "One more thing".into(),
         author: None,
@@ -93,7 +124,7 @@ fn appends_notes_without_rewriting_other_bytes() {
         config.add_note(&repo.0, "main", "TL-7", &note),
         Err(WriteError::Conflict(_))
     ));
-    note.version = result.version;
+    note.version = result.card.version;
     for (author, text) in [
         (Some("@unknown"), "Test".into()),
         (None, " ".into()),
@@ -115,6 +146,7 @@ fn appends_notes_without_rewriting_other_bytes() {
     note.version = config
         .task_details(&repo.0, "main", "TL-7")
         .unwrap()
+        .card
         .version;
     note.text = "🌱".repeat(500);
     let result = config.add_note(&repo.0, "main", "TL-7", &note).unwrap();
@@ -541,7 +573,11 @@ fn edits_only_the_requested_task_fields_and_updated() {
                 .unwrap();
         config.edit_task(&repo.0, "main", "TL-30", &patch)
     };
-    let edited = patch(&task.version, serde_json::json!({ "title": "New title" })).unwrap();
+    let edited = patch(
+        &task.card.version,
+        serde_json::json!({ "title": "New title" }),
+    )
+    .unwrap();
     let after_title = original
         .replace("title: Original", "title: New title")
         .replace(
@@ -550,14 +586,14 @@ fn edits_only_the_requested_task_fields_and_updated() {
         );
     assert_eq!(fs::read_to_string(&path).unwrap(), after_title);
     assert_eq!(edited.card.path, relative);
-    assert_ne!(edited.version, task.version);
+    assert_ne!(edited.card.version, task.card.version);
     assert!(matches!(
-        patch(&task.version, serde_json::json!({ "title": "Stale" })),
+        patch(&task.card.version, serde_json::json!({ "title": "Stale" })),
         Err(WriteError::Conflict(_))
     ));
 
     let lists = patch(
-        &edited.version,
+        &edited.card.version,
         serde_json::json!({
             "assignees": ["@anna", "@coder-bot"],
             "tags": ["needs review", "two, three"]
@@ -574,7 +610,7 @@ fn edits_only_the_requested_task_fields_and_updated() {
     assert_eq!(fs::read_to_string(&path).unwrap(), after_lists);
 
     let cleared = patch(
-        &lists.version,
+        &lists.card.version,
         serde_json::json!({ "tags": [], "priority": null, "due": null }),
     )
     .unwrap();
@@ -594,14 +630,14 @@ fn edits_only_the_requested_task_fields_and_updated() {
         );
     assert_eq!(fs::read_to_string(&path).unwrap(), after_clear);
     let unchanged = patch(
-        &cleared.version,
+        &cleared.card.version,
         serde_json::json!({ "title": "New title", "priority": null }),
     )
     .unwrap();
-    assert_eq!(unchanged.version, cleared.version);
+    assert_eq!(unchanged.card.version, cleared.card.version);
 
     let added = patch(
-        &cleared.version,
+        &cleared.card.version,
         serde_json::json!({ "due": "2026-12-31", "status": "done" }),
     )
     .unwrap();
@@ -627,7 +663,7 @@ fn body_replacement_preserves_frontmatter_and_line_endings() {
     assert_eq!(task.body, old_body);
 
     let patch = serde_json::from_value(serde_json::json!({
-        "version": task.version,
+        "version": task.card.version,
         "body": "  New line\n\nLast line  "
     }))
     .unwrap();
@@ -704,6 +740,7 @@ fn rejects_a_title_already_used_in_the_destination_column() {
     let version = config
         .task_details(&repo.0, "main", &source.id)
         .unwrap()
+        .card
         .version;
     let patch = |status: Option<&str>| tasklode_core::TaskPatch {
         version: version.clone(),
@@ -756,6 +793,7 @@ fn creates_and_edits_task_areas_without_reformatting_the_file() {
         version: config
             .task_details(&repo.0, "main", &created.id)
             .unwrap()
+            .card
             .version,
         fields: Some(tasklode_core::TaskFields {
             area: Some(area.map(str::to_owned)),

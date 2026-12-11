@@ -133,6 +133,8 @@ tasklode move TL-7 --status review --as @coder-bot
 
 More in [docs/agents.md](docs/agents.md).
 
+Use the [task-list migration skill](docs/skills/tasklode-migrate/SKILL.md) to bring an existing checklist, todo.txt, tracker export, or set of notes into Tasklode.
+
 ## Where it runs
 
 Today Tasklode runs on your machine and works on the files in your working copy; git carries the changes to everyone else. A server mode (a shared instance in a container, with sign-in in front of it) is planned for a later version — see the [roadmap](docs/roadmap.md).

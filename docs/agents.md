@@ -26,6 +26,8 @@ See the [priority standard](decisions/0012-priority-standard.md).
 
 If Tasklode is already initialized, use an existing board folder or add the desired folder in **Settings → Board → Boards** before the preview.
 
+For a checklist, todo.txt, tracker export, or scattered notes, use the [task-list migration skill](skills/tasklode-migrate/SKILL.md). It covers mapping, previewing, and importing tasks while preserving the original sources.
+
 ## Add to a project
 
 Copy the [Tasklode skill](skills/tasklode/SKILL.md) into your project's agent skills directory, or add this single line to its `AGENTS.md` or `CLAUDE.md`:

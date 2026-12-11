@@ -8,19 +8,19 @@ const columns: BoardColumn[] = [
 const cards: Card[] = [
   {
     id: 'TL-1', area: 'Public Site', title: 'Review backup job', status: 'in-progress', priority: 'High',
-    tags: ['needs review', 'infra'], assignees: ['@anna'], due: '2026-12-09', rank: null, updated: null, path: 'TL-1.md',
+    tags: ['needs review', 'infra'], assignees: ['@anna'], due: '2026-12-09', rank: null, updated: null, version: 'a', path: 'TL-1.md',
   },
   {
     id: 'TL-2', title: 'Review navigation', status: 'todo', priority: null,
-    tags: ['ui'], assignees: [], due: null, rank: null, updated: null, path: 'TL-2.md',
+    tags: ['ui'], assignees: [], due: null, rank: null, updated: null, version: 'a', path: 'TL-2.md',
   },
   {
     id: 'TL-3', title: 'Fix "Retry" button', status: 'todo', priority: 'low',
-    tags: ['ui'], assignees: ['@bo'], due: '2026-12-10', rank: null, updated: null, path: 'TL-3.md',
+    tags: ['ui'], assignees: ['@bo'], due: '2026-12-10', rank: null, updated: null, version: 'a', path: 'TL-3.md',
   },
   {
     id: 'TL-4', title: 'Schedule restore drill for TL-3 (#3)', status: 'in-progress', priority: 'low',
-    tags: ['infra'], assignees: [], due: '2026-12-11', rank: null, updated: null, path: 'TL-4.md',
+    tags: ['infra'], assignees: [], due: '2026-12-11', rank: null, updated: null, version: 'a', path: 'TL-4.md',
   },
 ]
 const cases: [query: string, expected: string[]][] = [

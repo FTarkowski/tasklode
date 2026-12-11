@@ -823,6 +823,7 @@ button.danger-action {
 
 .card {
   --metadata-line: calc(12px * 1.5);
+  position: relative;
   display: grid;
   grid-template-rows: var(--metadata-line) 2lh var(--metadata-line);
   grid-template-columns: minmax(0, 1fr);
@@ -873,10 +874,54 @@ button.danger-action {
   color: var(--text);
 }
 
-.card-details {
+.card-footer {
+  display: flex;
+  gap: 8px;
+}
+
+.card-activity {
+  flex: none;
+  min-inline-size: 0;
+  max-inline-size: 65%;
+  margin-inline-start: auto;
+  text-align: end;
+}
+
+.card-activity > span {
+  display: block;
+}
+
+.card-details, .card-activity > span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-reduce-motion]) .card-activity {
+    animation: card-activity-label-out 60s linear both;
+  }
+
+  :root:not([data-reduce-motion]) .card-activity::before {
+    position: absolute;
+    inset: -1px;
+    border: 1px solid var(--accent);
+    border-radius: 4px;
+    animation: card-activity-highlight-out 600ms ease-out both;
+    animation-delay: inherit;
+    pointer-events: none;
+    content: '';
+  }
+
+  @keyframes card-activity-highlight-out {
+    from { opacity: 1; }
+    to { opacity: 0; }
+  }
+
+  @keyframes card-activity-label-out {
+    0%, 99.6% { opacity: 1; }
+    100% { opacity: 0; }
+  }
 }
 
 .card-id {
@@ -894,7 +939,7 @@ button.danger-action {
   flex: none;
 }
 
-.count, .column-description, .card-heading, .card-details, .problems {
+.count, .column-description, .card-heading, .card-details, .card-activity, .problems {
   color: var(--muted);
   font-size: 12px;
 }

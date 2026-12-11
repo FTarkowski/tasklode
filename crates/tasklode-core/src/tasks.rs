@@ -45,7 +45,6 @@ pub struct TaskDetails {
     pub card: Card,
     pub created: String,
     pub body: String,
-    pub version: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     notes: Option<NotesRange>,
 }
@@ -195,7 +194,7 @@ impl Config {
         self.validate_status(status)?;
         let (path, text) = self.read_task(root, board, source)?;
         let mut file = TaskFile::parse(&text).map_err(|e| WriteError::Invalid(e.to_string()))?;
-        let original = self.details(path, &file, &text)?.card;
+        let original = self.details(path, &file)?.card;
         if original.id != source || original.archived {
             return Err(WriteError::NotFound(format!("no task `{source}`")));
         }
@@ -299,7 +298,7 @@ impl Config {
     ) -> Result<TaskDetails, WriteError> {
         let (path, text) = self.read_task(root, board, id)?;
         let file = TaskFile::parse(&text).map_err(|e| WriteError::Invalid(e.to_string()))?;
-        let details = self.details(path, &file, &text)?;
+        let details = self.details(path, &file)?;
         if details.card.id != id || details.card.archived {
             return Err(WriteError::NotFound(format!("no task `{id}`")));
         }
@@ -318,7 +317,7 @@ impl Config {
             return Err(WriteError::Conflict(path.into()));
         }
         let mut file = TaskFile::parse(&text).map_err(|e| WriteError::Invalid(e.to_string()))?;
-        let original = self.details(path.clone(), &file, &text)?;
+        let original = self.details(path.clone(), &file)?;
         if original.card.id != id || original.card.archived {
             return Err(WriteError::Conflict(path.into()));
         }
@@ -337,7 +336,7 @@ impl Config {
 
         stamp_update(&mut file, &now(), self.actor.as_deref())?;
         let new = file.to_text();
-        let details = self.details(path.clone(), &file, &new)?;
+        let details = self.details(path.clone(), &file)?;
         if details.card.id != id || details.card.archived {
             return Err(WriteError::Invalid(
                 "an edit must keep the task ID and archive state".into(),
@@ -425,7 +424,7 @@ impl Config {
         file.append_note(&format!("- {} {author}: {}", &timestamp[..10], note.text))?;
         stamp_update(&mut file, &timestamp, self.actor.as_deref())?;
         let new = file.to_text();
-        let details = self.details(path.clone(), &file, &new)?;
+        let details = self.details(path.clone(), &file)?;
         write_if_unchanged(&root.join(path), &text, &new)?;
         Ok(details)
     }
@@ -457,12 +456,7 @@ impl Config {
             .ok_or_else(|| WriteError::NotFound(format!("no task `{id}`")))
     }
 
-    fn details(
-        &self,
-        path: String,
-        file: &TaskFile,
-        text: &str,
-    ) -> Result<TaskDetails, WriteError> {
+    fn details(&self, path: String, file: &TaskFile) -> Result<TaskDetails, WriteError> {
         let (card, created) = self
             .card_with_created(path, file)
             .map_err(WriteError::Invalid)?;
@@ -470,7 +464,6 @@ impl Config {
             card,
             created,
             body: file.body().into(),
-            version: version(text.as_bytes()),
             notes: notes_range(file.body()),
         })
     }
