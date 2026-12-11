@@ -1518,16 +1518,27 @@ button:enabled:focus-visible, select:focus-visible {
 .card-actions {
   position: absolute;
   position-anchor: --card-identity;
-  inset-block-start: 2px;
+  inset-block-start: anchor(center, 15px);
   inset-inline-start: anchor(end, 48px);
   margin-inline-start: 3px;
+  transform: translateY(-50%);
 }
 
 .card-actions .icon-button {
   min-block-size: 22px;
   inline-size: 22px;
-  background: var(--card);
-  border-color: transparent;
+  border: 0;
+  background: transparent;
+}
+
+.card-actions .icon-button:enabled:is(:hover, :focus-visible) {
+  background: transparent;
+  color: var(--text);
+  translate: none;
+}
+
+.card-actions .icon-button:focus-visible {
+  outline-offset: -2px;
 }
 
 .card-action-feedback {

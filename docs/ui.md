@@ -57,7 +57,7 @@ Define area names in the `areas` list in `.tasklode/config.yml`. When the list h
 
 ### Card actions and copies
 
-The board card's **⋯** button appears beside the ID and optional area on hover or keyboard focus and stays visible on touch. It offers **Open file**, **Copy file path**, **Copy link**, **Copy file**, move actions and **Archive**. Move actions place the card at either end of its column or at the bottom of another column. Archiving asks for confirmation.
+The board card's **⋯** button has a transparent background and a visible keyboard focus ring. It appears beside the ID and optional area on hover or keyboard focus and stays visible on touch. It offers **Open file**, **Copy file path**, **Copy link**, **Copy file**, move actions and **Archive**. Move actions place the card at either end of its column or at the bottom of another column. Archiving asks for confirmation.
 
 **Copy file** remembers the source card in the current Board view. **Paste file** in a column's menu creates a new Markdown file in the board folder and gives it that column's status and a fresh ID. The title ends in ` - Copy`, then ` - Copy (2)` and so on when the destination already has the previous title. Each paste copies the current source body, tags, assignees and other task data. The copy has a new creation date and no rank or update timestamp.
 
