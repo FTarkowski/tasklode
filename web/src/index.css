@@ -946,17 +946,22 @@ button.danger-action {
 .card-panel[open] {
   display: flex;
   flex-direction: column;
-  animation: card-panel-in 160ms ease-out;
+  animation: card-panel-in calc(var(--motion-duration) * 1.25) cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .card-panel::backdrop {
   background: var(--scrim);
+  animation: card-panel-backdrop-in var(--motion-duration) ease-out;
+}
+
+@keyframes card-panel-backdrop-in {
+  from { opacity: 0; }
 }
 
 @keyframes card-panel-in {
   from {
     opacity: 0;
-    transform: scale(0.98);
+    transform: translateY(8px) scale(0.99);
   }
 }
 
@@ -1065,6 +1070,7 @@ h3.card-panel-title {
 .card-properties {
   grid-area: properties;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 7px;
   min-inline-size: 0;
   padding-inline-start: 12px;
@@ -1073,11 +1079,13 @@ h3.card-panel-title {
 
 .card-property {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 2px;
 }
 
 .card-property-value {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-items: start;
   gap: 3px;
   align-content: center;
@@ -1110,6 +1118,14 @@ h3.card-panel-title {
 
 .card-field-actions > input {
   flex: 1;
+}
+
+.card-field-actions:has(input[type='date']) {
+  flex-wrap: wrap;
+}
+
+.card-field-actions > input[type='date'] {
+  flex-basis: 9em;
 }
 
 .card-field-feedback {
@@ -1162,6 +1178,7 @@ h3.card-panel-title {
 
 .card-body form {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
 }
 
@@ -1193,6 +1210,7 @@ h3.card-panel-title {
 .markdown code { font-family: ui-monospace, monospace; font-size: 0.9em; padding: 0.1em 0.3em; border-radius: 4px; background: var(--column); }
 .markdown pre { padding: 8px 10px; overflow-x: auto; border-radius: 6px; background: var(--column); }
 .markdown pre code { padding: 0; background: none; }
+.markdown table { display: block; overflow-x: auto; }
 .markdown blockquote { padding-inline-start: 10px; border-inline-start: 2px solid var(--border); color: var(--muted); }
 
 @media (width < 600px) {
