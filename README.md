@@ -1,59 +1,129 @@
+<div align="center">
+
 # Tasklode
 
-**Git-native kanban for humans and AI agents.** Tasks are Markdown files in your repository, the board is a visual editor for them, and git is the database and the audit log.
+**A shared task board for people and AI agents.<br>Every task is a Markdown file in your git repository.**
 
-> **Status: early development.** Nothing here is usable yet. This README describes where the project is going, not what already works.
+[![CI](https://github.com/FTarkowski/tasklode/actions/workflows/ci.yml/badge.svg)](https://github.com/FTarkowski/tasklode/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+[Task format](docs/task-format.md) · [CLI](docs/cli.md) · [Agents](docs/agents.md) · [Roadmap](docs/roadmap.md)
+
+<!-- Screenshot or short recording of the board goes here: docs/assets/board.png -->
+
+</div>
+
+> **Status:** MVP in progress. The board, the CLI and the file format work today; releases, git sync and the MCP server come next. See the [roadmap](docs/roadmap.md).
 
 ## Why
 
-AI agents read and write Markdown and git better than any ticket-system API. Humans still want a board: columns, drag and drop, who is doing what. Most tools make you choose — either tasks live in files (great for agents, hard to see) or in a database behind a web app (nice board, a second source of truth).
+A growing `TODO.md` is hard to see, and an agent has to read all of it to change one line. Two agents editing the same file overwrite each other. A ticket system fixes the view but moves the tasks away from the code, into a database the agents cannot reach.
 
-Tasklode keeps the files as the only source of truth and puts a live, interactive board on top of them.
+Tasklode keeps one Markdown file per task, next to your code, and puts a live board and a CLI on top of the same files. People drag cards in the browser; agents run `tasklode next`, read one task and move it when done. Git keeps the history of who changed what.
 
-## Planned ideas
-
-- **One Markdown file per task**, with YAML frontmatter (compatible with [OKF](https://github.com/GoogleCloudPlatform/open-knowledge-format)-style notes and Obsidian). Readable by people, editors and agents alike.
-- **Interactive board = file editor.** Dragging a card, editing a title or assigning `@someone` writes the file immediately; editing the file outside the board updates the board live.
-- **Git as the database.** History, authorship (human or agent), revert and review come from git. Background fetch shows remote changes; writes are applied as operations on top of the latest state, not as blind text merges.
-- **Guardrails for agents, enforced by the tool, not the prompt.** For example: an agent cannot move a card to `done` without a proof of work; some areas can only be closed by a human.
-- **Interfaces for agents:** CLI and an MCP server; later an optional self-hosted server mode.
-
-## How is it different?
-
-Several Markdown task managers and agent-friendly kanban boards exist. Tasklode's bet is narrower:
-
-1. **It adapts to your existing Markdown notes** instead of imposing its own layout.
-2. **Git is the database and the audit log**, with operation-based writes for safe concurrent work.
-3. **Rules for agents are enforced by the tool**, bound to who performs the action.
-
-## Known limitations
-
-- Rules can only be fully enforced when agents use Tasklode's interfaces; anyone with write access to the files can still edit them (git keeps the history).
-- Sync is near-real-time through git, not live collaborative editing.
-- Self-hosted only; no hosted service.
-
-## Repository layout (planned)
-
+```mermaid
+flowchart LR
+    people["People<br/>browser board"] --> core
+    agents["AI agents<br/>CLI · JSON"] --> core
+    core["Tasklode<br/>validation · safe line edits"] --> files[".tasklode/boards/*.md<br/>in your git repository"]
+    editor["Any editor · git pull"] --> files
+    files -. live reload .-> people
 ```
-.tasklode/
-  config.yml     # columns, tags, priorities, rules, git settings
-  users.yml      # humans and agents taking part
-  boards/
-    <board>/
-      TL-1-some-task.md
+
+## Features
+
+- **Plain files.** One `.md` file per task with YAML frontmatter. Readable and editable in any editor; no database, nothing hidden.
+- **Writes that keep your text.** Changing a field rewrites only that line; comments, key order and unknown fields stay. Writes are atomic and refuse to overwrite a file that changed on disk.
+- **A board for people.** Drag and drop, Board and Table views, a filter (`assignee:@anna priority:high`), a task editor with Markdown, live reload when files change outside the browser.
+- **A CLI for agents.** `--json` and `--fields` for compact output, `next` for the next task to take, `--as @agent` to record who changed it, clear exit codes. A ready-made [skill](docs/skills/tasklode/SKILL.md) tells an agent how to work with the board.
+- **Fewer tokens.** An agent reads the one task it needs instead of the whole backlog.
+- **Git built in.** A status panel shows changed board files and commits only `.tasklode/`. Each person's settings are a file in the repository, so they follow you to every machine.
+- **Yours to shape.** Columns, priorities, areas, members (people and agents) and the ID prefix are edited in the UI or in `config.yml`.
+- **One binary.** Written in Rust, with the web UI built in. Runs locally on `127.0.0.1` with a strict Content Security Policy.
+
+## A task on disk
+
+```markdown
+---
+type: task
+id: TL-12
+title: Password reset by email
+task_status: in-progress
+assignees: ["@anna", "@coder-bot"]
+priority: high
+tags: [auth]
+due: 2026-12-18
+created: 2026-12-05
+---
+## Description
+
+Send a one-time link that expires after 30 minutes.
+
+## Notes
+- 2026-12-09 @coder-bot: email template done, token storage next.
 ```
+
+## Getting started
+
+Releases with ready binaries come with version 0.1. Until then, build from source (Rust and Node.js required):
+
+```bash
+git clone https://github.com/FTarkowski/tasklode && cd tasklode
+(cd web && npm ci && npm run build)
+cargo install --path crates/tasklode-cli
+```
+
+Try it on the example board, or run it in your own repository with a `.tasklode/` folder:
+
+```bash
+tasklode serve --root examples/demo      # open http://127.0.0.1:4280
+```
+
+```bash
+tasklode list                            # the board as a table
+tasklode new --title "Write the docs" --priority medium
+tasklode move TL-7 --status in-progress
+tasklode validate                        # check every task file
+```
+
+## Working with agents
+
+Add one line to your project's `AGENTS.md` or `CLAUDE.md`:
+
+```markdown
+Tasks live in `.tasklode/`. Use the `tasklode` CLI to read and change them; never edit task files by hand.
+```
+
+A typical agent session:
+
+```bash
+tasklode next --assignee @coder-bot --json           # the one task to take
+tasklode show TL-7 --body-only                       # read it
+tasklode move TL-7 --status in-progress --as @coder-bot
+tasklode note TL-7 "Tests pass, PR #42 opened" --as @coder-bot
+tasklode move TL-7 --status review --as @coder-bot
+```
+
+More in [docs/agents.md](docs/agents.md).
+
+## Where it runs
+
+Today Tasklode runs on your machine and works on the files in your working copy; git carries the changes to everyone else. A server mode (a shared instance in a container, with sign-in in front of it) is planned for a later version — see the [roadmap](docs/roadmap.md).
 
 ## Documentation
 
-- [Vision](docs/vision.md) — problem, principles, users, strengths, non-goals
-- [Task file format v0.1](docs/task-format.md) — the contract between Tasklode and your files
-- [Architecture](docs/architecture.md) — components, data flow, git sync, security model
-- [Command line](docs/cli.md) — commands and JSON output
-- [Agent workflow](docs/agents.md) and [reusable skill](docs/skills/tasklode/SKILL.md)
-- [User interface](docs/ui.md) — design principles and themes
-- [Roadmap](docs/roadmap.md) — MVP, v1, v2 and exit criteria
-- [Decision records](docs/decisions/)
+- [Vision](docs/vision.md) — problem, principles, non-goals
+- [Task file format](docs/task-format.md) — the contract between Tasklode and your files
+- [Command line](docs/cli.md) — commands, JSON output, exit codes
+- [Agent workflow](docs/agents.md) and [skill](docs/skills/tasklode/SKILL.md)
+- [User interface](docs/ui.md) — design and themes
+- [Architecture](docs/architecture.md) — components, data flow, security
+- [Roadmap](docs/roadmap.md) · [Decision records](docs/decisions/)
 - [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
+
+## How it is built
+
+Tasklode is developed by its maintainer together with AI coding agents — Claude Code and Codex — working the way Tasklode is meant to be used: people decide and review, agents implement and test, and every change goes through review and CI before it is merged.
 
 ## License
 
