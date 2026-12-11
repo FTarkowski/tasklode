@@ -27,13 +27,13 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .priority-mark[data-live] .priority-symbol::after {
+  :root:not([data-reduce-motion]) .priority-mark[data-live] .priority-symbol::after {
     position: absolute;
     inset: 5px;
     border: 1px solid var(--priority-color);
     border-radius: 50%;
     content: '';
-    animation: priority-ripple var(--ripple-period) ease-out infinite;
+    animation: priority-ripple var(--ripple-period, 2.4s) ease-out infinite;
   }
 }
 

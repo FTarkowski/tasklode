@@ -1,17 +1,23 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { SelectHTMLAttributes } from 'react'
 import { getBoard, getBoards, getChanges, moveCard, RequestError, writeActivity } from './api.ts'
-import type { Board, BoardSummary, CardMove } from './api.ts'
+import type { Board, BoardSummary, CardMove, Preferences } from './api.ts'
 import ActionMenu from './ActionMenu.tsx'
 import ArchiveDialog from './ArchiveDialog.tsx'
 import BoardView from './BoardView.tsx'
 import CardPanel from './CardPanel.tsx'
 import PeopleManager from './PeopleManager.tsx'
-import AreaManager from './AreaManager.tsx'
-import GitPanel from './GitPanel.tsx'
+import BoardSettings from './BoardSettings.tsx'
+import GitPanel, { GitIndicator } from './GitPanel.tsx'
+import { useGitStatus } from './useGitStatus.ts'
+import { PriorityColors } from './priorityColors.ts'
+import { localList, readLocal, saveLocal, usePreferences } from './preferences.ts'
+import { SettingsNavigation, settingsFromUrl } from './settingsNavigation.ts'
+import type { SettingsSection } from './settingsNavigation.ts'
+import SettingsWindow, { AboutSettings, AppearanceSettings, ProfileSettings } from './SettingsWindow.tsx'
 import { withUrlParam } from './cardPanel.ts'
 import { applyCardMove } from './cardMove.ts'
-import { AlertIcon, ChevronDownIcon, LockIcon, SearchIcon } from './icons.tsx'
+import { AlertIcon, ChevronDownIcon, LockIcon, SearchIcon, SettingsIcon } from './icons.tsx'
 import { deferReload, retryDelay } from './liveReload.ts'
 import { parseTableSort } from './tableSort.ts'
 import type { TableSort } from './tableSort.ts'
@@ -29,23 +35,12 @@ type Snapshot = {
   error?: string
 }
 
-const lockStorageKey = 'tasklode-edit-locked'
-
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : t('app.unexpectedError')
 }
 
 function hiddenStorageKey(boardId: string): string {
   return `tasklode-hidden-columns:${boardId}`
-}
-
-function storedHiddenColumns(boardId: string): string[] {
-  try {
-    const stored: unknown = JSON.parse(localStorage.getItem(hiddenStorageKey(boardId)) ?? '[]')
-    return Array.isArray(stored) ? stored.filter((id): id is string => typeof id === 'string') : []
-  } catch {
-    return []
-  }
 }
 
 function queryFromUrl(): string {
@@ -59,23 +54,6 @@ function viewFromUrl(params: URLSearchParams): View | null {
 
 function viewStorageKey(boardId: string): string {
   return `tasklode-view:${boardId}`
-}
-
-function storedView(boardId: string | undefined): View {
-  try {
-    if (boardId !== undefined && localStorage.getItem(viewStorageKey(boardId)) === 'table') return 'table'
-  } catch {
-    // The preference is optional when storage is disabled.
-  }
-  return 'board'
-}
-
-function storedEditLock(): boolean {
-  try {
-    return localStorage.getItem(lockStorageKey) === 'true'
-  } catch {
-    return false
-  }
 }
 
 function pause(ms: number, signal: AbortSignal): Promise<void> {
@@ -100,78 +78,27 @@ function ToolbarSelect(props: SelectHTMLAttributes<HTMLSelectElement>) {
   )
 }
 
-function ThemeControls() {
-  const root = document.documentElement
-  const [theme, setTheme] = useState(() => root.dataset.theme ?? 'tasklode')
-  const [mode, setMode] = useState(() => root.dataset.mode ?? 'system')
-
-  function applyPreference(name: 'theme' | 'mode', value: string) {
-    root.dataset[name] = value
-    try {
-      localStorage.setItem(`tasklode-${name}`, value)
-    } catch {
-      // The preference still applies for this page.
-    }
-  }
-
-  return (
-    <>
-      <ToolbarSelect
-        aria-label={t('theme.label')}
-        value={theme}
-        onChange={(event) => {
-          setTheme(event.target.value)
-          applyPreference('theme', event.target.value)
-        }}
-      >
-        <option value="tasklode">Tasklode</option>
-        <option value="github">{t('theme.github')}</option>
-      </ToolbarSelect>
-      <ToolbarSelect
-        aria-label={t('theme.colorMode')}
-        value={mode}
-        onChange={(event) => {
-          setMode(event.target.value)
-          applyPreference('mode', event.target.value)
-        }}
-      >
-        <option value="system">{t('theme.system')}</option>
-        <option value="dark">{t('theme.dark')}</option>
-        <option value="light">{t('theme.light')}</option>
-      </ToolbarSelect>
-    </>
-  )
-}
-
-function readHiddenFields(key: string): string[] {
-  try {
-    const saved: unknown = JSON.parse(localStorage.getItem(key) ?? '[]')
-    return Array.isArray(saved) ? saved.filter((field): field is string => typeof field === 'string') : []
-  } catch {
-    return []
-  }
-}
-
 export default function App() {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null)
   const [preferredBoardId, setPreferredBoardId] = useState(() => new URLSearchParams(location.search).get('board'))
   const [offline, setOffline] = useState(false)
   const [gitRefresh, setGitRefresh] = useState(0)
   const dragging = useRef(false)
-  const [peopleTrigger, setPeopleTrigger] = useState<HTMLButtonElement>()
-  const [areaTrigger, setAreaTrigger] = useState<HTMLButtonElement>()
-  const [editLocked, setEditLocked] = useState(storedEditLock)
+  const [boardRevision, setBoardRevision] = useState(0)
+  const [settings, setSettings] = useState(() => settingsFromUrl(new URLSearchParams(location.search)))
+  const [settingsClosing, setSettingsClosing] = useState(false)
+  const settingsTrigger = useRef<HTMLElement | null>(null)
+  const gearRef = useRef<HTMLButtonElement>(null)
+  const git = useGitStatus(gitRefresh, offline)
   const [pendingMove, setPendingMove] = useState<{ boardId: string; move: CardMove } | null>(null)
   const pendingMoveRef = useRef(false)
   const [moveError, setMoveError] = useState<{ boardId: string; message: string } | null>(null)
   const [query, setQuery] = useState(queryFromUrl)
   const [cardId, setCardId] = useState(() => new URLSearchParams(location.search).get('card'))
   const [viewParam, setViewParam] = useState(() => viewFromUrl(new URLSearchParams(location.search)))
-  const [hiddenFieldsByView, setHiddenFieldsByView] = useState(new Map<string, string[]>())
   const [sort, setSort] = useState(() => parseTableSort(new URLSearchParams(location.search).get('sort')))
   const previouslyOpen = useRef<string | null>(null)
   const closingCard = useRef(false)
-  const [hiddenByBoard, setHiddenByBoard] = useState(() => new Map<string, string[]>())
   const [highlighted, setHighlighted] = useState<{ boardId: string; id: string } | null>(null)
   const filterRef = useRef<HTMLInputElement>(null)
   const viewsId = useId()
@@ -243,21 +170,31 @@ export default function App() {
       active?.abort()
       document.removeEventListener('visibilitychange', visibilityChanged)
     }
-  }, [preferredBoardId])
+  }, [preferredBoardId, boardRevision])
 
   const options = snapshot?.options ?? []
   const boardId = (options.find(({ id }) => id === preferredBoardId) ?? options[0])?.id
-  const view = viewParam ?? storedView(boardId)
   const loadedBoard = snapshot?.board?.id === boardId ? snapshot?.board : undefined
   const board = useMemo(() => {
     if (!loadedBoard || pendingMove?.boardId !== loadedBoard.id) return loadedBoard
     return { ...loadedBoard, cards: applyCardMove(loadedBoard.cards, pendingMove.move) }
   }, [loadedBoard, pendingMove])
   const readOnly = board?.read_only === true
-  const locked = editLocked || readOnly
+  const profile = usePreferences(gitRefresh, snapshot?.fingerprint, readOnly)
+  const personal = Boolean(profile.identity?.user)
+  const { prefs } = profile
+  const savedView = boardId !== undefined && Object.hasOwn(prefs.default_view ?? {}, boardId)
+    ? prefs.default_view?.[boardId] : undefined
+  const defaultView = savedView ?? (boardId !== undefined && !personal && readLocal(viewStorageKey(boardId)) === 'table'
+    ? 'table' : 'board')
+  const view = viewParam ?? defaultView ?? 'board'
+  const editLocked = prefs.edit_locked === true
+  const locked = editLocked || readOnly || (profile.identity === null && !profile.error)
   const lockLabel = readOnly ? t('lock.serverReadOnly') : locked ? t('lock.unlock') : t('lock.lock')
   const invalidFiles = board?.invalid ?? []
-  const hidden = boardId === undefined ? [] : hiddenByBoard.get(boardId) ?? storedHiddenColumns(boardId)
+  const hidden = boardId === undefined ? [] : Object.hasOwn(prefs.hidden_columns ?? {}, boardId)
+    ? prefs.hidden_columns?.[boardId] ?? []
+    : personal ? [] : localList(hiddenStorageKey(boardId))
   const hiddenColumns = board?.columns.filter(({ id }) => hidden.includes(id)) ?? []
   const hiddenCount = hiddenColumns.length
   const hiddenLabel = t(hiddenCount === 1 ? 'board.hidden.one' : 'board.hidden.other', { count: hiddenCount })
@@ -277,12 +214,6 @@ export default function App() {
     history.pushState({ tasklodeCard: id }, '', url)
   }, [])
 
-  useLayoutEffect(() => {
-    if (boardId !== undefined && view === 'table' && viewParam === null) {
-      history.replaceState(history.state, '', withUrlParam(location.href, 'view', view))
-    }
-  }, [boardId, view, viewParam])
-
   useEffect(() => {
     function syncUrl() {
       closingCard.current = false
@@ -292,6 +223,9 @@ export default function App() {
       setCardId(params.get('card'))
       setViewParam(viewFromUrl(params))
       setSort(parseTableSort(params.get('sort')))
+      const section = settingsFromUrl(params)
+      setSettingsClosing(section === null)
+      if (section) setSettings(section)
     }
 
     function focusFilter(event: KeyboardEvent) {
@@ -339,12 +273,49 @@ export default function App() {
 
   function toggleEditLock() {
     const next = !editLocked
-    setEditLocked(next)
-    try {
-      localStorage.setItem(lockStorageKey, String(next))
-    } catch {
-      // The preference still applies for this page.
+    profile.change({ edit_locked: next })
+    if (!personal) saveLocal('tasklode-edit-locked', String(next))
+  }
+
+  function showSettings(section: SettingsSection, trigger?: HTMLElement | null) {
+    if (!settings) settingsTrigger.current = trigger ?? gearRef.current
+    history.replaceState(history.state, '', withUrlParam(location.href, 'settings', section))
+    setSettingsClosing(false)
+    setSettings(section)
+    if (section === 'git') git.reload()
+  }
+
+  function closeSettings() {
+    history.replaceState(history.state, '', withUrlParam(location.href, 'settings', null))
+    setSettingsClosing(true)
+  }
+
+  function memberLink(id: string) {
+    const url = withUrlParam(location.href, 'q', `assignee:${id}`)
+    url.searchParams.delete('settings')
+    url.searchParams.delete('card')
+    return url.href
+  }
+
+  function filterMember(id: string) {
+    updateQuery(`assignee:${id}`)
+    if (!document.querySelector('dialog[open]:not(.settings-window)')) {
+      settingsTrigger.current = filterRef.current
     }
+    closeSettings()
+  }
+
+  function refreshBoard() {
+    setBoardRevision((value) => value + 1)
+  }
+
+  function updateAppearance(patch: Preferences) {
+    profile.change(patch)
+    if (personal) return
+    if (patch.theme) saveLocal('tasklode-theme', patch.theme)
+    if (patch.mode) saveLocal('tasklode-mode', patch.mode)
+    if (patch.language) saveLocal('tasklode-language', patch.language)
+    if (patch.reduce_motion !== undefined) saveLocal('tasklode-reduce-motion', String(patch.reduce_motion))
   }
 
   async function saveMove(move: CardMove) {
@@ -377,24 +348,18 @@ export default function App() {
     if (boardId === undefined) return
     setViewParam(next)
     history.replaceState(history.state, '', withUrlParam(location.href, 'view', next === 'table' ? next : null))
-    try {
-      localStorage.setItem(viewStorageKey(boardId), next)
-    } catch {
-      // The preference still applies for this page.
-    }
+    profile.change({ default_view: { [boardId]: next } })
+    if (!personal) saveLocal(viewStorageKey(boardId), next)
   }
 
   const viewFieldsKey = `tasklode-view-fields:${view}:${boardId}`
-  const hiddenFields = hiddenFieldsByView.get(viewFieldsKey) ?? readHiddenFields(viewFieldsKey)
+  const preferenceView = `${view}:${boardId}`
+  const hiddenFields = prefs.hidden_fields?.[preferenceView] ?? (personal ? [] : localList(viewFieldsKey))
 
   function toggleField(field: string) {
     const next = hiddenFields.includes(field) ? hiddenFields.filter((item) => item !== field) : [...hiddenFields, field]
-    setHiddenFieldsByView((previous) => new Map(previous).set(viewFieldsKey, next))
-    try {
-      localStorage.setItem(viewFieldsKey, JSON.stringify(next))
-    } catch {
-      // The preference still applies for this page.
-    }
+    profile.change({ hidden_fields: { [preferenceView]: next } })
+    if (!personal) saveLocal(viewFieldsKey, JSON.stringify(next))
   }
 
   function updateSort(next: TableSort) {
@@ -423,20 +388,19 @@ export default function App() {
     if (boardId === undefined) return
 
     const next = hide ? [...hidden, columnId] : hidden.filter((id) => id !== columnId)
-    setHiddenByBoard((previous) => new Map(previous).set(boardId, next))
-    try {
-      localStorage.setItem(hiddenStorageKey(boardId), JSON.stringify(next))
-    } catch {
-      // The preference still applies for this page.
-    }
+    profile.change({ hidden_columns: { [boardId]: next } })
+    if (!personal) saveLocal(hiddenStorageKey(boardId), JSON.stringify(next))
     if (hide || hiddenColumns.length === 1) filterRef.current?.focus({ preventScroll: true })
   }
 
+  const sharedDisabled = locked || offline || !board
   return (
+    <SettingsNavigation value={showSettings}>
+    <PriorityColors value={board?.priority_colors ?? {}}>
     <main>
       <header className="toolbar">
-        <h1>Tasklode</h1>
         <div className="controls">
+          <h1>Tasklode</h1>
           {options.length > 1 && (
             <ToolbarSelect
               aria-label={t('view.board')}
@@ -453,61 +417,22 @@ export default function App() {
               {options.map(({ id }) => <option key={id} value={id}>{id}</option>)}
             </ToolbarSelect>
           )}
-          <ThemeControls />
-          <GitPanel refresh={gitRefresh} locked={locked || !board} offline={offline} />
+          {(editLocked || readOnly) && <span className="toolbar-status">{readOnly ? t('lock.readOnly') : t('lock.locked')}</span>}
+          {offline && <span className="toolbar-status" role="status">{t('app.offline')}</span>}
+        </div>
+        <div className="controls">
+          <GitIndicator status={git.status} error={git.error} onClick={(trigger) => showSettings('git', trigger)} />
           <button
             className="icon-button lock-button"
             type="button"
-            aria-label={t('lock.lock')}
+            aria-label={t(readOnly ? 'lock.serverReadOnly' : 'lock.lock')}
             aria-pressed={locked}
             title={lockLabel}
-            disabled={readOnly}
+            disabled={readOnly || !profile.ready}
             onClick={toggleEditLock}
           >
             <LockIcon locked={locked} />
           </button>
-          <button type="button" aria-haspopup="dialog" disabled={!board || locked || offline}
-            onClick={(event) => setAreaTrigger(event.currentTarget)}>
-            {t('area.manage')}
-          </button>
-          {areaTrigger && board && !locked && (
-            <AreaManager trigger={areaTrigger} areas={board.areas ?? []}
-              onClose={() => setAreaTrigger(undefined)}
-              onSaved={(areas, change) => setSnapshot((previous) => {
-                if (!previous?.board) return previous
-                const { board } = previous
-                const cards = change
-                  ? board.cards.map((card) => card.area === change.name ? { ...card, area: change.replacement } : card)
-                  : board.cards
-                return { ...previous, board: { ...board, areas, cards } }
-              })} />
-          )}
-          <button type="button" aria-haspopup="dialog" disabled={!board || locked || offline}
-            onClick={(event) => setPeopleTrigger(event.currentTarget)}>
-            {t('people.manage')}
-          </button>
-          {peopleTrigger && board && !locked && (
-            <PeopleManager trigger={peopleTrigger} onClose={() => setPeopleTrigger(undefined)} />
-          )}
-          {locked && <span className="toolbar-status">{readOnly ? t('lock.readOnly') : t('lock.locked')}</span>}
-          {offline && <span className="toolbar-status" role="status">{t('app.offline')}</span>}
-          {hiddenColumns.length > 0 && (
-            <ActionMenu
-              label={hiddenLabel}
-              className="hidden-columns-toggle"
-              groups={[{
-                label: t('column.menu.show'),
-                actions: hiddenColumns.map(({ id, name, color }) => ({
-                  id,
-                  label: name,
-                  content: <StatusMark name={name} color={color} />,
-                  run: () => updateHidden(id, false),
-                })),
-              }]}
-            >
-              {hiddenLabel}
-            </ActionMenu>
-          )}
           {invalidFiles.length > 0 && (
             <button
               className="problems-toggle"
@@ -520,6 +445,10 @@ export default function App() {
               {invalidFiles.length}
             </button>
           )}
+          <button ref={gearRef} className="icon-button" type="button" aria-haspopup="dialog"
+            aria-label={t('settings.title')} title={t('settings.title')} onClick={() => showSettings('profile')}>
+            <SettingsIcon />
+          </button>
         </div>
         {invalidFiles.length > 0 && (
           <section className="problems" id={problemsId} aria-labelledby={problemsHeadingId} popover="auto">
@@ -570,6 +499,23 @@ export default function App() {
             }}
           />
         </label>
+          {hiddenColumns.length > 0 && (
+            <ActionMenu
+              label={hiddenLabel}
+              className="hidden-columns-toggle"
+              groups={[{
+                label: t('column.menu.show'),
+                actions: hiddenColumns.map(({ id, name, color }) => ({
+                  id,
+                  label: name,
+                  content: <StatusMark name={name} color={color} />,
+                  run: () => updateHidden(id, false),
+                })),
+              }]}
+            >
+              {hiddenLabel}
+            </ActionMenu>
+          )}
         {board && <ViewOptions view={view} hiddenFields={hiddenFields} sort={sort} onToggle={toggleField} onSortChange={updateSort} />}
       </div>
 
@@ -633,10 +579,41 @@ export default function App() {
           locked={locked}
           offline={offline}
           fingerprint={snapshot?.fingerprint}
+          covered={settings !== null}
           onClose={closeCard}
         />
       )}
       {moveError && moveError.boardId === boardId && <p className="move-toast" role="alert">{moveError.message}</p>}
+      {settings && <SettingsWindow section={settings} closing={settingsClosing} onSection={showSettings}
+        onClose={closeSettings} reduceMotion={prefs.reduce_motion === true}
+        onClosed={() => {
+          setSettings(null)
+          setSettingsClosing(false)
+          const trigger = settingsTrigger.current
+          settingsTrigger.current = null
+          const destination = trigger?.getClientRects().length ? trigger : gearRef.current
+          destination?.focus({ preventScroll: true })
+        }}>
+          {profile.error && (settings === 'profile' || settings === 'appearance') && <p className="editor-error" role="alert">
+            {profile.error}{' '}<button type="button" onClick={profile.retry}>{t('people.retry')}</button>
+          </p>}
+          {settings === 'profile' && <ProfileSettings profile={profile} users={board?.users ?? []}
+            disabled={sharedDisabled} onSaved={refreshBoard} />}
+          {settings === 'appearance' && <AppearanceSettings prefs={prefs}
+            disabled={!profile.ready || (personal && (readOnly || offline))} onChange={updateAppearance} />}
+          {settings === 'members' && <PeopleManager disabled={sharedDisabled} refresh={snapshot?.fingerprint}
+            memberLink={memberLink} onFilter={filterMember} onChanged={(id, replacement) => {
+              if (id && profile.browser === id) profile.chooseBrowser(replacement ?? null)
+              else if (id && profile.identity?.user === id && replacement) profile.chooseBrowser(replacement)
+              else profile.reload()
+              refreshBoard()
+            }} />}
+          {settings === 'board' && <BoardSettings board={board} disabled={sharedDisabled} onSaved={refreshBoard} />}
+          {settings === 'git' && <GitPanel git={git} locked={locked || !board} offline={offline} />}
+          {settings === 'about' && <AboutSettings />}
+      </SettingsWindow>}
     </main>
+    </PriorityColors>
+    </SettingsNavigation>
   )
 }

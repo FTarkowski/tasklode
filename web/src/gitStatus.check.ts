@@ -12,4 +12,7 @@ if (taskCommitMessage(['.tasklode/users.yml'], 'TL') !== 'Update tasks') throw n
 if (taskCommitMessage([...paths, '.tasklode/boards/main/TEAM-2-3-sunrise.md'], 'TEAM-2') !== 'Update tasks: TEAM-2-3') {
   throw new Error('Expected the full configured prefix before the task number')
 }
-console.log('3 Git message checks passed')
+if (taskCommitMessage([...paths, '.tasklode/boards/main/OPS-20-new.md'], 'OPS') !== 'Update tasks: OPS-20, TL-3, TL-7, TL-10') {
+  throw new Error('Expected old and new task IDs after changing the prefix')
+}
+console.log('4 Git message checks passed')

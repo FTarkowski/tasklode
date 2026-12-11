@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
-import type { KeyboardEvent, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { addNote, archiveTask, getTask, openTaskFile, RequestError, updateTask } from './api.ts'
 import type { Board, TaskDetails, TaskFields, TaskPatch } from './api.ts'
 import ActionMenu from './ActionMenu.tsx'
@@ -8,7 +8,7 @@ import PriorityMark from './PriorityMark.tsx'
 import PriorityPicker from './PriorityPicker.tsx'
 import StatusMark from './StatusMark.tsx'
 import AssigneePicker from './AssigneePicker.tsx'
-import { useBackdropDismiss } from './useBackdropDismiss.ts'
+import { keepFocus, useBackdropDismiss } from './useBackdropDismiss.ts'
 import { bodyPatch, editDraft, fieldPatch, withUrlParam } from './cardPanel.ts'
 import type { TaskDraft } from './cardPanel.ts'
 import { CloseIcon, MoreIcon } from './icons.tsx'
@@ -62,27 +62,15 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : t('request.incomplete')
 }
 
-function keepFocus(event: KeyboardEvent<HTMLDialogElement>) {
-  if (event.key !== 'Tab') return
-  const controls = Array.from(event.currentTarget.querySelectorAll<HTMLElement>(
-    'button:enabled, input:enabled, select:enabled, textarea:enabled, a[href], [tabindex="0"]',
-  )).filter((control) => control.tabIndex >= 0 && control.getClientRects().length > 0)
-  const edge = event.shiftKey ? controls[0] : controls.at(-1)
-  if (document.activeElement === edge) {
-    event.preventDefault()
-    const next = event.shiftKey ? controls.at(-1) : controls[0]
-    next?.focus()
-  }
-}
-
 export default function CardPanel({
-  board, id, locked, offline, fingerprint, onClose,
+  board, id, locked, offline, fingerprint, covered, onClose,
 }: {
   board: Board
   id: string
   locked: boolean
   offline: boolean
   fingerprint?: string
+  covered: boolean
   onClose: () => void
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null)
@@ -112,11 +100,10 @@ export default function CardPanel({
 
   useLayoutEffect(() => {
     const dialog = dialogRef.current
-    if (!dialog) return
+    if (covered || !dialog || dialog.open) return
     dialog.showModal()
     closeRef.current?.focus()
-    return () => { dialog.close() }
-  }, [])
+  }, [covered])
 
   useLayoutEffect(() => {
     if (confirmClose) keepEditingRef.current?.focus()

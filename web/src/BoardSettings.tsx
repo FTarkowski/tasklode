@@ -1,0 +1,171 @@
+import { useState } from 'react'
+import {
+  addPriority, deleteStatus, movePriority, moveStatus, removePriority, renamePriority, updateIdPrefix,
+} from './api.ts'
+import type { Board, BoardColumn } from './api.ts'
+import AreaManager from './AreaManager.tsx'
+import ActionMenu from './ActionMenu.tsx'
+import ColumnEditor, { ColorOptions } from './ColumnEditor.tsx'
+import type { Color } from './ColumnEditor.tsx'
+import EditorDialog from './EditorDialog.tsx'
+import { MoreIcon } from './icons.tsx'
+import PriorityMark from './PriorityMark.tsx'
+import SettingsForm from './SettingsForm.tsx'
+import StatusMark from './StatusMark.tsx'
+import { t } from './i18n/index.ts'
+
+type ColumnAction = { trigger: HTMLButtonElement; column?: BoardColumn; remove?: boolean }
+type PriorityAction = { kind: 'add' } | { kind: 'edit' | 'remove'; name: string }
+
+export default function BoardSettings({ board, disabled, onSaved }: {
+  board?: Board
+  disabled: boolean
+  onSaved: () => void
+}) {
+  const [columnAction, setColumnAction] = useState<ColumnAction>()
+  const [priorityAction, setPriorityAction] = useState<PriorityAction>()
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [editingPrefix, setEditingPrefix] = useState(false)
+
+  async function reorder(run: () => Promise<void>) {
+    if (busy) return
+    setBusy(true)
+    setError('')
+    try {
+      await run()
+      onSaved()
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : t('request.incomplete'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  if (!board) return <p role="status">{t('settings.boardUnavailable')}</p>
+
+  const sharedDisabled = disabled || busy
+  return (
+    <>
+      {error && <p className="editor-error" role="alert">{error}</p>}
+      <section className="settings-group">
+        <div className="settings-group-header">
+          <h3>{t('settings.columns')}</h3>
+          <button type="button" disabled={sharedDisabled}
+            onClick={(event) => setColumnAction({ trigger: event.currentTarget })}>{t('column.add')}</button>
+        </div>
+        <ul className="settings-list">
+          {board.columns.map((column, index) => (
+            <li key={column.id}>
+              <div>
+                <StatusMark name={column.name} color={column.color} />
+                {column.description && <p>{column.description}</p>}
+              </div>
+              {column.limit !== null && <span className="settings-meta">{t('settings.limitValue', { limit: column.limit })}</span>}
+              {!disabled && <ActionMenu className="icon-button" label={t('column.menu.forColumn', { name: column.name })}
+                groups={[{ actions: [
+                  { label: t('column.menu.edit'), disabled: busy, run: (trigger) => setColumnAction({ column, trigger }) },
+                  { label: t('settings.moveUp'), disabled: busy || index === 0, run: () => void reorder(() => moveStatus(column.id, 'left')) },
+                  { label: t('settings.moveDown'), disabled: busy || index === board.columns.length - 1, run: () => void reorder(() => moveStatus(column.id, 'right')) },
+                  { label: t('column.delete'), danger: true,
+                    disabled: busy || board.columns.length < 2 || board.cards.some((card) => card.status === column.id),
+                    run: (trigger) => setColumnAction({ column, trigger, remove: true }) },
+                ] }]}>
+                <MoreIcon />
+              </ActionMenu>}
+            </li>
+          ))}
+        </ul>
+      </section>
+      {columnAction && (!columnAction.remove ? <ColumnEditor column={columnAction.column} trigger={columnAction.trigger}
+        onSaved={onSaved} onClose={() => setColumnAction(undefined)} /> : columnAction.column && (
+        <EditorDialog trigger={columnAction.trigger} title={t('column.deleteTitle')} danger
+          description={t('column.confirmDelete', { name: columnAction.column.name })}
+          submitLabel={t('column.delete')} pendingLabel={t('common.deleting')}
+          onClose={() => setColumnAction(undefined)} onSubmit={async () => {
+            await deleteStatus(columnAction.column!.id)
+            onSaved()
+          }} />
+      ))}
+      <section className="settings-group">
+        <div className="settings-group-header">
+          <h3>{t('settings.priorities')}</h3>
+          <button type="button" disabled={sharedDisabled} onClick={() => setPriorityAction({ kind: 'add' })}>{t('settings.addPriority')}</button>
+        </div>
+        {board.priorities.length ? <ul className="settings-list">
+          {board.priorities.map((name, index) => (
+            <li key={name}>
+              <span><PriorityMark priority={name} /></span>
+              {!disabled && <ActionMenu className="icon-button" label={t('settings.priorityActions', { name })}
+                groups={[{ actions: [
+                  { label: t('settings.editPriority'), disabled: busy, run: () => setPriorityAction({ kind: 'edit', name }) },
+                  { label: t('settings.moveUp'), disabled: busy || index === 0, run: () => void reorder(() => movePriority(name, 'left')) },
+                  { label: t('settings.moveDown'), disabled: busy || index === board.priorities.length - 1, run: () => void reorder(() => movePriority(name, 'right')) },
+                  { label: t('settings.removePriority'), danger: true, disabled: busy, run: () => setPriorityAction({ kind: 'remove', name }) },
+                ] }]}>
+                <MoreIcon />
+              </ActionMenu>}
+            </li>
+          ))}
+        </ul> : <p>{t('settings.noPriorities')}</p>}
+        {priorityAction && (
+          <PriorityEditor key={JSON.stringify(priorityAction)} action={priorityAction} board={board}
+            disabled={sharedDisabled} onSaved={onSaved} onClose={() => setPriorityAction(undefined)} />
+        )}
+      </section>
+      <AreaManager areas={board.areas ?? []} disabled={sharedDisabled} onSaved={onSaved} />
+      <section className="settings-group">
+        <div className="settings-group-header">
+          <h3>{t('settings.idPrefix')}</h3>
+          <button type="button" disabled={sharedDisabled}
+            onClick={() => setEditingPrefix(true)}>{t('card.menu.edit')}</button>
+        </div>
+        <p><code>{board.id_prefix}</code></p>
+        <p>{t('settings.prefixHelp')}</p>
+        {editingPrefix && (
+          <SettingsForm title={t('settings.editPrefix')} disabled={sharedDisabled} onClose={() => setEditingPrefix(false)}
+            onSubmit={async (data) => {
+              await updateIdPrefix(String(data.get('prefix')))
+              onSaved()
+            }}>
+            <label className="editor-field">
+              {t('settings.idPrefix')}
+              <input name="prefix" required spellCheck={false} pattern="[A-Z][A-Z0-9]{0,9}" maxLength={10}
+                title={t('settings.prefixFormat')} defaultValue={board.id_prefix} />
+            </label>
+          </SettingsForm>
+        )}
+      </section>
+    </>
+  )
+}
+
+function PriorityEditor({ action, board, disabled, onClose, onSaved }: {
+  action: PriorityAction; board: Board; disabled: boolean; onClose: () => void; onSaved: () => void
+}) {
+  const name = 'name' in action ? action.name : undefined
+  const [color, setColor] = useState<Color>(() => name && Object.hasOwn(board.priority_colors, name)
+    ? board.priority_colors[name] as Color : null)
+  const removing = action.kind === 'remove'
+  return (
+    <SettingsForm disabled={disabled} danger={removing} onClose={onClose}
+      title={removing ? t('settings.removePriority') : name ? t('settings.editPriority') : t('settings.addPriority')}
+      description={action.kind === 'remove' ? t('settings.clearPriority', { name: action.name }) : undefined}
+      submitLabel={removing ? t('people.removeAndClear') : name ? t('common.save') : t('settings.addPriority')}
+      onSubmit={async (data) => {
+        const replacement = String(data.get('name') ?? '').trim()
+        if (action.kind === 'remove') await removePriority(action.name)
+        else if (action.kind === 'edit') await renamePriority(action.name, replacement, color)
+        else await addPriority(replacement, color)
+        onSaved()
+      }}>
+      {!removing && <>
+        <label className="editor-field">
+          {t('column.name')}
+          <input required name="name" maxLength={60} defaultValue={name} />
+        </label>
+        <ColorOptions color={color} onChange={setColor} defaultLabel={t('settings.defaultColor')} />
+      </>}
+    </SettingsForm>
+  )
+}

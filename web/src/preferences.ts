@@ -1,0 +1,187 @@
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { getMe, getPreferences, savePreferences, setTaskActor } from './api.ts'
+import type { Identity, Preferences } from './api.ts'
+import { t } from './i18n/index.ts'
+
+const browserKey = 'tasklode-browser-member'
+
+export function readLocal(key: string) {
+  try {
+    return localStorage.getItem(key)
+  } catch {
+    return null
+  }
+}
+
+export function saveLocal(key: string, value: string | null) {
+  try {
+    if (value === null) localStorage.removeItem(key)
+    else localStorage.setItem(key, value)
+  } catch {
+    // The preference still applies for this page.
+  }
+}
+
+export function localList(key: string): string[] {
+  try {
+    const value: unknown = JSON.parse(readLocal(key) ?? '[]')
+    return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
+  } catch {
+    return []
+  }
+}
+
+function localAppearance(): Preferences {
+  const mode = readLocal('tasklode-mode')
+  return {
+    theme: readLocal('tasklode-theme') === 'github' ? 'github' : 'tasklode',
+    mode: mode === 'dark' || mode === 'light' ? mode : 'system',
+    language: 'en',
+    reduce_motion: readLocal('tasklode-reduce-motion') === 'true',
+    edit_locked: readLocal('tasklode-edit-locked') === 'true',
+  }
+}
+
+export function mergePreferences(previous: Preferences, patch: Preferences): Preferences {
+  const result = { ...previous, ...patch }
+  if (patch.default_view) result.default_view = { ...previous.default_view, ...patch.default_view }
+  if (patch.hidden_columns) result.hidden_columns = { ...previous.hidden_columns, ...patch.hidden_columns }
+  if (patch.hidden_fields) result.hidden_fields = { ...previous.hidden_fields, ...patch.hidden_fields }
+  return result
+}
+
+type Queue = {
+  user: string
+  browser: string | null
+  pending?: Preferences
+  saving: boolean
+  timer?: number
+}
+
+export function usePreferences(refresh: number, fingerprint: string | undefined, readOnly: boolean) {
+  const [browser, setBrowser] = useState(() => readLocal(browserKey))
+  const [identity, setIdentity] = useState<Identity | null>(null)
+  const [stored, setStored] = useState<{ user: string | null | undefined; prefs: Preferences }>(() => ({
+    user: undefined,
+    prefs: localAppearance(),
+  }))
+  const [loadError, setLoadError] = useState('')
+  const [saveError, setSaveError] = useState<{ user: string; message: string }>()
+  const [revision, setRevision] = useState(0)
+  const queues = useRef(new Map<string, Queue>())
+  const loaded = useRef<{ user: string | null; fingerprint?: string } | undefined>(undefined)
+  const edits = useRef(0)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    async function load() {
+      try {
+        const next = await getMe(browser, controller.signal)
+        if (controller.signal.aborted) return
+        setIdentity(next)
+        setTaskActor(next.user)
+        const previous = loaded.current
+        const sameUser = previous?.user === next.user
+        const queue = next.user ? queues.current.get(next.user) : undefined
+        if (sameUser && (next.user === null || previous.fingerprint === fingerprint || queue?.saving || queue?.pending)) {
+          setLoadError('')
+          return
+        }
+        const ticket = edits.current
+        const data = next.user ? await getPreferences(browser, next.user, controller.signal) : localAppearance()
+        if (controller.signal.aborted || (sameUser && edits.current !== ticket)) return
+        loaded.current = { user: next.user, fingerprint }
+        setStored({ user: next.user, prefs: mergePreferences(data, queue?.pending ?? {}) })
+        setLoadError('')
+      } catch (failure) {
+        if (!controller.signal.aborted) setLoadError(failure instanceof Error ? failure.message : t('settings.loadPreferencesError'))
+      }
+    }
+    void load()
+    return () => controller.abort()
+  }, [browser, refresh, fingerprint, revision])
+
+  const ready = identity !== null && stored.user === identity.user
+  const prefs = ready || !identity ? stored.prefs : {}
+
+  useLayoutEffect(() => {
+    if (!ready) return
+    const root = document.documentElement
+    root.dataset.theme = prefs.theme ?? 'tasklode'
+    root.dataset.mode = prefs.mode ?? 'system'
+    root.toggleAttribute('data-reduce-motion', prefs.reduce_motion === true)
+    saveLocal('tasklode-theme-cache', root.dataset.theme)
+    saveLocal('tasklode-mode-cache', root.dataset.mode)
+  }, [ready, prefs.theme, prefs.mode, prefs.reduce_motion])
+
+  useEffect(() => {
+    const pending = queues.current
+    const saveBeforeLeaving = () => {
+      for (const queue of pending.values()) void flush(queue)
+    }
+    window.addEventListener('pagehide', saveBeforeLeaving)
+    return () => window.removeEventListener('pagehide', saveBeforeLeaving)
+  }, [])
+
+  async function flush(current: Queue) {
+    if (current.saving || !current.pending) return
+    const patch = current.pending
+    current.pending = undefined
+    current.saving = true
+    try {
+      await savePreferences(current.browser, current.user, patch)
+      setSaveError((previous) => previous?.user === current.user ? undefined : previous)
+    } catch (failure) {
+      current.pending = mergePreferences(patch, current.pending ?? {})
+      setSaveError({
+        user: current.user,
+        message: t('settings.savePreferencesError', {
+          error: failure instanceof Error ? failure.message : t('request.incomplete'),
+        }),
+      })
+      return
+    } finally {
+      current.saving = false
+    }
+    if (current.pending) void flush(current)
+    else queues.current.delete(current.user)
+  }
+
+  function change(patch: Preferences) {
+    if (!ready && identity?.user) return
+    edits.current++
+    setStored((previous) => ({ ...previous, prefs: mergePreferences(previous.prefs, patch) }))
+    const user = identity?.user
+    if (!user || readOnly) return
+    const current = queues.current.get(user) ?? { user, browser, saving: false }
+    current.browser = browser
+    queues.current.set(user, current)
+    current.pending = mergePreferences(current.pending ?? {}, patch)
+    window.clearTimeout(current.timer)
+    current.timer = window.setTimeout(() => { void flush(current) }, 250)
+  }
+
+  function chooseBrowser(user: string | null) {
+    saveLocal(browserKey, user)
+    setBrowser(user)
+    if (identity?.source !== 'git' && user !== browser) {
+      setIdentity(null)
+      setTaskActor(null)
+    }
+    reload()
+  }
+
+  function reload() {
+    setRevision((value) => value + 1)
+  }
+
+  return {
+    identity, browser, prefs, change, chooseBrowser, reload, ready,
+    error: loadError || (saveError?.user === identity?.user ? saveError?.message ?? '' : ''),
+    retry: () => {
+      const current = identity?.user ? queues.current.get(identity.user) : undefined
+      if (current?.pending) void flush(current)
+      else reload()
+    },
+  }
+}

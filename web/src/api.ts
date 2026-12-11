@@ -64,7 +64,7 @@ export interface StatusPatch {
   limit?: number | null
 }
 
-export interface NewStatus extends Omit<StatusPatch, 'limit'> {
+export interface NewStatus extends StatusPatch {
   id: string
 }
 
@@ -74,6 +74,7 @@ export interface BoardUser {
   id: string
   kind: 'human' | 'agent'
   name?: string | null
+  email?: string | null
 }
 
 export interface PersonUsage extends BoardUser {
@@ -108,7 +109,9 @@ export interface Board extends BoardSummary {
   cards: Card[]
   archived_count: number
   invalid: InvalidFile[]
+  id_prefix: string
   priorities: string[]
+  priority_colors: Record<string, string>
   areas?: string[]
   users: BoardUser[]
 }
@@ -169,12 +172,13 @@ export function writeActivity(): Readonly<typeof writes> {
   return writes
 }
 
-async function write(path: string, method: 'PATCH' | 'POST' | 'DELETE', body?: object): Promise<Response> {
+async function write(path: string, method: 'PATCH' | 'POST' | 'DELETE' | 'PUT', body?: object, keepalive?: boolean): Promise<Response> {
   writes.pending++
   writes.revision++
   try {
     return await request(path, {
       method,
+      keepalive,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     })
@@ -209,7 +213,7 @@ export async function addPerson(person: BoardUser): Promise<void> {
   await write('/api/users', 'POST', person)
 }
 
-export async function changePerson(id: string, patch: { id: string } | { name: string | null; kind: BoardUser['kind'] }): Promise<void> {
+export async function changePerson(id: string, patch: { id: string } | Partial<Pick<BoardUser, 'name' | 'kind' | 'email'>>): Promise<void> {
   await write(`/api/users/${encodeURIComponent(id)}`, 'PATCH', patch)
 }
 
@@ -229,17 +233,86 @@ export async function moveStatus(id: string, direction: MoveDirection): Promise<
   await write(`/api/statuses/${encodeURIComponent(id)}/move`, 'POST', { direction })
 }
 
+export interface Identity {
+  user: string | null
+  source: 'git' | 'browser' | null
+}
+
+export interface Preferences {
+  theme?: 'tasklode' | 'github'
+  mode?: 'system' | 'dark' | 'light'
+  language?: 'en'
+  reduce_motion?: boolean
+  edit_locked?: boolean
+  default_view?: Record<string, 'board' | 'table'>
+  hidden_columns?: Record<string, string[]>
+  hidden_fields?: Record<string, string[]>
+}
+
+function profileQuery(browser: string | null, user?: string) {
+  const params = new URLSearchParams()
+  if (browser) params.set('browser', browser)
+  if (user) params.set('user', user)
+  return `?${params}`
+}
+
+export function getMe(browser: string | null, signal: AbortSignal): Promise<Identity> {
+  return getJson(`/api/me${profileQuery(browser)}`, signal)
+}
+
+export function getPreferences(browser: string | null, user: string, signal: AbortSignal): Promise<Preferences> {
+  return getJson(`/api/me/preferences${profileQuery(browser, user)}`, signal)
+}
+
+export async function savePreferences(browser: string | null, user: string, patch: Preferences): Promise<void> {
+  await write(`/api/me/preferences${profileQuery(browser, user)}`, 'PUT', patch, true)
+}
+
+export function getAbout(signal: AbortSignal): Promise<{ version: string; path: string; read_only: boolean }> {
+  return getJson('/api/about', signal)
+}
+
+export async function addPriority(name: string, color: string | null): Promise<void> {
+  await write('/api/priorities', 'POST', { name, color })
+}
+
+export async function renamePriority(id: string, name: string, color: string | null): Promise<void> {
+  await write(`/api/priorities?id=${encodeURIComponent(id)}`, 'PATCH', { name, color })
+}
+
+export async function movePriority(id: string, direction: MoveDirection): Promise<void> {
+  await write(`/api/priorities/move?id=${encodeURIComponent(id)}`, 'POST', { direction })
+}
+
+export async function removePriority(id: string): Promise<void> {
+  await write(`/api/priorities?id=${encodeURIComponent(id)}&clear=true`, 'DELETE')
+}
+
+export async function updateIdPrefix(id_prefix: string): Promise<void> {
+  await write('/api/settings/id-prefix', 'PATCH', { id_prefix })
+}
+
+let actor: string | null = null
+
+export function setTaskActor(user: string | null) {
+  actor = user
+}
+
+function attributed(path: string) {
+  return actor ? `${path}?as=${encodeURIComponent(actor)}` : path
+}
+
 export async function moveCard(boardId: string, move: CardMove): Promise<void> {
-  await write(`/api/boards/${encodeURIComponent(boardId)}/move`, 'POST', move)
+  await write(attributed(`/api/boards/${encodeURIComponent(boardId)}/move`), 'POST', move)
 }
 
 export async function archiveColumn(boardId: string, status: string): Promise<{ archived: number }> {
-  const response = await write(`/api/boards/${encodeURIComponent(boardId)}/columns/${encodeURIComponent(status)}/archive`, 'POST')
+  const response = await write(attributed(`/api/boards/${encodeURIComponent(boardId)}/columns/${encodeURIComponent(status)}/archive`), 'POST')
   return response.json()
 }
 
 export async function createTask(boardId: string, task: NewTask): Promise<CreatedTask> {
-  const response = await write(`/api/boards/${encodeURIComponent(boardId)}/tasks`, 'POST', task)
+  const response = await write(attributed(`/api/boards/${encodeURIComponent(boardId)}/tasks`), 'POST', task)
   return response.json()
 }
 
@@ -251,28 +324,27 @@ export function getTask(board: string, id: string, signal?: AbortSignal): Promis
   return getJson(taskPath(board, id), signal)
 }
 
-// shortcut: the UI leaves task writes unattributed, pass the active person when the UI has an identity.
 export async function updateTask(board: string, id: string, patch: TaskPatch): Promise<TaskDetails> {
-  const response = await write(taskPath(board, id), 'PATCH', patch)
+  const response = await write(attributed(taskPath(board, id)), 'PATCH', patch)
   return response.json()
 }
 
 export async function addNote(board: string, id: string, note: { version: string; text: string }): Promise<TaskDetails> {
-  const response = await write(`${taskPath(board, id)}/notes`, 'POST', note)
+  const response = await write(attributed(`${taskPath(board, id)}/notes`), 'POST', note)
   return response.json()
 }
 
 export async function copyTask(board: string, id: string, status: string): Promise<CreatedTask> {
-  const response = await write(`${taskPath(board, id)}/copy`, 'POST', { status })
+  const response = await write(attributed(`${taskPath(board, id)}/copy`), 'POST', { status })
   return response.json()
 }
 
 export async function archiveTask(board: string, id: string): Promise<void> {
-  await write(`${taskPath(board, id)}/archive`, 'POST')
+  await write(attributed(`${taskPath(board, id)}/archive`), 'POST')
 }
 
 export async function restoreTask(board: string, id: string): Promise<void> {
-  await write(`${taskPath(board, id)}/restore`, 'POST')
+  await write(attributed(`${taskPath(board, id)}/restore`), 'POST')
 }
 
 export async function openTaskFile(board: string, id: string): Promise<void> {

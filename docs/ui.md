@@ -28,7 +28,7 @@ Cards reserve two lines for the title and one line for optional details, so card
 
 Use `StatusMark` for a status. It pairs a dot in the column color with the column name. In the edit-window header the dot comes before the ID and the status name is available to assistive technology.
 
-Use `PriorityMark` for a priority. High and critical pair their names with a triangle in the priority color. Other priorities use their names alone. Reuse these components everywhere in new UI, including the selected value and the options in a field.
+Use `PriorityMark` for a priority. High and critical pair their names with a triangle in the priority color. Other priorities use their names alone unless they have a configured color. Reuse these components everywhere in new UI, including the selected value and the options in a field.
 
 Cards and table rows display `#42` and show the full task ID `TL-42` on hover. The edit window and **Copy ID** use the full ID.
 
@@ -44,7 +44,7 @@ On cards and in the table, a halo expands from steady high and critical priority
 
 ### Controls
 
-Top bar actions are small icon buttons with a label for screen readers and a tooltip. Invalid files collapse into a small counter in the top bar.
+The right side of the top bar holds the Git indicator, edit padlock, invalid-file counter when needed, and the settings gear. Icon buttons have a screen-reader label and tooltip.
 
 ### Live updates
 
@@ -54,7 +54,7 @@ The visible board refreshes when task files, board settings, or users change on 
 
 Each column header has two icon buttons:
 
-- **⋯ Actions**, grouped as *Column* (edit details: name, color, description, limit; hide from view; delete when empty), *Items* (archive all) and *Position* (move left, move right). Hidden columns are a personal setting kept in the browser and listed under an "N hidden" button.
+- **⋯ Actions**, grouped as *Column* (edit details: name, color, description, limit; hide from view; delete when empty), *Items* (archive all) and *Position* (move left, move right). Hidden columns are personal and appear under an "N hidden" button.
 - **+ Add task** opens the new-task dialog for that column; the task becomes a new Markdown file.
 
 All headers reserve one line for the description, so their cards start at the same height. **Add task** also appears below the last card on hover or keyboard focus and stays visible on touch. It opens the same form as the header button. Click outside a column or task dialog to cancel it.
@@ -63,17 +63,28 @@ An "Add column" placeholder follows the last column.
 
 ### Areas
 
-Use **Manage areas** beside the edit lock to add, rename, or delete areas. Renaming updates assigned tasks, including archived tasks. Deleting asks for confirmation and clears the assignment from those tasks. The list is stored under `areas` in `.tasklode/config.yml`. When the list has entries, the task creation and edit forms offer an optional **Area** field. The card shows the selected area followed by the task number, for example `Platform #42`. Without an area it shows `#42`. The full ID remains available on hover and in card details.
+Use **Settings → Board → Areas** to add, rename, or delete areas. Renaming updates assigned tasks, including archived tasks. Deleting asks for confirmation and clears the assignment from those tasks. The list is stored under `areas` in `.tasklode/config.yml`. When the list has entries, the task creation and edit forms offer an optional **Area** field. The card shows the selected area followed by the task number, for example `Platform #42`. Without an area it shows `#42`. The full ID remains available on hover and in card details.
 
-### People
+### Settings
 
-**Manage people** sits beside **Manage areas** and is also available at the bottom of the assignee picker. The dialog lists registered IDs, optional display names, kind badges and the number of tasks assigned to each person across all boards, including archived tasks. Add a person, edit their name or kind, or change their ID after reviewing the assignment count. Removing someone with assignments asks for confirmation before clearing them. The registry lives in `.tasklode/users.yml`.
+The gear opens a centered window up to 960 × 680 px with a 24 px margin and a left navigation rail. Below 640 px the window fills the screen and the navigation moves above the content. The backdrop darkens and blurs by 6 px while the window fades in and scales from 98% over 200 ms. Closing reverses that motion. Reduced motion opens and closes immediately. Close with Escape, the close button, or the backdrop. Focus stays inside and returns to the opener when the window closes.
+
+The URL records the open section in `?settings=profile|appearance|members|board|git|about`.
+
+- **Profile** shows the current member and whether Git email or the browser selection provided it. Pick a browser fallback, set a member's Git email, or add yourself to the registry.
+- **Appearance** controls theme, light/dark mode, English, and reduced motion. The reduced-motion preference disables the priority ripple and non-essential animations even when the OS permits motion.
+- **Members** shows the ID, name, email, kind, and task count across all boards, including archived tasks. Search by ID, name or email and filter humans or agents. Add or edit a member in the side form. Change ID updates assignments. Remove asks before clearing them. The task-count link closes settings and filters the current board with `assignee:@id`. **Manage members…** at the bottom of the assignee picker opens this section.
+- **Board** edits shared columns, priorities, areas, and the ID prefix. Priority rename and removal update task assignments. Deleting a column requires that no task uses it.
+- **Git** shows changed files and the last commit and provides the manual commit form.
+- **About** shows the version, repository path, access mode, and documentation links.
+
+Personal preferences are stored per member in the repository. With no current member, the browser keeps them locally.
 
 ### Card actions and copies
 
 The board card's **⋯** button has a transparent background and a visible keyboard focus ring. It appears beside the task number on hover or keyboard focus and stays visible on touch. **Edit** is first and shows the Enter shortcut. It opens the same window as a double-click and opens it in view-only mode when editing is locked. The menu also offers **Open file**, **Copy file path**, **Copy link**, **Copy file**, move actions and **Archive**. Move actions place the card at either end of its column or at the bottom of another column. Archiving asks for confirmation.
 
-**Copy file** remembers the source card in the current Board view. **Paste file** in a column's menu creates a new Markdown file in the board folder and gives it that column's status and a fresh ID. The title ends in ` - Copy`, then ` - Copy (2)` and so on when the destination already has the previous title. Each paste copies the current source body, tags, assignees and other task data. The copy starts with a new creation date and no rank, update timestamp or attribution.
+**Copy file** remembers the source card in the current Board view. **Paste file** in a column's menu creates a new Markdown file in the board folder and gives it that column's status and a fresh ID. The title ends in ` - Copy`, then ` - Copy (2)` and so on when the destination already has the previous title. Each paste copies the current source body, tags, assignees and other task data. The copy starts with a new creation date and no rank. If a member is active, the copy records them as the author of the update.
 
 **Ctrl+C** copies the selected card. **Ctrl+V** pastes into the column under the pointer or the focused column. Text selections and text fields keep their usual clipboard shortcuts.
 
@@ -83,7 +94,7 @@ Drag cards within a column or to another one. The original slot stays as a dimme
 
 ### Edit lock
 
-The padlock in the top bar locks editing in this browser: no dragging, no adding, and only non-writing column actions. `tasklode serve --read-only` locks it for everyone using that server, and every change is refused by the server too.
+The padlock in the top bar locks editing for this profile: no dragging, no adding, and only non-writing column actions. `tasklode serve --read-only` locks it for everyone using that server, and every change is refused by the server too.
 
 ### Filter bar
 
@@ -95,7 +106,7 @@ An unquoted `#3` or `TL-3` matches the task number or full ID exactly, regardles
 
 The **Board** and **Table** tabs sit between the top bar and the filter. The active tab has an accent underline. Left and Right switch tabs. Home and End go to the first and last tab.
 
-Open **View** beside the filter to show or hide optional fields. The browser remembers selections separately for Board and Table on each board. Table's **Sort by** control uses the same sorting as the column headers.
+Open **View** beside the filter to show or hide optional fields. Selections are remembered separately for Board and Table on each board. Table's **Sort by** control uses the same sorting as the column headers.
 
 Table lists one row per task, including tasks in columns hidden from Board. It shows the task number, title, area, status with a colored dot, priority, assignees, tags, due date, and last update. Overdue dates are red. **Updated** shows a short time such as `2h ago` or `Dec 10`, with the full timestamp available on hover. The header stays visible while scrolling, and the task number and title stay pinned when scrolling sideways on narrow screens. Long titles are truncated and show the full text on hover. When no tasks match, **Clear filter** clears the query and focuses the filter.
 
@@ -103,7 +114,7 @@ Click a row to select it and double-click or press Enter to open the edit window
 
 Select a column header to sort ascending, descending, then return to board order (column order, then rank). Status uses column order and priority uses the configured priority order. When sorting by **Area**, **Due**, or **Updated**, empty values stay last in both directions. Ties keep board order.
 
-The URL uses `?view=table` for Table and omits the view parameter for Board. Without a view parameter, the browser uses the last tab selected for that board, with Board as the initial default. Table sorting uses `sort=priority` for ascending or `sort=-due` for descending. Default sorting omits `sort`. A link can combine these parameters with `q` and `card`, for example `?view=table&sort=-due&q=priority%3Ahigh&card=TL-3`.
+The URL uses `?view=table` for Table and omits the view parameter for Board. Without a view parameter, the app uses the last tab selected for that board, with Board as the initial default. Table sorting uses `sort=priority` for ascending or `sort=-due` for descending. Default sorting omits `sort`. A link can combine these parameters with `q` and `card`, for example `?view=table&sort=-due&q=priority%3Ahigh&card=TL-3`.
 
 ### Archived tasks
 
@@ -121,15 +132,15 @@ Close with Escape, the close button, browser Back, or a click on the backdrop. E
 
 Press Enter to save the title. If the new title matches another active task in the same column, a red alert appears near the top and the draft stays editable. The other fields save as they change. Edit the plain-text Markdown body with Save and Cancel. Open cards refresh in place. If there is a draft when the task changes on disk, **Reload** loads the latest version and discards the draft, while **Keep editing** preserves the draft and the original version for the next save. A stale save offers **Reload**. If the task is deleted or archived, the window reports that it no longer exists and disables editing.
 
-**Notes**, below the body, displays the `## Notes` section. **Add note** appends a dated line as the first human user in `users.yml`, or `@me` if there is none. Finish or cancel a raw body edit before appending a note. The edit lock and read-only server leave the notes visible.
+**Notes**, below the body, displays the `## Notes` section. **Add note** appends a dated line as the current member. When there is no current member, it uses the first human user in `users.yml` or `@me`. Finish or cancel a raw body edit before appending a note. The edit lock and read-only server leave the notes visible.
 
 ### Git status
 
-The toolbar shows the branch, a dot for changes under `.tasklode/`, and ahead/behind counts based on the locally known upstream. Open it to see changed paths and the last commit. **Commit** suggests a message with full task IDs found in changed file names using the configured prefix. Commit controls are hidden while editing is locked or the server is read-only. Git status refreshes with live reload.
+The toolbar shows the branch, a dot for changes under `.tasklode/`, and ahead/behind counts based on the locally known upstream. Open it to go to the Git section of Settings. When the folder is outside a Git working tree, both the indicator tooltip and the Git section explain how to initialize a repository. **Commit** suggests a message with full task IDs found in changed file names, including tasks made with an earlier prefix. Commit controls are hidden while editing is locked or the server is read-only. Git status refreshes with live reload.
 
 ## 2. Themes
 
-Every theme has a dark and a light variant. The default follows the system setting (`prefers-color-scheme`); the user's choice is stored in the browser.
+Every theme has a dark and a light variant. The default follows the system setting (`prefers-color-scheme`); the user's choice follows their profile.
 
 | Theme | Variants | Character |
 |---|---|---|

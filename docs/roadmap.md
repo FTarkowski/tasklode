@@ -17,7 +17,7 @@
 - [x] Table view: sortable list of the same board, with Board and Table tabs
 - [x] View options for visible board and table fields and table sorting
 - [x] Drag and drop between columns and within a column (`rank`) → file written immediately
-- [x] Edit lock: padlock in the top bar (per browser) and `tasklode serve --read-only`
+- [x] Edit lock: padlock in the top bar (per member or browser) and `tasklode serve --read-only`
 - [x] Card panel: linkable details, title, status, tags, priority, assignees (from `users.yml`), due date, and plain-text Markdown body editing
 - [x] Render Markdown in the card panel
 - [x] Append-only notes in the card panel and CLI
@@ -25,7 +25,7 @@
 - [x] Browse and restore archived tasks from the board or CLI
 - [x] Card actions for opening files, copying links and paths, moving cards, and archiving tasks
 - [x] Copy and paste board tasks with keyboard shortcuts and numbered copy titles
-- [x] Optional task areas, managed from the toolbar, visible on cards and selectable in task forms
+- [x] Optional task areas, managed in Settings, visible on cards and selectable in task forms
 - [x] Reject duplicate titles when renaming a task within its column
 - [x] Column menu: edit details, work-in-progress limit, hide from view, delete when empty, move left/right; add column
 - [x] Filter bar: keywords and fields (`tag:`, `assignee:`, `priority:`, `status:`, `due:`), negation, kept in the URL
@@ -36,6 +36,10 @@
 - [x] Local security: localhost bind, `Host`/`Origin` checks, sanitised Markdown, and Content Security Policy
 - [x] Align board cards and column headers, add responsive editor motion and overlay dropdowns
 - [x] Compact, minimal UI with themes Tasklode (default) and GitHub, each dark and light ([ui.md](ui.md))
+- [x] Settings window with Profile, Appearance, Members, Board, Git and About
+- [x] Repository-backed member preferences and task attribution, with browser fallback
+- [x] Board settings for ordered priorities, colors and the task ID prefix
+- [x] CLI priority commands and field projection for `next`
 
 **Exit criteria:** daily use on one real board for 2 weeks without data loss; round-trip corpus green; no file changed except the edited fields.
 

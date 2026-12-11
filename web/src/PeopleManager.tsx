@@ -1,20 +1,73 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { addPerson, changePerson, getPeople, removePerson } from './api.ts'
 import type { BoardUser, PersonUsage } from './api.ts'
-import EditorDialog from './EditorDialog.tsx'
-import { PersonIcon } from './icons.tsx'
+import ActionMenu from './ActionMenu.tsx'
+import SettingsForm from './SettingsForm.tsx'
+import { MoreIcon, PersonIcon, SearchIcon } from './icons.tsx'
 import { t } from './i18n/index.ts'
-import './people.css'
 
-export default function PeopleManager({ trigger, onClose }: {
-  trigger: HTMLButtonElement
+export function MemberForm({ person, disabled, onClose, onSaved }: {
+  person?: BoardUser
+  disabled: boolean
   onClose: () => void
+  onSaved: (id: string) => void
+}) {
+  return (
+    <SettingsForm title={person ? t('people.edit') : t('people.add')} disabled={disabled}
+      submitLabel={person ? t('common.save') : t('people.add')} onClose={onClose}
+      onSubmit={async (data) => {
+        const id = person?.id ?? String(data.get('id')).trim()
+        const name = String(data.get('name')).trim() || null
+        const email = String(data.get('email')).trim() || null
+        const kind = data.get('kind') === 'agent' ? 'agent' : 'human'
+        if (person) await changePerson(id, { name, email, kind })
+        else await addPerson({ id, name, email, kind })
+        onSaved(id)
+      }}>
+      {!person && <label className="editor-field">
+        {t('people.id')}
+        <input name="id" required maxLength={61} placeholder={t('people.idHint')} />
+      </label>}
+      <label className="editor-field">
+        {t('people.name')}
+        <input name="name" maxLength={60} defaultValue={person?.name ?? ''} />
+      </label>
+      <label className="editor-field">
+        {t('people.emailOptional')}
+        <input name="email" type="email" maxLength={254} defaultValue={person?.email ?? ''} />
+      </label>
+      <fieldset className="member-kind-picker">
+        <legend>{t('people.kind')}</legend>
+        {(['human', 'agent'] as const).map((kind) => (
+          <label key={kind}>
+            <input type="radio" name="kind" value={kind} defaultChecked={(person?.kind ?? 'human') === kind} />
+            <PersonIcon agent={kind === 'agent'} />
+            {t(kind === 'agent' ? 'people.agent' : 'people.human')}
+          </label>
+        ))}
+      </fieldset>
+    </SettingsForm>
+  )
+}
+
+type Action = { kind: 'add' } | { kind: 'edit' | 'rename' | 'remove'; person: PersonUsage }
+
+export default function PeopleManager({ disabled, refresh, memberLink, onFilter, onChanged }: {
+  disabled: boolean
+  refresh: string | undefined
+  memberLink: (id: string) => string
+  onFilter: (id: string) => void
+  onChanged: (id?: string, replacement?: string) => void
 }) {
   const [people, setPeople] = useState<PersonUsage[]>()
-  const [error, setError] = useState<string>()
-  const [refresh, setRefresh] = useState(0)
-  const [action, setAction] = useState<{ kind: 'edit' | 'rename' | 'remove'; person: PersonUsage }>()
-  const person = action?.person
+  const [error, setError] = useState('')
+  const [revision, setRevision] = useState(0)
+  const [action, setAction] = useState<Action>()
+  const [search, setSearch] = useState('')
+  const [kind, setKind] = useState('all')
+  const addButton = useRef<HTMLButtonElement>(null)
+  const trigger = useRef<HTMLButtonElement | null>(null)
+  const person = action && 'person' in action ? action.person : undefined
   const rename = action?.kind === 'rename'
   const remove = action?.kind === 'remove'
   const count = person?.task_count ?? 0
@@ -22,96 +75,123 @@ export default function PeopleManager({ trigger, onClose }: {
   useEffect(() => {
     const controller = new AbortController()
     getPeople(controller.signal).then((people) => {
-      if (!controller.signal.aborted) setPeople(people)
+      if (controller.signal.aborted) return
+      setPeople(people)
+      setError('')
     }, (failure: unknown) => {
       if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : t('request.incomplete'))
     })
     return () => controller.abort()
-  }, [refresh])
+  }, [revision, refresh])
 
-  function reload() {
-    setPeople(undefined)
-    setError(undefined)
-    setRefresh((value) => value + 1)
+  function close() {
+    setAction(undefined)
+    if (trigger.current?.isConnected) trigger.current.focus({ preventScroll: true })
+    else addButton.current?.focus({ preventScroll: true })
   }
 
-  const title = remove ? t('people.remove') : rename ? t('people.rename') : action ? t('people.edit') : t('people.manage')
-  const description = person && (remove
-    ? count ? t(count === 1 ? 'people.removeWarning.one' : 'people.removeWarning.other', { id: person.id, count })
-      : t('people.removeUnused', { id: person.id })
-    : rename ? t(count === 1 ? 'people.renameWarning.one' : 'people.renameWarning.other', { id: person.id, count })
-      : person.id)
+  function saved(id?: string, replacement?: string) {
+    onChanged(id, replacement)
+    setRevision((value) => value + 1)
+  }
+
+  const match = search.trim().toLowerCase()
+  const result = people?.filter((person) => (kind === 'all' || person.kind === kind)
+    && [person.id, person.name, person.email].some((value) => value?.toLowerCase().includes(match)))
 
   return (
-    <EditorDialog key={action?.kind ?? 'manage'} trigger={trigger} title={title} description={description}
-      submitLabel={remove ? (count ? t('people.removeAndClear') : t('people.removeAction'))
-        : rename ? t('people.rename') : action ? t('common.save') : t('people.add')}
-      pendingLabel={t('common.saving')} danger={remove} submitDisabled={!people || Boolean(error)}
-      onClose={action ? () => { setAction(undefined); reload() } : onClose}
-      onSubmit={async (data) => {
-        const id = String(data.get('id') ?? '').trim()
-        if (person && remove) return removePerson(person.id, count > 0)
-        if (person && rename) return changePerson(person.id, { id })
-        const name = String(data.get('name') ?? '').trim() || null
-        const kind: BoardUser['kind'] = data.get('kind') === 'agent' ? 'agent' : 'human'
-        if (person) return changePerson(person.id, { name, kind })
-        return addPerson({ id, name, kind })
-      }}
-    >
-      {!action && (
-        <>
-          {error ? (
-            <div className="people-error">
-              <p className="editor-error" role="alert">{error}</p>
-              <button type="button" onClick={reload}>{t('people.retry')}</button>
-            </div>
-          ) : !people ? <p role="status">{t('people.loading')}</p>
-            : people.length === 0 ? <p>{t('people.empty')}</p> : (
-              <ul className="area-list people-list">
-                {people.map((person) => (
-                  <li key={person.id}>
-                    <div className="people-identity">
-                      <span title={person.id}>{person.name ? t('people.nameWithId', { name: person.name, id: person.id }) : person.id}</span>
-                      <span className="people-kind"><PersonIcon agent={person.kind === 'agent'} />
-                        {t(person.kind === 'agent' ? 'people.agent' : 'people.human')}
-                      </span>
-                    </div>
-                    <div className="people-count">{t(person.task_count === 1 ? 'people.taskCount.one' : 'people.taskCount.other', { count: person.task_count })}</div>
-                    <div className="people-actions">
-                      <button type="button" aria-label={t('people.editNamed', { id: person.id })}
-                        onClick={() => setAction({ kind: 'edit', person })}>{t('card.menu.edit')}</button>
-                      <button type="button" aria-label={t('people.renameNamed', { id: person.id })}
-                        onClick={() => setAction({ kind: 'rename', person })}>{t('people.rename')}</button>
-                      <button type="button" className="danger-action" aria-label={t('people.removeNamed', { id: person.id })}
-                        onClick={() => setAction({ kind: 'remove', person })}>{t('people.removeAction')}</button>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
-        </>
-      )}
-      {(!action || rename) && (
-        <label className="editor-field">
-          {t('people.id')}
-          <input data-initial-focus name="id" required maxLength={61} placeholder={t('people.idHint')} defaultValue={person?.id} />
+    <>
+      <div className="settings-tools">
+        <label className="filter-bar">
+          <SearchIcon />
+          <input type="search" aria-label={t('people.search')} placeholder={t('people.search')}
+            value={search} onChange={(event) => setSearch(event.target.value)} />
         </label>
-      )}
-      {!remove && !rename && (
-        <>
-          <label className="editor-field">
-            {t('people.name')}
-            <input data-initial-focus={Boolean(action) || undefined} name="name" maxLength={60} defaultValue={person?.name ?? ''} />
-          </label>
-          <label className="editor-field">
-            {t('people.kind')}
-            <select name="kind" defaultValue={person?.kind ?? 'human'}>
-              <option value="human">{t('people.human')}</option>
-              <option value="agent">{t('people.agent')}</option>
-            </select>
-          </label>
-        </>
-      )}
-    </EditorDialog>
+        <select aria-label={t('people.kind')} value={kind} onChange={(event) => setKind(event.target.value)}>
+          <option value="all">{t('people.all')}</option>
+          <option value="human">{t('people.humans')}</option>
+          <option value="agent">{t('people.agents')}</option>
+        </select>
+        <button ref={addButton} type="button" disabled={disabled} onClick={(event) => {
+          trigger.current = event.currentTarget
+          setAction({ kind: 'add' })
+        }}>{t('people.add')}</button>
+      </div>
+      <div className={action ? 'settings-split' : undefined}>
+        <div className="member-table-wrap">
+          {error && <p role="alert" className="editor-error">{error}
+            {' '}<button type="button" onClick={() => setRevision((value) => value + 1)}>{t('people.retry')}</button>
+          </p>}
+          {!people ? !error && <p role="status">{t('people.loading')}</p>
+            : !people.length ? <p>{t('people.empty')}</p>
+            : !result?.length ? <p>{t('people.noMatches')}</p> : (
+              <table className="member-table" aria-label={t('settings.members')}>
+                <thead><tr>
+                  <th scope="col"><span className="visually-hidden">{t('people.kind')}</span></th>
+                  <th scope="col">{t('column.id')}</th>
+                  <th scope="col">{t('column.name')}</th>
+                  <th scope="col">{t('people.email')}</th>
+                  <th scope="col">{t('people.kind')}</th>
+                  <th scope="col">{t('people.tasks')}</th>
+                  <th scope="col"><span className="visually-hidden">{t('people.actions')}</span></th>
+                </tr></thead>
+                <tbody>{result.map((member) => (
+                  <tr key={member.id}>
+                    <td><PersonIcon agent={member.kind === 'agent'} /></td>
+                    <th scope="row"><code>{member.id}</code></th>
+                    <td>{member.name || t('common.none')}</td>
+                    <td>{member.email || t('common.none')}</td>
+                    <td>{t(member.kind === 'agent' ? 'people.agent' : 'people.human')}</td>
+                    <td><a href={memberLink(member.id)} onClick={(event) => {
+                      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
+                      event.preventDefault()
+                      onFilter(member.id)
+                    }}>{t(member.task_count === 1 ? 'people.taskCount.one' : 'people.taskCount.other', { count: member.task_count })}</a></td>
+                    <td>{!disabled && <ActionMenu className="icon-button"
+                      label={t('people.actionsFor', { id: member.id })} groups={[{ actions: [
+                        { label: t('card.menu.edit'), run: (button) => open(button, { kind: 'edit', person: member }) },
+                        { label: t('people.rename'), run: (button) => open(button, { kind: 'rename', person: member }) },
+                        { label: t('people.removeAction'), danger: true, run: (button) => open(button, { kind: 'remove', person: member }) },
+                      ] }]}>
+                      <MoreIcon />
+                    </ActionMenu>}</td>
+                  </tr>
+                ))}</tbody>
+              </table>
+            )}
+        </div>
+        {action && (rename || remove) && person && (
+          <SettingsForm key={JSON.stringify([action.kind, person.id])}
+            title={remove ? t('people.remove') : t('people.rename')} disabled={disabled}
+            description={remove ? count ? t(count === 1 ? 'people.removeWarning.one' : 'people.removeWarning.other', { id: person.id, count })
+              : t('people.removeUnused', { id: person.id })
+              : t(count === 1 ? 'people.renameWarning.one' : 'people.renameWarning.other', { id: person.id, count })}
+            submitLabel={remove ? count ? t('people.removeAndClear') : t('people.removeAction') : t('people.rename')}
+            danger={remove} onClose={close} onSubmit={async (data) => {
+              if (remove) {
+                await removePerson(person.id, count > 0)
+                saved(person.id)
+              } else {
+                const id = String(data.get('id')).trim()
+                await changePerson(person.id, { id })
+                saved(person.id, id)
+              }
+            }}>
+            {rename && <label className="editor-field">
+              {t('people.id')}
+              <input name="id" required maxLength={61} defaultValue={person.id} />
+            </label>}
+          </SettingsForm>
+        )}
+        {action && !remove && !rename && (
+          <MemberForm key={person?.id ?? ''} person={person} disabled={disabled} onClose={close} onSaved={() => saved()} />
+        )}
+      </div>
+    </>
   )
+
+  function open(button: HTMLButtonElement, next: Action) {
+    trigger.current = button
+    setAction(next)
+  }
 }

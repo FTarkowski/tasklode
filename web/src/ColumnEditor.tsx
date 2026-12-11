@@ -1,10 +1,10 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { createStatus, statusColors, updateStatus } from './api.ts'
 import type { BoardColumn, StatusPatch } from './api.ts'
 import EditorDialog from './EditorDialog.tsx'
 import { t } from './i18n/index.ts'
 
-type Color = BoardColumn['color']
+export type Color = BoardColumn['color']
 type HexColor = `#${string}`
 
 function isCustomColor(color: Color): color is HexColor {
@@ -22,7 +22,12 @@ const colorLabels = {
   purple: t('column.color.purple'),
 }
 
-function ColorOptions({ color, onChange }: { color: Color; onChange: (color: Color) => void }) {
+export function ColorOptions({ color, onChange, defaultLabel }: {
+  color: Color
+  onChange: (color: Color) => void
+  defaultLabel?: string
+}) {
+  const name = useId()
   const [customColor, setCustomColor] = useState<HexColor>(isCustomColor(color) ? color : '#808080')
   const custom = isCustomColor(color)
 
@@ -32,7 +37,7 @@ function ColorOptions({ color, onChange }: { color: Color; onChange: (color: Col
       <div className="color-options">
         {statusColors.map((option) => (
           <label key={option} title={colorLabels[option]}>
-            <input className="visually-hidden" name="column-color" type="radio" checked={color === option} onChange={() => onChange(option)} />
+            <input className="visually-hidden" name={name} type="radio" checked={color === option} onChange={() => onChange(option)} />
             <span className="color-option">
               <span className="swatch" style={{ backgroundColor: `var(--color-${option})` }} aria-hidden="true" />
               <span className="visually-hidden">{colorLabels[option]}</span>
@@ -42,7 +47,7 @@ function ColorOptions({ color, onChange }: { color: Color; onChange: (color: Col
       </div>
       <div className="color-options">
         <label>
-          <input className="visually-hidden" name="column-color" type="radio" checked={custom} onChange={() => onChange(customColor)} />
+          <input className="visually-hidden" name={name} type="radio" checked={custom} onChange={() => onChange(customColor)} />
           <span className="color-option">{t('column.color.custom')}</span>
         </label>
         {custom && (
@@ -53,8 +58,8 @@ function ColorOptions({ color, onChange }: { color: Color; onChange: (color: Col
           }} />
         )}
         <label>
-          <input className="visually-hidden" name="column-color" type="radio" checked={color === null} onChange={() => onChange(null)} />
-          <span className="color-option">{t('common.none')}</span>
+          <input className="visually-hidden" name={name} type="radio" checked={color === null} onChange={() => onChange(null)} />
+          <span className="color-option">{defaultLabel ?? t('common.none')}</span>
         </label>
       </div>
     </fieldset>
@@ -80,16 +85,16 @@ export default function ColumnEditor({
   async function save(data: FormData) {
     if (!name.trim()) throw new Error(t('column.nameRequired'))
 
-    if (!column) {
-      await createStatus({ id: customId ?? slug(name), name: name.trim(), color })
-    } else {
-      const description = String(data.get('description'))
-      const limitInput = String(data.get('limit'))
-      const limit = limitInput === '' ? null : Number(limitInput)
-      if (limit !== null && (!Number.isSafeInteger(limit) || limit < 1)) {
-        throw new Error(t('column.invalidLimit'))
-      }
+    const description = String(data.get('description'))
+    const limitInput = String(data.get('limit'))
+    const limit = limitInput === '' ? null : Number(limitInput)
+    if (limit !== null && (!Number.isSafeInteger(limit) || limit < 1)) {
+      throw new Error(t('column.invalidLimit'))
+    }
 
+    if (!column) {
+      await createStatus({ id: customId ?? slug(name), name: name.trim(), color, description: description.trim() || null, limit })
+    } else {
       const patch: StatusPatch = {}
       if (name !== column.name) patch.name = name
       if (color !== column.color) patch.color = color
@@ -130,18 +135,14 @@ export default function ColumnEditor({
         </label>
       )}
       <ColorOptions color={color} onChange={setColor} />
-      {column && (
-        <>
-          <label className="editor-field">
-            {t('column.limit')}
-            <input name="limit" type="number" min={1} step={1} placeholder={t('column.noLimit')} defaultValue={column.limit ?? ''} />
-          </label>
-          <label className="editor-field">
-            {t('field.description')}
-            <textarea name="description" rows={3} defaultValue={column.description ?? ''} />
-          </label>
-        </>
-      )}
+      <label className="editor-field">
+        {t('column.limit')}
+        <input name="limit" type="number" min={1} step={1} placeholder={t('column.noLimit')} defaultValue={column?.limit ?? ''} />
+      </label>
+      <label className="editor-field">
+        {t('field.description')}
+        <textarea name="description" rows={3} defaultValue={column?.description ?? ''} />
+      </label>
     </EditorDialog>
   )
 }
