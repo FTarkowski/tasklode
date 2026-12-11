@@ -1,8 +1,10 @@
 import { lazy, Suspense, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
-import type { KeyboardEvent, MouseEvent, ReactNode } from 'react'
+import type { KeyboardEvent, ReactNode } from 'react'
 import { archiveTask, getTask, openTaskFile, RequestError, updateTask } from './api.ts'
 import type { Board, TaskDetails, TaskFields, TaskPatch } from './api.ts'
 import ActionMenu from './ActionMenu.tsx'
+import AssigneePicker from './AssigneePicker.tsx'
+import { useBackdropDismiss } from './useBackdropDismiss.ts'
 import { bodyPatch, editDraft, fieldPatch, withUrlParam } from './cardPanel.ts'
 import type { TaskDraft } from './cardPanel.ts'
 import { CloseIcon, MoreIcon } from './icons.tsx'
@@ -29,18 +31,11 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : 'The request could not be completed.'
 }
 
-function hitsBackdrop({ target, currentTarget, clientX, clientY }: MouseEvent<HTMLDialogElement>) {
-  if (target !== currentTarget) return false
-  const { left, right, top, bottom } = currentTarget.getBoundingClientRect()
-  return clientX < left || clientX >= right || clientY < top || clientY >= bottom
-}
-
 function keepFocus(event: KeyboardEvent<HTMLDialogElement>) {
   if (event.key !== 'Tab') return
   const controls = Array.from(event.currentTarget.querySelectorAll<HTMLElement>(
-    'button:enabled, input:enabled, select:enabled, textarea:enabled, summary, a[href], [tabindex="0"]',
-  )).filter((control) => control.tabIndex >= 0 && control.getClientRects().length > 0 &&
-    (control.localName === 'summary' || !control.closest('details:not([open])')))
+    'button:enabled, input:enabled, select:enabled, textarea:enabled, a[href], [tabindex="0"]',
+  )).filter((control) => control.tabIndex >= 0 && control.getClientRects().length > 0)
   const edge = event.shiftKey ? controls[0] : controls.at(-1)
   if (document.activeElement === edge) {
     event.preventDefault()
@@ -62,7 +57,7 @@ export default function CardPanel({
   const dialogRef = useRef<HTMLDialogElement>(null)
   const closeRef = useRef<HTMLButtonElement>(null)
   const keepEditingRef = useRef<HTMLButtonElement>(null)
-  const pointerDownOnBackdrop = useRef(false)
+  const backdropDismiss = useBackdropDismiss(requestClose)
   const reading = useRef<AbortController | null>(null)
   const headingId = useId()
   const discardId = useId()
@@ -194,14 +189,7 @@ export default function CardPanel({
         event.preventDefault()
         requestClose()
       }}
-      onPointerDownCapture={(event) => {
-        pointerDownOnBackdrop.current = event.button === 0 && hitsBackdrop(event)
-      }}
-      onClick={(event) => {
-        const fromBackdrop = pointerDownOnBackdrop.current
-        pointerDownOnBackdrop.current = false
-        if (fromBackdrop && hitsBackdrop(event)) requestClose()
-      }}
+      {...backdropDismiss}
       onKeyDown={keepFocus}
     >
       <header className="card-panel-header">
@@ -406,20 +394,17 @@ function CardDetails({ task, board, locked, disabled, body, onBodyChange, title,
           </Property>
           <Property label="Assignees">
             {locked || board.users.length === 0 ? task.assignees.join(', ') || 'None' : (
-              <details className="card-assignees">
-                <summary aria-label={`Assignees: ${task.assignees.join(', ') || 'None'}`}>{task.assignees.join(', ') || 'None'}</summary>
-                <div className="assignee-options">
-                  {board.users.map(({ id }) => (
-                    <label key={id}>
-                      <input type="checkbox" checked={task.assignees.includes(id)} onChange={(event) => {
-                        const assignees = event.target.checked ? [...task.assignees, id] : task.assignees.filter((user) => user !== id)
-                        saveField('assignees', assignees)
-                      }} />
-                      {id}
-                    </label>
-                  ))}
-                </div>
-              </details>
+              <AssigneePicker value={task.assignees.join(', ') || 'None'}>
+                {board.users.map(({ id }) => (
+                  <label key={id}>
+                    <input type="checkbox" checked={task.assignees.includes(id)} onChange={(event) => {
+                      const assignees = event.target.checked ? [...task.assignees, id] : task.assignees.filter((user) => user !== id)
+                      saveField('assignees', assignees)
+                    }} />
+                    {id}
+                  </label>
+                ))}
+              </AssigneePicker>
             )}
             {feedback('assignees')}
           </Property>

@@ -1,5 +1,6 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
+import { useBackdropDismiss } from './useBackdropDismiss.ts'
 
 export default function EditorDialog({
   trigger, title, submitLabel, pendingLabel, danger, description, children, onSubmit, onClose, afterSubmitFocus,
@@ -52,6 +53,10 @@ export default function EditorDialog({
     onClose()
   }
 
+  const backdropDismiss = useBackdropDismiss(() => {
+    if (!saving) close()
+  })
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (saving) return
@@ -75,6 +80,7 @@ export default function EditorDialog({
       className="column-editor"
       aria-labelledby={headingId}
       aria-describedby={description ? descriptionId : undefined}
+      {...backdropDismiss}
       onCancel={(event) => {
         event.preventDefault()
         if (!saving) close()

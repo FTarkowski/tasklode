@@ -3,6 +3,7 @@ import { getArchivedCards, restoreTask } from './api.ts'
 import type { Board, Card } from './api.ts'
 import { formatUpdated, localDate } from './cardDisplay.ts'
 import { createCardFilter } from './filter.ts'
+import { useBackdropDismiss } from './useBackdropDismiss.ts'
 
 export default function ArchiveDialog({ board, fingerprint, locked, focusFilter, onRestored }: {
   board: Board
@@ -52,6 +53,10 @@ export default function ArchiveDialog({ board, fingerprint, locked, focusFilter,
     else triggerRef.current?.focus({ preventScroll: true })
   }
 
+  const backdropDismiss = useBackdropDismiss(() => {
+    if (!restoring) close()
+  })
+
   async function restore(id: string) {
     if (locked || restoring) return
     setRestoring(id)
@@ -90,6 +95,7 @@ export default function ArchiveDialog({ board, fingerprint, locked, focusFilter,
           className="column-editor archive-dialog"
           ref={dialogRef}
           aria-labelledby={headingId}
+          {...backdropDismiss}
           onCancel={(event) => {
             event.preventDefault()
             if (!restoring) close()

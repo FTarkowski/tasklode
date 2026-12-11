@@ -1,5 +1,6 @@
 import { createTask } from './api.ts'
 import type { Board, BoardColumn } from './api.ts'
+import AssigneePicker from './AssigneePicker.tsx'
 import EditorDialog from './EditorDialog.tsx'
 
 export default function TaskEditor({
@@ -57,11 +58,11 @@ export default function TaskEditor({
       {board.users.length > 0 && (
         <fieldset>
           <legend>Assignees</legend>
-          <div className="assignee-options">
+          <AssigneePicker>
             {board.users.map(({ id }) => (
               <label key={id}><input type="checkbox" name="assignees" value={id} />{id}</label>
             ))}
-          </div>
+          </AssigneePicker>
         </fieldset>
       )}
       <label className="editor-field">

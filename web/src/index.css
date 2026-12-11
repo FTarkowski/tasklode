@@ -696,16 +696,29 @@ button.danger-action {
   animation: panel-in var(--motion-duration) ease-out;
 }
 
-.error, .problems {
+.error {
   border-inline-start: 2px solid var(--danger);
 }
 
 .problems {
-  flex: 0 0 100%;
-  min-inline-size: 0;
+  inline-size: min(420px, calc(100% - 16px));
+  position-area: block-end span-inline-start;
+  justify-self: end;
 }
 
-.problems:not([hidden]), .column-editor[open], .action-menu:popover-open {
+.assignee-picker, .problems {
+  position: fixed;
+  margin: 4px 8px;
+  position-try-fallbacks: flip-block;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--card);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.column-editor[open], :is(.action-menu, .assignee-picker, .problems):popover-open {
   animation: panel-in var(--motion-duration) ease-out;
 }
 
@@ -1093,7 +1106,7 @@ h3.card-panel-title {
   font-size: 12px;
 }
 
-.card-panel :is(input:not([type='checkbox']), textarea, select), .card-assignees {
+.card-panel :is(input:not([type='checkbox']), textarea, select) {
   min-inline-size: 0;
   max-inline-size: 100%;
   padding: 4px 6px;
@@ -1108,12 +1121,65 @@ h3.card-panel-title {
   border-color: var(--accent);
 }
 
-.card-assignees summary {
-  cursor: pointer;
+.assignee-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  inline-size: 100%;
+  min-inline-size: 0;
+  background: var(--column);
+  color: var(--text);
+  text-align: start;
 }
 
-.card-assignees .assignee-options {
-  margin-block-start: 4px;
+.assignee-trigger span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.assignee-trigger svg {
+  flex: none;
+}
+
+.assignee-options.assignee-picker {
+  display: none;
+  position-area: block-end;
+  inline-size: anchor-size(width, min(208px, calc(100vw - 16px)));
+  margin-inline: 0;
+  padding: 4px;
+}
+
+.assignee-options.assignee-picker:popover-open {
+  display: grid;
+}
+
+@supports (appearance: base-select) and selector(::picker(select)) {
+  select, select::picker(select) {
+    appearance: base-select;
+  }
+
+  .select-control select {
+    appearance: base-select;
+    padding-inline-end: 8px;
+  }
+
+  .select-control > svg {
+    display: none;
+  }
+
+  select::picker(select) {
+    padding: 4px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--card);
+    color: var(--text);
+  }
+
+  select:open::picker(select) {
+    animation: panel-in var(--motion-duration) ease-out;
+  }
 }
 
 .card-field-actions > input {
@@ -1377,7 +1443,7 @@ button:enabled:focus-visible, select:focus-visible {
     --motion-duration: 0ms;
   }
 
-  .card, .problems:not([hidden]), .column-editor[open], .card-panel[open], .action-menu:popover-open {
+  .card, .column-editor[open], .card-panel[open], :is(.action-menu, .assignee-picker, .problems):popover-open {
     animation: none;
   }
 

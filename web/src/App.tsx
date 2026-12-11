@@ -146,7 +146,6 @@ export default function App() {
   const [pendingMove, setPendingMove] = useState<{ boardId: string; move: CardMove } | null>(null)
   const pendingMoveRef = useRef(false)
   const [moveError, setMoveError] = useState<{ boardId: string; message: string } | null>(null)
-  const [showProblems, setShowProblems] = useState(false)
   const [query, setQuery] = useState(queryFromUrl)
   const [cardId, setCardId] = useState(() => new URLSearchParams(location.search).get('card'))
   const [viewParam, setViewParam] = useState(() => viewFromUrl(new URLSearchParams(location.search)))
@@ -414,7 +413,6 @@ export default function App() {
                 history.replaceState(history.state, '', url)
                 setPreferredBoardId(id)
                 setViewParam(null)
-                setShowProblems(false)
               }}
             >
               {options.map(({ id }) => <option key={id} value={id}>{id}</option>)}
@@ -455,10 +453,8 @@ export default function App() {
               className="problems-toggle"
               type="button"
               aria-label={`Invalid files (${invalidFiles.length})`}
-              aria-expanded={showProblems}
-              aria-controls={problemsId}
+              popoverTarget={problemsId}
               title="Invalid files"
-              onClick={() => setShowProblems((expanded) => !expanded)}
             >
               <AlertIcon />
               {invalidFiles.length}
@@ -466,7 +462,7 @@ export default function App() {
           )}
         </div>
         {invalidFiles.length > 0 && (
-          <section className="problems" id={problemsId} aria-labelledby={problemsHeadingId} hidden={!showProblems}>
+          <section className="problems" id={problemsId} aria-labelledby={problemsHeadingId} popover="auto">
             <h2 id={problemsHeadingId}>Invalid files are read-only until fixed.</h2>
             <ul aria-labelledby={problemsHeadingId}>
               {invalidFiles.map(({ path, error }, index) => (
