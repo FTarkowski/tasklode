@@ -65,6 +65,7 @@ Point Tasklode at the folder where your task notes already live (for example `do
 - [ ] Rules engine: allowed transitions, required sections (proof of work), human-only actions
 - [ ] Card history from git (who changed what, when)
 - [ ] Roadmap view (needs start dates)
+- [ ] Scheduled tasks: a start date and time before which a task is not offered by `next`, and timed moves set per task in an "Advanced" section (for example: move to In progress at a given time, or back from Review to In progress if not approved by a deadline), editable by people and agents
 
 **Exit criteria:** two clones and one agent working on the same board for a week; no lost or duplicated changes; every change attributable.
 
@@ -78,6 +79,8 @@ Point Tasklode at the folder where your task notes already live (for example `do
 - [ ] Events for agents (a card entering a column wakes the assigned agent)
 
 ## Later / ideas
+
+- Interactive demo in the browser: the web UI with a simulated backend, each visitor gets their own board
 
 - UI translations (language switcher)
 - View options: alternative board column grouping, swimlanes, table grouping, multi-field sorting, numeric column totals, quick filters by field values, and saved named views
