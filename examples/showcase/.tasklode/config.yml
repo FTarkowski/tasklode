@@ -1,0 +1,25 @@
+version: 1
+id_prefix: TL
+statuses:
+  - id: todo
+    name: Todo
+    color: gray
+    description: Not started yet
+  - id: in-progress
+    name: In progress
+    color: yellow
+    description: Being worked on
+  - id: review
+    name: Review
+    color: purple
+    description: Waiting for a second look
+  - id: done
+    name: Done
+    color: green
+    description: Shipped
+done_statuses: [done]
+priorities: [critical, high, medium, low]
+areas: [API, Web, Docs]
+boards:
+  - id: main
+    path: .tasklode/boards/main

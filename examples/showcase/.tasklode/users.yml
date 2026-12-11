@@ -1,0 +1,13 @@
+users:
+  - id: "@anna"
+    name: Anna Kowalska
+    kind: human
+  - id: "@marek"
+    name: Marek Nowak
+    kind: human
+  - id: "@coder-bot"
+    name: Coder
+    kind: agent
+  - id: "@review-bot"
+    name: Reviewer
+    kind: agent
