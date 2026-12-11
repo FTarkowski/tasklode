@@ -134,7 +134,7 @@ Today Tasklode runs on your machine and works on the files in your working copy;
 - [User interface](docs/ui.md) — design and themes
 - [Architecture](docs/architecture.md) — components, data flow, security
 - [Roadmap](docs/roadmap.md) · [Decision records](docs/decisions/)
-- [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
+- [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Code of conduct](CODE_OF_CONDUCT.md)
 
 ## How it is built
 
