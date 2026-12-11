@@ -449,6 +449,35 @@ export default function BoardView({
   const draggedCard = preview && board.cards.find(({ id }) => id === preview.id)
   const draggedColumn = preview && board.columns.find(({ id }) => id === (preview.position?.status ?? preview.origin.status))
 
+  useEffect(() => {
+    function clipboardShortcut(event: KeyboardEvent) {
+      if (event.key === 'Tab') hoveredColumn.current = undefined
+      if (event.defaultPrevented || event.repeat || !(event.ctrlKey || event.metaKey) ||
+        event.altKey || event.shiftKey || preview || !(event.target instanceof Element) ||
+        event.target.closest('input, textarea, select, [contenteditable], dialog, [popover]') ||
+        document.querySelector('dialog[open], [popover]:popover-open') ||
+        window.getSelection()?.toString()) return
+
+      const focusedCard = event.target.closest<HTMLElement>('[data-card-id]')?.dataset.cardId
+      const source = focusedCard ?? selectedId
+      const key = event.key.toLowerCase()
+      if (key === 'c' && source && board.cards.some(({ id }) => id === source)) {
+        event.preventDefault()
+        copyFile(source)
+      }
+      if (key === 'v' && copiedId && !disabled) {
+        const status = hoveredColumn.current ?? event.target.closest<HTMLElement>('[data-column-id]')?.dataset.columnId
+        if (status && !hidden.includes(status) && board.columns.some(({ id }) => id === status)) {
+          event.preventDefault()
+          void pasteFile(status)
+        }
+      }
+    }
+
+    window.addEventListener('keydown', clipboardShortcut)
+    return () => window.removeEventListener('keydown', clipboardShortcut)
+  })
+
   function activateCard(id: string, element: HTMLElement, clickCount: number) {
     if (!canOpenCard(clickCount > 0)) return
 
@@ -475,26 +504,6 @@ export default function BoardView({
           }
         }}
         onPointerLeave={() => { hoveredColumn.current = undefined }}
-        onKeyDown={(event) => {
-          if (event.key === 'Tab') hoveredColumn.current = undefined
-          if (event.defaultPrevented || event.repeat || !event.ctrlKey || event.altKey || event.shiftKey ||
-            preview || !(event.target instanceof Element) ||
-            event.target.closest('input, textarea, select, [contenteditable], dialog, [popover]') ||
-            window.getSelection()?.toString()) return
-
-          const key = event.key.toLowerCase()
-          if (key === 'c' && selectedId && board.cards.some(({ id }) => id === selectedId)) {
-            event.preventDefault()
-            copyFile(selectedId)
-          }
-          if (key === 'v' && copiedId && !disabled) {
-            const status = hoveredColumn.current ?? event.target.closest<HTMLElement>('[data-column-id]')?.dataset.columnId
-            if (status && !hidden.includes(status) && board.columns.some(({ id }) => id === status)) {
-              event.preventDefault()
-              void pasteFile(status)
-            }
-          }
-        }}
         onPointerDownCapture={(event) => {
           pointerType.current = event.pointerType
           resetPointerDrag()
