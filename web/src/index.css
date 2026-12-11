@@ -1491,7 +1491,8 @@ button:enabled:focus-visible, select:focus-visible {
 }
 
 /* Containers focused by a click or by code (not reachable with Tab) get no ring. */
-.columns:focus, .cards:focus {
+/* Keep in sync: every container given tabIndex={-1} (focused by click or code, never by Tab) belongs here. */
+.columns:focus, .column:focus, .cards:focus {
   outline: none;
 }
 
