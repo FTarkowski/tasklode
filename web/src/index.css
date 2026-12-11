@@ -652,6 +652,11 @@ button.danger-action {
   font-variant-numeric: tabular-nums;
 }
 
+.card-area {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .card-id .status-dot {
   inline-size: 5px;
   block-size: 5px;

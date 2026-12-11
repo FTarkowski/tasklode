@@ -7,6 +7,7 @@ export interface Card {
   id: string
   title: string
   status: string
+  area?: string | null
   assignees: string[]
   priority: string | null
   tags: string[]
@@ -21,7 +22,7 @@ export interface TaskDetails extends Card {
   version: string
 }
 
-export type TaskFields = Pick<Card, 'title' | 'status' | 'priority' | 'assignees' | 'tags' | 'due'>
+export type TaskFields = Pick<Card, 'title' | 'status' | 'area' | 'priority' | 'assignees' | 'tags' | 'due'>
 
 export interface TaskPatch {
   version: string
@@ -65,6 +66,7 @@ export interface BoardUser {
 export interface NewTask {
   title: string
   status: string
+  area?: string
   priority?: string
   assignees?: string[]
   tags?: string[]
@@ -90,6 +92,7 @@ export interface Board extends BoardSummary {
   archived_count: number
   invalid: InvalidFile[]
   priorities: string[]
+  areas?: string[]
   users: BoardUser[]
 }
 

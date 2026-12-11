@@ -387,6 +387,18 @@ function CardDetails({ task, board, locked, disabled, body, onBodyChange, title,
             )}
             {feedback('status')}
           </Property>
+          {(task.area || !!board.areas?.length) && (
+            <Property label="Area">
+              {locked ? task.area ?? 'None' : (
+                <select aria-label="Area" value={task.area ?? ''} onChange={(event) => saveField('area', event.target.value || null)}>
+                  <option value="">None</option>
+                  {task.area && !board.areas?.includes(task.area) && <option value={task.area}>{task.area}</option>}
+                  {board.areas?.map((area) => <option key={area} value={area}>{area}</option>)}
+                </select>
+              )}
+              {feedback('area')}
+            </Property>
+          )}
           <Property label="Priority">
             {locked ? task.priority ?? 'None' : (
               <select aria-label="Priority" value={task.priority ?? ''} onChange={(event) => saveField('priority', event.target.value || null)}>

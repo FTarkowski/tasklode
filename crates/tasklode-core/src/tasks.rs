@@ -19,6 +19,7 @@ pub struct NewTask {
     pub title: String,
     pub status: String,
     pub priority: Option<String>,
+    pub area: Option<String>,
     #[serde(default)]
     pub assignees: Vec<String>,
     #[serde(default)]
@@ -64,6 +65,8 @@ pub struct TaskFields {
     pub status: Option<String>,
     #[serde(default, deserialize_with = "present")]
     pub priority: Option<Option<String>>,
+    #[serde(default, deserialize_with = "present")]
+    pub area: Option<Option<String>>,
     #[serde(default, deserialize_with = "present")]
     pub assignees: Option<Vec<String>>,
     #[serde(default, deserialize_with = "present")]
@@ -127,6 +130,10 @@ impl Config {
             self.status_field,
             quote(&task.status)
         );
+        if let Some(area) = &task.area {
+            self.validate_area(area)?;
+            text += &format!("task_area: {}\n", quote(area));
+        }
         if !task.assignees.is_empty() {
             let a: Vec<&str> = task.assignees.iter().map(String::as_str).collect();
             text += &format!("assignees: {}\n", render_list(&a, None));
@@ -394,13 +401,22 @@ impl Config {
                 },
             )?;
         }
-        for (key, field) in [("priority", &fields.priority), ("due", &fields.due)] {
+        if fields.area.is_some() && self.status_field == "task_area" {
+            return Err(WriteError::Invalid(
+                "`task_area` is configured as the status field".into(),
+            ));
+        }
+        for (key, field) in [
+            ("priority", &fields.priority),
+            ("due", &fields.due),
+            ("task_area", &fields.area),
+        ] {
             match field {
                 Some(Some(value)) => {
-                    if key == "priority" {
-                        self.validate_priority(value)?;
-                    } else {
-                        validate_due(value)?;
+                    match key {
+                        "priority" => self.validate_priority(value)?,
+                        "task_area" => self.validate_area(value)?,
+                        _ => validate_due(value)?,
                     }
                     apply(
                         file,
@@ -608,6 +624,14 @@ impl Config {
                 .map_err(|e| WriteError::File(format!("{}: {e}", card.path)))?;
         }
         write_if_unchanged(&path, &text, &file.to_text())
+    }
+
+    fn validate_area(&self, area: &str) -> Result<(), WriteError> {
+        if self.areas.iter().any(|name| name == area) {
+            Ok(())
+        } else {
+            Err(WriteError::Invalid(format!("unknown task area `{area}`")))
+        }
     }
 
     fn board(&self, id: &str) -> Result<&BoardDef, WriteError> {

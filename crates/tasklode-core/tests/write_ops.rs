@@ -53,6 +53,7 @@ fn creates_a_task_file_with_the_next_id() {
         title: "Zażółć: new \"task\"".into(),
         status: "todo".into(),
         priority: Some("high".into()),
+        area: None,
         assignees: vec!["@anna".into()],
         tags: vec!["ui".into(), " needs review ".into(), "".into()],
         due: Some("2026-12-24".into()),
@@ -592,4 +593,73 @@ fn rejects_a_title_already_used_in_the_destination_column() {
         .unwrap();
     assert_eq!(renamed.card.title, "Existing");
     assert_eq!(renamed.card.status, "done");
+}
+
+#[test]
+fn creates_and_edits_task_areas_without_reformatting_the_file() {
+    let repo = Repo::copy_of_demo("areas");
+    let config_path = repo.0.join(".tasklode/config.yml");
+    let original_config = fs::read_to_string(&config_path).unwrap();
+    fs::write(
+        &config_path,
+        format!("{original_config}\nareas: [Platform, Website]\n"),
+    )
+    .unwrap();
+    let config = repo.config();
+    let task = NewTask {
+        title: "Illustrative task".into(),
+        status: "todo".into(),
+        area: Some("Platform".into()),
+        body: Some("\r\nBody bytes  \r\n".into()),
+        ..Default::default()
+    };
+    let created = config.create_task(&repo.0, "main", &task).unwrap();
+    let path = repo.0.join(&created.path);
+    let initial = fs::read_to_string(&path).unwrap().replace(
+        "task_area: Platform\n",
+        "custom: [one, two] # keep\ntask_area: Platform\n",
+    );
+    fs::write(&path, &initial).unwrap();
+    assert!(initial.contains("custom: [one, two] # keep\ntask_area: Platform\n"));
+    let patch = |area: Option<&str>| tasklode_core::TaskPatch {
+        version: config
+            .task_details(&repo.0, "main", &created.id)
+            .unwrap()
+            .version,
+        fields: Some(tasklode_core::TaskFields {
+            area: Some(area.map(str::to_owned)),
+            ..Default::default()
+        }),
+        body: None,
+    };
+    assert!(
+        config
+            .edit_task(&repo.0, "main", &created.id, &patch(Some("Unknown")))
+            .is_err()
+    );
+    assert_eq!(fs::read_to_string(&path).unwrap(), initial);
+    for area in [Some("Website"), None] {
+        let details = config
+            .edit_task(&repo.0, "main", &created.id, &patch(area))
+            .unwrap();
+        assert_eq!(details.card.area.as_deref(), area);
+        let text = fs::read_to_string(&path).unwrap();
+        let file = tasklode_core::TaskFile::parse(&text).unwrap();
+        let frontage = file
+            .frontmatter()
+            .lines()
+            .filter(|line| !line.starts_with("updated:"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let replacement = area.map_or_else(String::new, |area| format!("task_area: {area}\n"));
+        let expected = initial.replace("task_area: Platform\n", &replacement);
+        assert_eq!(
+            frontage,
+            tasklode_core::TaskFile::parse(&expected)
+                .unwrap()
+                .frontmatter()
+                .trim_end()
+        );
+        assert_eq!(file.body(), task.body.as_deref().unwrap());
+    }
 }

@@ -58,6 +58,7 @@ Command output, test results, links to commits — required by some rules before
 | `id` | yes | on create | stable, unique per repository: `<PREFIX>-<number>` |
 | `title` | yes | yes | card title |
 | `task_status` | yes | yes | column; must be one of the statuses in `config.yml` |
+| `task_area` | no | yes | optional area name from `areas` in `config.yml` |
 | `assignees` | no | yes | user ids from `users.yml` (`@name`) |
 | `priority` | no | yes | one of the priorities in `config.yml` |
 | `tags` | no | yes | free labels; optional allow-list in `config.yml` |
@@ -111,6 +112,7 @@ statuses:                      # columns, in board order
   - cancelled
 done_statuses: [done, cancelled]
 priorities: [critical, high, medium, low]
+areas: [Platform, Website]
 boards:
   - id: main
     path: .tasklode/boards/main
@@ -130,6 +132,8 @@ git:
 ```
 
 A column can only be deleted when no task file uses it (archived ones included). New tasks created from the board get the next free number after the highest ID on any board and a file name `<ID>-<slug>.md` made from the title.
+
+Area names are stored as text. If a configured area is removed, existing tasks retain their area until it is changed or cleared.
 
 Status ids are what task files store, so renaming a column (`name`) never touches a task file. Palette colors: `gray`, `blue`, `green`, `yellow`, `orange`, `red`, `pink`, `purple`; each UI theme has its own shade of them. Changing a column in the UI rewrites only the `statuses` key of `config.yml` (comments inside that list block the edit).
 

@@ -17,6 +17,7 @@ export default function TaskEditor({
     if (!title) throw new Error('Enter a task title.')
 
     const priority = data.get('priority')?.toString()
+    const area = data.get('area')?.toString()
     const assignees = data.getAll('assignees').map(String)
     const tags = String(data.get('tags')).split(',').map((tag) => tag.trim()).filter(Boolean)
     const due = data.get('due')?.toString()
@@ -24,6 +25,7 @@ export default function TaskEditor({
     const task = await createTask(board.id, {
       title,
       status: column.id,
+      area: area || undefined,
       priority: priority || undefined,
       assignees: assignees.length ? assignees : undefined,
       tags: tags.length ? tags : undefined,
@@ -46,6 +48,15 @@ export default function TaskEditor({
         Title
         <input data-initial-focus name="title" required />
       </label>
+      {!!board.areas?.length && (
+        <label className="editor-field">
+          Area
+          <select name="area" defaultValue="">
+            <option value="">None</option>
+            {board.areas.map((area) => <option key={area} value={area}>{area}</option>)}
+          </select>
+        </label>
+      )}
       {board.priorities.length > 0 && (
         <label className="editor-field">
           Priority

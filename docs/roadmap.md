@@ -23,6 +23,7 @@
 - [x] Browse and restore archived tasks from the board or CLI
 - [x] Card actions for opening files, copying links and paths, moving cards, and archiving tasks
 - [x] Copy and paste board tasks with keyboard shortcuts and numbered copy titles
+- [x] Optional configured task areas, visible on cards and selectable in task forms
 - [x] Reject duplicate titles when renaming a task within its column
 - [ ] Column menu: edit details, work-in-progress limit, hide from view, delete when empty, move left/right; add column
 - [ ] Filter bar: keywords and fields (`tag:`, `assignee:`, `priority:`, `status:`, `due:`), negation, kept in the URL

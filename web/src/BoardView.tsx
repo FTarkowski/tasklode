@@ -27,7 +27,8 @@ function CardContent({ card, today }: { card: Card; today: string }) {
       <div className="card-heading">
         <span className="card-id">
           <span className="status-dot" aria-hidden="true" />
-          {card.id}
+          <span>{card.id}</span>
+          {card.area && <span className="card-area" title={card.area}>{card.area}</span>}
         </span>
         {card.priority && (
           <span className="priority" data-priority={card.priority}>

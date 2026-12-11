@@ -114,6 +114,7 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
                 title: new.title,
                 status: new.status.unwrap_or_else(|| config.statuses[0].id.clone()),
                 priority: new.priority,
+                area: None,
                 assignees: new.assignee,
                 tags: new.tag,
                 due: new.due,
@@ -202,6 +203,7 @@ fn edit_task(
         version: edit.version.unwrap_or_else(|| current.version.clone()),
         fields: Some(TaskFields {
             title: edit.title,
+            area: None,
             status: edit.status,
             priority: edit
                 .priority

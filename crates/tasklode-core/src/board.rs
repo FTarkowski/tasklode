@@ -21,6 +21,7 @@ pub struct Config {
     pub id_prefix: String,
     /// Allowed priorities, highest first; empty means any.
     pub priorities: Vec<String>,
+    pub areas: Vec<String>,
 }
 
 /// A human or agent from `.tasklode/users.yml`.
@@ -70,6 +71,7 @@ pub struct Board {
     pub id: String,
     pub columns: Vec<Status>,
     pub priorities: Vec<String>,
+    pub areas: Vec<String>,
     pub users: Vec<User>,
     /// Sorted by column order, then rank, then ID number.
     pub cards: Vec<Card>,
@@ -84,6 +86,8 @@ pub struct Card {
     pub id: String,
     pub title: String,
     pub status: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub area: Option<String>,
     pub assignees: Vec<String>,
     pub priority: Option<String>,
     pub tags: Vec<String>,
@@ -153,12 +157,29 @@ impl Config {
             None => Vec::new(),
             v => strings(v).ok_or("`priorities` must be a list")?,
         };
+        let areas = match get(doc, "areas") {
+            None => Vec::new(),
+            value => strings(value).ok_or("`areas` must be a list of strings")?,
+        };
+        let mut unique = HashSet::new();
+        if areas.iter().any(|area| {
+            area.trim() != area
+                || area.is_empty()
+                || area.chars().any(char::is_control)
+                || !unique.insert(area)
+        }) {
+            return Err("`areas` must contain distinct, non-empty names without leading or trailing whitespace".into());
+        }
+        if !areas.is_empty() && status_field == "task_area" {
+            return Err("`task_area` is reserved for task areas".into());
+        }
         Ok(Self {
             statuses,
             boards,
             status_field,
             id_prefix: text_of(doc, "id_prefix").unwrap_or_else(|| "TL".into()),
             priorities,
+            areas,
         })
     }
 
@@ -258,6 +279,7 @@ impl Config {
             id: def.id.clone(),
             columns: self.statuses.clone(),
             priorities: self.priorities.clone(),
+            areas: self.areas.clone(),
             users,
             cards,
             archived_count,
@@ -335,6 +357,9 @@ impl Config {
             id: required("id")?,
             title: required("title")?,
             status,
+            area: (self.status_field != "task_area")
+                .then(|| text_of(doc, "task_area"))
+                .flatten(),
             assignees: list("assignees")?,
             priority: text_of(doc, "priority"),
             tags: list("tags")?,
