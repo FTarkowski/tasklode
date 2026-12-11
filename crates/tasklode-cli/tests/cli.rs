@@ -89,7 +89,7 @@ fn ids(cards: &Value) -> Vec<&str> {
 #[test]
 fn appends_a_note_as_a_configured_user() {
     let repo = Repo::demo();
-    let data = repo.json(&["note", "TL-2", "Checked the logs", "--author", "@coder-bot"]);
+    let data = repo.json(&["note", "#2", "Checked the logs", "--author", "@coder-bot"]);
     assert_eq!(data["id"], "TL-2");
     assert!(
         data["body"]
@@ -169,6 +169,9 @@ fn shows_the_task_details_payload() {
         assert_eq!(&show[key], value);
     }
     assert!(repo.text(&["show", "TL-2"]).ends_with(&body));
+    for alias in ["2", "#2", "tL-2"] {
+        assert_eq!(repo.json(&["show", alias]), show);
+    }
 }
 
 #[test]
@@ -230,7 +233,7 @@ fn moves_a_card_and_preserves_every_other_byte() {
     let repo = Repo::demo();
     let before = fs::read_to_string(repo.task(TL2)).unwrap();
     assert_eq!(
-        repo.text(&["move", "TL-2", "--status", "todo", "--top"]),
+        repo.text(&["move", "2", "--status", "todo", "--top"]),
         "TL-2: status in-progress -> todo\n"
     );
     let after = fs::read_to_string(repo.task(TL2)).unwrap();
@@ -256,7 +259,7 @@ fn moves_a_card_and_preserves_every_other_byte() {
         ["TL-2", "TL-3", "TL-5"]
     );
     assert_eq!(
-        repo.json(&["move", "TL-2", "--status", "todo", "--before", "TL-5"]),
+        repo.json(&["move", "tl-2", "--status", "todo", "--before", "#5"]),
         json!({"id": "TL-2", "status": "todo", "previous_status": "todo"})
     );
     assert_eq!(
@@ -279,7 +282,7 @@ fn edits_tags_priority_and_body_without_reformatting_the_file() {
     fs::write(&body_path, body).unwrap();
     let edited = repo.json(&[
         "edit",
-        "TL-4",
+        "#4",
         "--no-priority",
         "--remove-tag",
         "performance",
@@ -320,7 +323,7 @@ fn archives_without_moving_or_reformatting_the_file() {
     let repo = Repo::demo();
     let original = fs::read_to_string(repo.task(TL2)).unwrap();
     assert_eq!(
-        repo.json(&["archive", "TL-2"]),
+        repo.json(&["archive", "#2"]),
         json!({"id": "TL-2", "archived": true})
     );
     let after = fs::read_to_string(repo.task(TL2)).unwrap();
@@ -344,13 +347,13 @@ fn restores_a_task_to_its_original_status() {
     let repo = Repo::demo();
     assert_eq!(repo.text(&["archive", "TL-3"]), "TL-3: archived\n");
     assert_eq!(ids(&repo.json(&["list", "--archived"])), ["TL-3"]);
-    assert_eq!(repo.text(&["restore", "TL-3"]), "TL-3: restored to todo\n");
+    assert_eq!(repo.text(&["restore", "3"]), "TL-3: restored to todo\n");
     assert!(ids(&repo.json(&["list", "--archived"])).is_empty());
     assert_eq!(repo.json(&["show", "TL-3"])["status"], "todo");
     assert_eq!(repo.run(&["restore", "TL-3"]).status.code(), Some(1));
     repo.text(&["archive", "TL-3"]);
     assert_eq!(
-        repo.json(&["restore", "TL-3"]),
+        repo.json(&["restore", "tl-3"]),
         json!({"id": "TL-3", "status": "todo", "archived": false})
     );
 }
@@ -492,4 +495,30 @@ fn discovers_root_and_reports_usage_and_unknown_ids() {
         assert!(error.starts_with("error: "), "{error:?}");
         assert_eq!(error.lines().count(), 1);
     }
+}
+
+#[test]
+fn rejects_unknown_and_ambiguous_id_arguments() {
+    let repo = Repo::demo();
+    let original = fs::read_to_string(repo.task(TL2)).unwrap();
+    fs::write(
+        repo.task("tl-2-other.md"),
+        original.replace("id: TL-2", "id: tl-2"),
+    )
+    .unwrap();
+    for (args, input) in [
+        (&["show", "2"][..], "2"),
+        (&["edit", "#2", "--title", "Changed"], "#2"),
+        (&["archive", "tL-2"], "tL-2"),
+        (&["move", "3", "--status", "todo", "--before", "#99"], "#99"),
+    ] {
+        let out = repo.run(args);
+        assert_eq!(out.status.code(), Some(1), "{out:?}");
+        assert!(out.stdout.is_empty());
+        assert_eq!(
+            String::from_utf8(out.stderr).unwrap(),
+            format!("error: no task `{input}`\n")
+        );
+    }
+    assert_eq!(fs::read_to_string(repo.task(TL2)).unwrap(), original);
 }

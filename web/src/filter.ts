@@ -9,11 +9,14 @@ export function createCardFilter(query: string, columns: readonly BoardColumn[],
     const field = /^(tag|assignee|priority|status|area|due):/.exec(term)
     const value = (field ? term.slice(field[0].length) : term)
       .replace(/"((?:[^"\\]|\\.)*)(?:"|$)/g, (_, quoted: string) => quoted.replace(/\\(["\\])/g, '$1'))
-    return { negated, field: field?.[1], value }
+    const id = /^(?:#|[^"\s]+-)\d+$/.test(term)
+    return { negated, field: field?.[1] ?? (id ? 'id' : undefined), value }
   }).filter(({ value }) => value !== '')
 
   function matches(card: Card, field: string | undefined, value: string): boolean {
     switch (field) {
+      case 'id':
+        return card.id.toLowerCase() === value || taskNumber(card.id) === value
       case 'tag':
         return card.tags.some((tag) => tag.toLowerCase() === value)
       case 'assignee':

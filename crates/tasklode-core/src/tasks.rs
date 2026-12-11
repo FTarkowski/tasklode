@@ -264,6 +264,37 @@ impl Config {
         })
     }
 
+    /// Resolve a CLI ID argument within the selected board and archive state.
+    pub fn resolve_task_id(
+        &self,
+        root: &Path,
+        board: &str,
+        input: &str,
+        archived: bool,
+    ) -> Result<String, WriteError> {
+        let short = input.strip_prefix('#').unwrap_or(input);
+        let is_short = !short.is_empty() && short.bytes().all(|b| b.is_ascii_digit());
+        let full = input.to_lowercase();
+        let mut matches = self
+            .load_board_with_archive_state(root, board, archived)
+            .ok_or_else(|| WriteError::NotFound(format!("no board `{board}`")))?
+            .cards
+            .into_iter()
+            .filter(|card| {
+                if is_short {
+                    card.id
+                        .rsplit_once('-')
+                        .is_some_and(|(_, number)| number == short)
+                } else {
+                    card.id.to_lowercase() == full
+                }
+            });
+        match (matches.next(), matches.next()) {
+            (Some(card), None) => Ok(card.id),
+            _ => Err(WriteError::NotFound(format!("no task `{input}`"))),
+        }
+    }
+
     pub fn task_details(
         &self,
         root: &Path,

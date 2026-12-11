@@ -24,6 +24,8 @@ The board should feel like a calm, dense tool, not a dashboard.
 
 Cards reserve two lines for the title and one line for optional details, so cards have equal height. Longer titles and details are truncated with the full text available on hover.
 
+Cards and table rows display `#42` and show the full task ID `TL-42` on hover. The edit window and **Copy ID** use the full ID.
+
 ### Responsive layout
 
 From a 360 px phone to a wide desktop. Columns keep their width and snap while scrolling sideways on small screens; the top bar wraps; dialogs become bottom sheets. The page itself never scrolls sideways.
@@ -77,6 +79,8 @@ The padlock in the top bar locks editing in this browser: no dragging, no adding
 
 An input beside **View** under the view tabs filters both views (press `/` to focus, `Esc` to clear). Free words match ID, task number, title, area, tags and assignees; fields narrow it down: `tag:ui`, `assignee:@anna`, `priority:high`, `status:review`, `area:platform`, `due:overdue`, `due:none`; a leading `-` negates (`-tag:ui`); values with spaces go in quotes. The query is kept in the URL (`?q=`), so a filtered board can be shared as a link.
 
+An unquoted `#3` or `TL-3` matches the task number or full ID exactly, regardless of case.
+
 ### Views
 
 The **Board** and **Table** tabs sit between the top bar and the filter. The active tab has an accent underline. Left and Right switch tabs. Home and End go to the first and last tab.
@@ -111,7 +115,7 @@ Press Enter to save the title. If the new title matches another active task in t
 
 ### Git status
 
-The toolbar shows the branch, a dot for changes under `.tasklode/`, and ahead/behind counts based on the locally known upstream. Open it to see changed paths and the last commit. **Commit** uses a message suggested from the task IDs in the changed file names. Commit controls are hidden while editing is locked or the server is read-only. Git status refreshes with live reload.
+The toolbar shows the branch, a dot for changes under `.tasklode/`, and ahead/behind counts based on the locally known upstream. Open it to see changed paths and the last commit. **Commit** suggests a message with full task IDs found in changed file names using the configured prefix. Commit controls are hidden while editing is locked or the server is read-only. Git status refreshes with live reload.
 
 ## 2. Themes
 

@@ -7,6 +7,7 @@ export interface GitStatus {
   ahead: number
   behind: number
   dirty: string[]
+  id_prefix: string | null
   last_commit: { hash: string; subject: string; author: string; date: string } | null
 }
 

@@ -3,7 +3,7 @@ use std::path::Path;
 use std::process::{Command, Output, Stdio};
 
 use serde::Serialize;
-use tasklode_core::WriteError;
+use tasklode_core::{Config, WriteError};
 
 const TASKLODE: &str = ".tasklode/";
 
@@ -14,6 +14,7 @@ pub(super) struct GitStatus {
     behind: u64,
     dirty: Vec<String>,
     last_commit: Option<Commit>,
+    id_prefix: Option<String>,
     #[serde(skip)]
     unmerged: bool,
 }
@@ -155,6 +156,7 @@ pub(super) fn status(root: &Path) -> Result<GitStatus, WriteError> {
         behind,
         dirty,
         last_commit,
+        id_prefix: Config::load(root).ok().map(|config| config.id_prefix),
         unmerged,
     })
 }

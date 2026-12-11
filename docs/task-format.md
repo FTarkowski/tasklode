@@ -55,7 +55,7 @@ Command output, test results, links to commits — required by some rules before
 | Field | Required | Written by Tasklode | Meaning |
 |---|---|---|---|
 | `type` | yes | on create | always `task` (lets tasks live next to other notes) |
-| `id` | yes | on create | stable, unique per repository: `<PREFIX>-<number>` |
+| `id` | yes | on create | stable, unique per repository, written as `<id_prefix>-<number>` |
 | `title` | yes | yes | card title |
 | `task_status` | yes | yes | column; must be one of the statuses in `config.yml` |
 | `task_area` | no | yes | optional area name from `areas` in `config.yml` |
@@ -70,7 +70,12 @@ Command output, test results, links to commits — required by some rules before
 | `created`, `updated` | yes / no | yes | ISO date / ISO datetime |
 | anything else | no | **never** | preserved byte-for-byte |
 
-Notes:
+### Task IDs
+
+The canonical form uses the repository's `id_prefix` from `config.yml` and a decimal number, for example `TL-42`. Use the full form in task fields, file names, the API, card URLs, git commit messages, and CLI output. The board and table display `#42`. See [decision 0010](decisions/0010-task-id-format.md).
+
+### Field notes
+
 - The task status field is **`task_status`, not `status`**. In OKF-style knowledge bases `status` usually describes the document lifecycle (draft/stable/deprecated); keeping them apart lets tasks live inside such vaults. The field name is configurable.
 - Field names are mapped in `config.yml`, so existing notes with different names (`state`, `owner`, …) can be adopted.
 

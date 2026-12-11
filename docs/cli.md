@@ -12,6 +12,10 @@ Run `tasklode` in a Tasklode repository or pass `--root`. The CLI reads and writ
 
 Global options may appear before or after a command. Run `tasklode <command> --help` for a short example.
 
+## Task ID arguments
+
+Every `ID` argument, including `move --before`, accepts `3`, `'#3'`, or the full ID `TL-3` with a case-insensitive prefix. Quote `'#3'` in the shell to pass it as an argument. An unknown or ambiguous ID gives `error: no task` with the supplied argument. Output uses the full ID as stored in the task file.
+
 ## Commands
 
 | Command | Options and behavior |

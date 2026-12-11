@@ -17,7 +17,7 @@ export default function GitPanel({ refresh, locked, offline }: {
   const [committing, setCommitting] = useState(false)
   const [opened, setOpened] = useState(0)
   const dirty = Boolean(status?.dirty.length)
-  const message = draft ?? taskCommitMessage(status?.dirty ?? [])
+  const message = draft ?? taskCommitMessage(status?.dirty ?? [], status?.id_prefix ?? null)
 
   useEffect(() => {
     if (committing || offline) return

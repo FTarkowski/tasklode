@@ -13,3 +13,4 @@ Short records of decisions that shape Tasklode. New decision = new file, numbere
 | [0007](0007-ids-archive-okf-fields.md) | Sequential IDs, archive in place, no extra OKF fields | accepted |
 | [0008](0008-line-based-frontmatter-editor.md) | Line-based frontmatter editor, validated with saphyr | accepted |
 | [0009](0009-column-settings-in-config.md) | Column settings (name, color, description) live in config.yml | accepted |
+| [0010](0010-task-id-format.md) | Use prefixed task IDs | accepted |

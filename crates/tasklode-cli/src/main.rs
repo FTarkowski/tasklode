@@ -78,6 +78,7 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
         .as_deref()
         .or_else(|| config.boards.first().map(|b| b.id.as_str()))
         .ok_or_else(|| WriteError::Invalid(".tasklode/config.yml: no boards configured".into()))?;
+    let active_id = |id: &str| config.resolve_task_id(&root, board, id, false);
     match command {
         Command::List(filter) => {
             let mut board = config
@@ -102,6 +103,7 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
             }
         }
         Command::Show { id } => {
+            let id = active_id(&id)?;
             let task = config.task_details(&root, board, &id)?;
             if json {
                 emit(json!(task))?;
@@ -139,6 +141,8 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
             top,
             ..
         } => {
+            let id = active_id(&id)?;
+            let before = before.as_deref().map(active_id).transpose()?;
             let position = before.as_deref().map_or(
                 if top {
                     CardPosition::Top
@@ -162,6 +166,7 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
         }
         Command::Edit(edit) => edit_task(&config, &root, board, edit, json)?,
         Command::Note { id, text, author } => {
+            let id = active_id(&id)?;
             let current = config.task_details(&root, board, &id)?;
             let task = config.add_note(
                 &root,
@@ -180,6 +185,7 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
             }
         }
         Command::Archive { id } => {
+            let id = active_id(&id)?;
             config.archive_task(&root, board, &id)?;
             if json {
                 emit(json!({ "id": id, "archived": true }))?;
@@ -188,6 +194,7 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
             }
         }
         Command::Restore { id } => {
+            let id = config.resolve_task_id(&root, board, &id, true)?;
             let status = config.restore_task(&root, board, &id)?;
             if json {
                 emit(json!({ "id": id, "status": status, "archived": false }))?;
@@ -208,7 +215,8 @@ fn edit_task(
     json: bool,
 ) -> Result<(), WriteError> {
     let body = read_body(edit.body)?;
-    let current = config.task_details(root, board, &edit.id)?;
+    let id = config.resolve_task_id(root, board, &edit.id, false)?;
+    let current = config.task_details(root, board, &id)?;
     let task_error = |e| match e {
         WriteError::Invalid(message) => {
             WriteError::Invalid(format!("{}: {message}", current.card.path))
@@ -234,7 +242,7 @@ fn edit_task(
         body,
     };
     let updated = config
-        .edit_task(root, board, &edit.id, &patch)
+        .edit_task(root, board, &id, &patch)
         .map_err(|e| match e {
             // The task existed when its version was read.
             WriteError::NotFound(_) => WriteError::Conflict(root.join(&current.card.path)),

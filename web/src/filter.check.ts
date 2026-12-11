@@ -19,7 +19,7 @@ const cards: Card[] = [
     tags: ['ui'], assignees: ['@bo'], due: '2026-12-10', rank: null, updated: null, path: 'TL-3.md',
   },
   {
-    id: 'TL-4', title: 'Schedule restore drill', status: 'in-progress', priority: 'low',
+    id: 'TL-4', title: 'Schedule restore drill for TL-3 (#3)', status: 'in-progress', priority: 'low',
     tags: ['infra'], assignees: [], due: '2026-12-11', rank: null, updated: null, path: 'TL-4.md',
   },
 ]
@@ -46,11 +46,24 @@ const cases: [query: string, expected: string[]][] = [
   ['-tag:"needs review"', ['TL-2', 'TL-3', 'TL-4']],
 ]
 
-for (const [query, expected] of cases) {
-  const actual = cards.filter(createCardFilter(query, columns, '2026-12-10')).map(({ id }) => id)
-  if (actual.join() !== expected.join()) {
-    throw new Error('Unexpected results for ' + JSON.stringify(query) + '. Expected [' + expected + '], got [' + actual + '].')
+const exactIdCards = [...cards, { ...cards[2], id: 'TL-30' }, { ...cards[2], id: 'TEAM-2-3' }]
+const exactIdCases: typeof cases = [
+  ['#3', ['TL-3', 'TEAM-2-3']],
+  ['tL-3', ['TL-3']],
+  ['TEAM-2-3', ['TEAM-2-3']],
+  ['status:todo #3', ['TL-3', 'TEAM-2-3']],
+  ['-#3', ['TL-1', 'TL-2', 'TL-4', 'TL-30']],
+  ['"#3"', ['TL-3', 'TL-4', 'TL-30', 'TEAM-2-3']],
+  ['#9', []],
+]
+
+for (const [fixtures, checks] of [[cards, cases], [exactIdCards, exactIdCases]] as const) {
+  for (const [query, expected] of checks) {
+    const actual = fixtures.filter(createCardFilter(query, columns, '2026-12-10')).map(({ id }) => id)
+    if (actual.join() !== expected.join()) {
+      throw new Error('Unexpected results for ' + JSON.stringify(query) + '. Expected [' + expected + '], got [' + actual + '].')
+    }
   }
 }
 
-console.log('Filter checks passed (' + cases.length + ' cases).')
+console.log('Filter checks passed (' + (cases.length + exactIdCases.length) + ' cases).')
