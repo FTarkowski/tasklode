@@ -1,7 +1,7 @@
 import { Fragment, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { DragDropProvider, DragOverlay, useDroppable } from '@dnd-kit/react'
 import { useSortable } from '@dnd-kit/react/sortable'
-import { archiveColumn, deleteStatus, moveStatus, openTaskFile } from './api.ts'
+import { archiveColumn, archiveTask, deleteStatus, moveStatus, openTaskFile } from './api.ts'
 import type { Board, BoardColumn as Column, Card, CardMove, MoveDirection } from './api.ts'
 import ActionMenu from './ActionMenu.tsx'
 import { localDate, statusStyle } from './cardDisplay.ts'
@@ -55,11 +55,12 @@ function CardContent({ card, today }: { card: Card; today: string }) {
 
 type CardActivation = (id: string, element: HTMLElement, clickCount: number) => void
 
-function TaskCard({ boardId, locked, columns, columnCards, onMove, card, today, index, highlighted, selected, disabled, placeholder, shift, drop, instructionsId, onActivate }: {
+function TaskCard({ boardId, locked, columns, columnCards, onMove, onArchived, card, today, index, highlighted, selected, disabled, placeholder, shift, drop, instructionsId, onActivate }: {
   boardId: string
   locked: boolean
   columns: Column[]
   columnCards: Card[]
+  onArchived: () => void
   onMove: (move: CardMove) => Promise<void>
   card: Card
   today: string
@@ -73,6 +74,7 @@ function TaskCard({ boardId, locked, columns, columnCards, onMove, card, today, 
   instructionsId: string
   onActivate: CardActivation
 }) {
+  const archiving = useRef(false)
   const [feedback, setFeedback] = useState<{ text: string; error?: boolean }>()
   async function fileAction(action: () => Promise<void>, success?: string) {
     setFeedback(undefined)
@@ -81,6 +83,19 @@ function TaskCard({ boardId, locked, columns, columnCards, onMove, card, today, 
       if (success) setFeedback({ text: success })
     } catch (error) {
       setFeedback({ text: error instanceof Error ? error.message : 'The action failed.', error: true })
+    }
+  }
+
+  async function archive() {
+    if (archiving.current || !window.confirm(`Archive ${card.id}? It disappears from the board; the file stays.`)) return
+    archiving.current = true
+    try {
+      await fileAction(async () => {
+        await archiveTask(boardId, card.id)
+        onArchived()
+      })
+    } finally {
+      archiving.current = false
     }
   }
 
@@ -137,6 +152,7 @@ function TaskCard({ boardId, locked, columns, columnCards, onMove, card, today, 
               ) },
             ] },
             ...moveActions,
+            ...(!locked ? [{ actions: [{ label: 'Archive', danger: true, disabled, run: () => void archive() }] }] : []),
           ]}>
             <MoreIcon />
           </ActionMenu>
@@ -274,6 +290,10 @@ function BoardColumn({
             columns={board.columns}
             columnCards={cards}
             onMove={onMove}
+            onArchived={() => {
+              onSaved()
+              removalFocus()?.focus({ preventScroll: true })
+            }}
             card={card}
             today={today}
             index={cardIndex}
