@@ -1150,7 +1150,7 @@ mod tests {
             (
                 Method::POST,
                 "/api/priorities",
-                r##"{"name":"..","color":"#abcdef"}"##,
+                r##"{"name":"..","color":"#abcdef","animate":true}"##,
                 StatusCode::CREATED,
             ),
             (
@@ -1163,6 +1163,12 @@ mod tests {
                 Method::PATCH,
                 "/api/priorities?id=..",
                 r#"{"name":"urgent"}"#,
+                StatusCode::NO_CONTENT,
+            ),
+            (
+                Method::PATCH,
+                "/api/priorities?id=high",
+                r#"{"name":"high","animate":false}"#,
                 StatusCode::NO_CONTENT,
             ),
         ] {
@@ -1185,6 +1191,12 @@ mod tests {
         assert_eq!(board["id_prefix"], "NOTE");
         assert_eq!(board["priorities"], serde_json::json!(["urgent", "high"]));
         assert_eq!(board["priority_colors"]["urgent"], "#abcdef");
+        assert_eq!(board["priority_animations"]["urgent"], true);
+        assert_eq!(board["priority_animations"]["high"], false);
+        assert_eq!(
+            board["priority_defaults"]["high"],
+            serde_json::json!({"color": "yellow", "animate": true})
+        );
         let response = app
             .clone()
             .oneshot(write(Method::GET, "/api/about", ""))

@@ -23,6 +23,7 @@ pub struct Config {
     /// Allowed priorities, highest first; empty means any.
     pub priorities: Vec<String>,
     pub priority_colors: HashMap<String, String>,
+    pub priority_animations: HashMap<String, bool>,
     pub areas: Vec<String>,
     pub done_statuses: Vec<String>,
     pub(crate) actor: Option<String>,
@@ -65,6 +66,43 @@ pub(crate) fn valid_color(color: &str) -> bool {
             && color[1..].bytes().all(|b| b.is_ascii_hexdigit()))
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct PriorityAppearance {
+    pub color: &'static str,
+    pub animate: bool,
+}
+
+const PRIORITY_DEFAULTS: [(&str, PriorityAppearance); 4] = [
+    (
+        "critical",
+        PriorityAppearance {
+            color: "red",
+            animate: true,
+        },
+    ),
+    (
+        "high",
+        PriorityAppearance {
+            color: "yellow",
+            animate: true,
+        },
+    ),
+    (
+        "medium",
+        PriorityAppearance {
+            color: "blue",
+            animate: false,
+        },
+    ),
+    (
+        "low",
+        PriorityAppearance {
+            color: "gray",
+            animate: false,
+        },
+    ),
+];
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct BoardDef {
     pub id: String,
@@ -80,6 +118,8 @@ pub struct Board {
     pub columns: Vec<Status>,
     pub priorities: Vec<String>,
     pub priority_colors: HashMap<String, String>,
+    pub priority_animations: HashMap<String, bool>,
+    pub priority_defaults: HashMap<&'static str, PriorityAppearance>,
     pub areas: Vec<String>,
     pub users: Vec<User>,
     /// Sorted by column order, then rank, then ID number.
@@ -184,15 +224,18 @@ impl Config {
             .unwrap_or_else(|| "task_status".into());
         let mut priorities = Vec::new();
         let mut priority_colors = HashMap::new();
+        let mut priority_animations = HashMap::new();
         if let Some(value) = get(doc, "priorities") {
             for entry in value.as_vec().ok_or("`priorities` must be a list")? {
                 let id = if let Some(mapping) = entry.as_mapping() {
                     let id = text_of(entry, "id").ok_or("each priority mapping needs `id`")?;
                     if mapping
                         .keys()
-                        .any(|key| !matches!(key.as_str(), Some("id" | "color")))
+                        .any(|key| !matches!(key.as_str(), Some("id" | "color" | "animate")))
                     {
-                        return Err(format!("priority `{id}`: expected only id and color"));
+                        return Err(format!(
+                            "priority `{id}`: expected only id, color and animate"
+                        ));
                     }
                     if let Some(value) = get(entry, "color") {
                         let color = value
@@ -200,6 +243,12 @@ impl Config {
                             .filter(|color| valid_color(color))
                             .ok_or_else(|| format!("priority `{id}`: unknown color"))?;
                         priority_colors.insert(id.clone(), color.into());
+                    }
+                    if let Some(value) = get(entry, "animate") {
+                        let Yaml::Value(Scalar::Boolean(animate)) = value else {
+                            return Err(format!("priority `{id}`: animate must be true or false"));
+                        };
+                        priority_animations.insert(id.clone(), *animate);
                     }
                     id
                 } else {
@@ -234,6 +283,7 @@ impl Config {
             id_prefix: text_of(doc, "id_prefix").unwrap_or_else(|| "TL".into()),
             priorities,
             priority_colors,
+            priority_animations,
             areas,
             done_statuses: match get(doc, "done_statuses") {
                 None => vec!["done".into(), "cancelled".into()],
@@ -363,6 +413,8 @@ impl Config {
             columns: self.statuses.clone(),
             priorities: self.priorities.clone(),
             priority_colors: self.priority_colors.clone(),
+            priority_animations: self.priority_animations.clone(),
+            priority_defaults: HashMap::from(PRIORITY_DEFAULTS),
             areas: self.areas.clone(),
             users,
             cards,
@@ -762,6 +814,56 @@ mod tests {
         let mapped = format!("{CONFIG}fields:\n  status: state\n");
         assert_eq!(parse_config(&mapped).unwrap().status_field, "state");
         assert!(parse_config("boards: []").is_err());
+    }
+
+    #[test]
+    fn short_priorities_inherit_the_standard_appearance() {
+        let config = parse_config(&format!(
+            "{CONFIG}priorities: [critical, high, medium, low]"
+        ))
+        .unwrap();
+        let board = config
+            .load_board_with_archive_state(Path::new("."), "main", false)
+            .unwrap();
+        assert_eq!(board.priorities, ["critical", "high", "medium", "low"]);
+        assert!(board.priority_colors.is_empty());
+        assert!(board.priority_animations.is_empty());
+        for (id, color, animate) in [
+            ("critical", "red", true),
+            ("high", "yellow", true),
+            ("medium", "blue", false),
+            ("low", "gray", false),
+        ] {
+            assert_eq!(
+                board.priority_defaults[id],
+                PriorityAppearance { color, animate }
+            );
+        }
+    }
+
+    #[test]
+    fn long_priorities_can_override_each_default_independently() {
+        let config = parse_config(&format!(
+            "{CONFIG}priorities: [{{id: critical, animate: false}}, {{id: high, color: orange}}, {{id: medium}}, {{id: low, color: \"#aabbcc\", animate: true}}]"
+        )).unwrap();
+        assert_eq!(config.priorities, ["critical", "high", "medium", "low"]);
+        assert_eq!(
+            config.priority_colors,
+            HashMap::from([
+                ("high".into(), "orange".into()),
+                ("low".into(), "#aabbcc".into()),
+            ])
+        );
+        assert_eq!(
+            config.priority_animations,
+            HashMap::from([("critical".into(), false), ("low".into(), true),])
+        );
+        let invalid = format!("{CONFIG}priorities: [{{id: high, animate: \"false\"}}]");
+        assert!(
+            parse_config(&invalid)
+                .unwrap_err()
+                .contains("animate must be true or false")
+        );
     }
 
     #[test]

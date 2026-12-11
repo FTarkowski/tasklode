@@ -397,7 +397,7 @@ export default function App() {
   const sharedDisabled = locked || offline || !board
   return (
     <SettingsNavigation value={showSettings}>
-    <PriorityColors value={board?.priority_colors ?? {}}>
+    <PriorityColors value={board}>
     <main>
       <header className="toolbar">
         <div className="controls">

@@ -141,6 +141,9 @@ pub enum Priority {
         name: String,
         #[arg(long)]
         color: Option<String>,
+        /// Override the default animation for this priority
+        #[arg(long)]
+        animate: Option<bool>,
     },
     /// Rename a priority and rewrite its assignments
     Rename {
@@ -150,6 +153,9 @@ pub enum Priority {
         color: Option<String>,
         #[arg(long)]
         clear_color: bool,
+        /// Override the default animation for this priority
+        #[arg(long)]
+        animate: Option<bool>,
     },
     /// Move a priority one place up or down
     Move {

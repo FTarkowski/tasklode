@@ -37,9 +37,9 @@ Every `ID` argument, including `move --before`, accepts `3`, `'#3'`, or the full
 | `user edit @name` | Change `--name TEXT` or `--kind human\|agent`. Use `--no-name` to clear the display name. |
 | `user rename @old @new` | Change an ID and update its assignments across all boards, including archived tasks. |
 | `user remove @name` | Remove an unused ID. Pass `--clear` to remove its assignments as well. |
-| `priority list` | List configured priorities in order, with their optional colors. |
-| `priority add NAME` | Add a priority at the end. Use `--color COLOR` for a palette name or a quoted hex color. |
-| `priority rename OLD NEW` | Rename a priority and its assignments across all boards, including archived tasks. Use `--color COLOR` or `--clear-color` to change the color. Use the same name twice to change the color alone. |
+| `priority list` | List configured priorities in order, with any color and animation overrides. |
+| `priority add NAME` | Add a priority at the end. Use `--color COLOR` for a palette name or a quoted hex color and `--animate true` or `--animate false` for animation. |
+| `priority rename OLD NEW` | Rename a priority and its assignments across all boards, including archived tasks. Use `--color COLOR`, `--clear-color`, or `--animate true\|false` to change its appearance. Use the same name twice to change appearance alone. |
 | `priority move NAME up\|down` | Move a priority one place in the list. |
 | `priority remove NAME` | Remove an unused priority. Pass `--clear` to clear its assignments as well. |
 | `validate` | Check every configured board, including archived tasks. Skip ordinary notes. Report invalid tasks, duplicate IDs across boards, unknown assignees and unknown priorities. Prints `ok: N tasks in M boards` on success. Validation is read-only. |
@@ -82,7 +82,7 @@ Each diagnostic is one line on stderr beginning with `error: `. It includes the 
 | `restore` | `{ "id": string, "status": string, "archived": false }` |
 | `user list` | Array of members with `id`, `kind`, nullable `name`, optional `email`, and `task_count` |
 | `user add\|edit\|rename\|remove` | `{ "id": string }` with the resulting ID for a rename |
-| `priority list` | Array of `{ "name": string, "color": string or null }` objects |
+| `priority list` | Array of `{ "name": string, "color": string or null, "animate": boolean or null }` objects. Null means the priority uses its default for that field. |
 | `priority add\|rename\|move\|remove` | No output on success |
 | `validate` | `{ "ok": boolean, "tasks": number, "problems": [{ "path": string, "error": string }] }` |
 | `serve` | `{ "url": string, "read_only": boolean }` at startup |

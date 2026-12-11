@@ -1,11 +1,5 @@
 .priority-mark[data-priority='critical'] {
-  --priority-color: var(--danger);
   --ripple-period: 1.6s;
-}
-
-.priority-mark[data-priority='high'] {
-  --priority-color: var(--warning);
-  --ripple-period: 2.4s;
 }
 
 .priority-symbol {

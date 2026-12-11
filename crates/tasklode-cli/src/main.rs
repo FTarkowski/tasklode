@@ -134,33 +134,50 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
                             .priorities
                             .iter()
                             .map(|name| json!({
-                                "name": name, "color": config.priority_colors.get(name)
+                                "name": name,
+                                "color": config.priority_colors.get(name),
+                                "animate": config.priority_animations.get(name)
                             }))
                             .collect::<Vec<_>>()
                     ))?;
                 } else {
                     for name in &config.priorities {
-                        let color = config.priority_colors.get(name);
-                        emit(output::single_line(&color.map_or_else(
-                            || name.clone(),
-                            |color| format!("{name}  {color}"),
-                        )))?;
+                        let mut line = name.clone();
+                        if let Some(color) = config.priority_colors.get(name) {
+                            line.push_str("  ");
+                            line.push_str(color);
+                        }
+                        if let Some(animate) = config.priority_animations.get(name) {
+                            line.push_str(if *animate {
+                                "  animate=true"
+                            } else {
+                                "  animate=false"
+                            });
+                        }
+                        emit(output::single_line(&line))?;
                     }
                 }
             }
-            Priority::Add { name, color } => Config::add_priority(&root, &name, color.as_deref())?,
+            Priority::Add {
+                name,
+                color,
+                animate,
+            } => {
+                Config::add_priority(&root, &name, color.as_deref(), animate)?;
+            }
             Priority::Rename {
                 name,
                 new_name,
                 color,
                 clear_color,
+                animate,
             } => {
                 let color = if clear_color {
                     Some(None)
                 } else {
                     color.as_deref().map(Some)
                 };
-                Config::rename_priority(&root, &name, &new_name, color)?;
+                Config::rename_priority(&root, &name, &new_name, color, animate)?;
             }
             Priority::Move { name, direction } => Config::move_priority(
                 &root,

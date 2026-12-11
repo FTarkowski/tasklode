@@ -118,7 +118,9 @@ export interface Board extends BoardSummary {
   invalid: InvalidFile[]
   id_prefix: string
   priorities: string[]
-  priority_colors: Record<string, string>
+  priority_colors: Record<string, NonNullable<BoardColumn['color']>>
+  priority_animations: Record<string, boolean>
+  priority_defaults: Record<string, { color: NonNullable<BoardColumn['color']>; animate: boolean }>
   areas?: string[]
   users: BoardUser[]
 }
@@ -279,12 +281,12 @@ export function getAbout(signal: AbortSignal): Promise<{ version: string; path: 
   return getJson('/api/about', signal)
 }
 
-export async function addPriority(name: string, color: string | null): Promise<void> {
-  await write('/api/priorities', 'POST', { name, color })
+export async function addPriority(name: string, color?: string | null, animate?: boolean): Promise<void> {
+  await write('/api/priorities', 'POST', { name, color, animate })
 }
 
-export async function renamePriority(id: string, name: string, color: string | null): Promise<void> {
-  await write(`/api/priorities?id=${encodeURIComponent(id)}`, 'PATCH', { name, color })
+export async function renamePriority(id: string, name: string, color?: string | null, animate?: boolean): Promise<void> {
+  await write(`/api/priorities?id=${encodeURIComponent(id)}`, 'PATCH', { name, color, animate })
 }
 
 export async function movePriority(id: string, direction: MoveDirection): Promise<void> {

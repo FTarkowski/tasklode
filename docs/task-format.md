@@ -123,9 +123,10 @@ statuses:                      # columns, in board order
   - cancelled
 done_statuses: [done, cancelled]
 priorities:
-  - critical                   # short form: the name stored in task files
-  - id: high
+  - critical                   # short form, the id stored in task files
+  - id: high                   # long form
     color: orange              # optional palette name or "#rrggbb"
+    animate: true              # optional boolean
   - medium
   - low
 areas: [Platform, Website]
@@ -156,6 +157,8 @@ Area names are stored as text. Renaming or deleting an area in **Settings → Bo
 Status ids are what task files store, so renaming a column (`name`) never touches a task file. Palette colors: `gray`, `blue`, `green`, `yellow`, `orange`, `red`, `pink`, `purple`; each UI theme has its own shade of them. Changing a column in the UI rewrites only the `statuses` key of `config.yml` (comments inside that list block the edit).
 
 Priorities are listed in descending order. When adding the first configured priority, Tasklode keeps existing task priorities in the list. Rename updates matching task files across all boards, including archived tasks. Removing an in-use priority requires explicitly clearing its assignments. Status and priority changes preserve unrelated config keys. A priority edit is refused if the list contains a comment that would be lost or if an invalid task might still use a priority being renamed or removed.
+
+Short and long entries can appear in the same list. Each omitted appearance field uses the default for its ID. `critical` is red and animated, `high` is yellow and animated, `medium` is blue and still, and `low` is gray and still. Custom IDs default to gray and still. Task files store the ID as a string. See the [priority standard](decisions/0012-priority-standard.md).
 
 ## 7. `users.yml`
 

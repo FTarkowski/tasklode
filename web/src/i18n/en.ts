@@ -309,6 +309,7 @@ export const en = {
   'settings.prefixFormat': 'Start with A–Z. Use up to 10 uppercase letters or digits.',
   'settings.prefixHelp': 'Applies to new tasks. Existing task IDs stay the same.',
   'settings.priorities': 'Priorities',
+  'settings.priorityAnimation': 'Animation',
   'settings.priorityActions': 'Actions for priority: {name}',
   'settings.profile': 'Profile',
   'settings.readWrite': 'Read and write',

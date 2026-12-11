@@ -17,7 +17,8 @@ mod users;
 
 pub use adopt::{AdoptReport, Adoption};
 pub use board::{
-    Board, BoardDef, COLORS, Card, Config, Invalid, Status, User, load_users, validate_actor,
+    Board, BoardDef, COLORS, Card, Config, Invalid, PriorityAppearance, Status, User, load_users,
+    validate_actor,
 };
 pub use board_settings::{BoardChange, BoardSettings};
 pub use edit::{Edit, EditError};

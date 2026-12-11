@@ -968,10 +968,18 @@ fn next_uses_eligible_column_order_then_configured_priority_and_rank() {
 #[test]
 fn manages_ordered_priorities_through_the_cli() {
     let repo = Repo::demo();
-    repo.text(&["priority", "add", "urgent", "--color", "#aabbcc"]);
+    repo.text(&[
+        "priority",
+        "add",
+        "urgent",
+        "--color",
+        "#aabbcc",
+        "--animate",
+        "true",
+    ]);
     assert_eq!(
         repo.json(&["priority", "list"])[4],
-        json!({"name":"urgent","color":"#aabbcc"})
+        json!({"name":"urgent","color":"#aabbcc","animate":true})
     );
     repo.text(&["priority", "move", "urgent", "up"]);
     assert_eq!(repo.json(&["priority", "list"])[3]["name"], "urgent");
@@ -980,6 +988,19 @@ fn manages_ordered_priorities_through_the_cli() {
     let id = new["id"].as_str().unwrap();
     repo.text(&["priority", "rename", "urgent", "important"]);
     assert_eq!(repo.json(&["show", id])["priority"], "important");
+    assert_eq!(
+        repo.json(&["priority", "list"])[3],
+        json!({"name":"important","color":"#aabbcc","animate":true})
+    );
+    repo.text(&[
+        "priority",
+        "rename",
+        "important",
+        "important",
+        "--animate",
+        "false",
+    ]);
+    assert_eq!(repo.json(&["priority", "list"])[3]["animate"], false);
     assert_eq!(
         repo.run(&["priority", "remove", "important"]).status.code(),
         Some(1)

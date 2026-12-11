@@ -36,4 +36,5 @@ jobs:
       - run: node --experimental-strip-types src/tableSort.check.ts
       - run: node --experimental-strip-types src/focusRules.check.ts
       - run: node --experimental-strip-types src/gitStatus.check.ts
+      - run: node --experimental-strip-types src/priorityColors.check.ts
       - run: npm run build

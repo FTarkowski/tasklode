@@ -1,6 +1,6 @@
 import { useContext } from 'react'
 import type { AnimationEvent, CSSProperties } from 'react'
-import { PriorityColors } from './priorityColors.ts'
+import { PriorityColors, priorityAppearance } from './priorityColors.ts'
 import { t } from './i18n/index.ts'
 import './priority-ripple.css'
 
@@ -18,14 +18,13 @@ export default function PriorityMark({ priority, live = false, announce = false 
   live?: boolean
   announce?: boolean
 }) {
-  const colors = useContext(PriorityColors)
-  const color = Object.hasOwn(colors, priority) ? colors[priority] : undefined
-  const custom = color?.startsWith('#') ? color : color ? `var(--color-${color})` : undefined
+  const { color, animate } = priorityAppearance(priority, useContext(PriorityColors))
+  const active = live && animate
   return (
-    <span className="priority-mark" data-priority={priority} data-live={live || undefined}
-      style={custom ? { '--priority-color': custom } as CSSProperties : undefined}
-      onAnimationStart={live ? syncRipple : undefined}>
-      {(custom || priority === 'high' || priority === 'critical') && <span className="priority-symbol" aria-hidden="true" />}
+    <span className="priority-mark" data-priority={priority} data-live={active || undefined}
+      style={{ '--priority-color': color.startsWith('#') ? color : `var(--color-${color})` } as CSSProperties}
+      onAnimationStart={active ? syncRipple : undefined}>
+      <span className="priority-symbol" aria-hidden="true" />
       {announce && <span className="visually-hidden">{t('card.priority', { priority })}</span>}
       <span className="mark-label" aria-hidden={announce || undefined}>{priority}</span>
     </span>

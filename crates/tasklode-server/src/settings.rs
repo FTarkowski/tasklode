@@ -100,12 +100,13 @@ pub(super) async fn remove_board(
 pub(super) struct NewPriority {
     name: String,
     color: Option<String>,
+    animate: Option<bool>,
 }
 
 pub(super) async fn add_priority(State(app): State<App>, Json(new): Json<NewPriority>) -> Response {
     let _guard = app.writer.lock().await;
     written(
-        Config::add_priority(&app.root, &new.name, new.color.as_deref()),
+        Config::add_priority(&app.root, &new.name, new.color.as_deref(), new.animate),
         StatusCode::CREATED,
     )
 }
@@ -116,6 +117,7 @@ pub(super) struct PriorityChange {
     name: String,
     #[serde(default, deserialize_with = "present_color")]
     color: Option<Option<String>>,
+    animate: Option<bool>,
 }
 
 fn present_color<'de, D: serde::Deserializer<'de>>(
@@ -141,6 +143,7 @@ pub(super) async fn rename_priority(
             &priority.id,
             &change.name,
             change.color.as_ref().map(|value| value.as_deref()),
+            change.animate,
         ),
         StatusCode::NO_CONTENT,
     )

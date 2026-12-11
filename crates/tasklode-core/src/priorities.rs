@@ -11,7 +11,12 @@ use crate::{
 };
 
 impl Config {
-    pub fn add_priority(root: &Path, id: &str, color: Option<&str>) -> Result<(), WriteError> {
+    pub fn add_priority(
+        root: &Path,
+        id: &str,
+        color: Option<&str>,
+        animate: Option<bool>,
+    ) -> Result<(), WriteError> {
         valid_name(id)?;
         validate_color(color)?;
         edit_config(root, "priorities", |mut config| {
@@ -33,6 +38,9 @@ impl Config {
             if let Some(color) = color {
                 config.priority_colors.insert(id.into(), color.into());
             }
+            if let Some(animate) = animate {
+                config.priority_animations.insert(id.into(), animate);
+            }
             Ok((render(&config), ()))
         })
     }
@@ -50,22 +58,23 @@ impl Config {
         })
     }
 
-    /// Keep a priority's color on rename unless the caller explicitly changes it.
+    /// Keep explicit appearance settings on rename unless the caller changes them.
     pub fn rename_priority(
         root: &Path,
         id: &str,
         name: &str,
         color: Option<Option<&str>>,
+        animate: Option<bool>,
     ) -> Result<(), WriteError> {
         if id != name {
             valid_name(name)?;
         }
         validate_color(color.flatten())?;
-        change(root, id, Some(name), color, true)
+        change(root, id, Some(name), color, animate, true)
     }
 
     pub fn remove_priority(root: &Path, id: &str, clear: bool) -> Result<(), WriteError> {
-        change(root, id, None, None, clear)
+        change(root, id, None, None, None, clear)
     }
 
     fn priority_index(&self, id: &str) -> Result<usize, WriteError> {
@@ -99,6 +108,7 @@ fn change(
     id: &str,
     next: Option<&str>,
     color: Option<Option<&str>>,
+    animate: Option<bool>,
     clear: bool,
 ) -> Result<(), WriteError> {
     let path = root.join(".tasklode/config.yml");
@@ -107,6 +117,7 @@ fn change(
     config.require_priority_field()?;
     let index = config.priority_index(id)?;
     let previous_color = config.priority_colors.remove(id);
+    let previous_animation = config.priority_animations.remove(id);
     if let Some(name) = next {
         if id != name {
             config.require_unused_priority(name)?;
@@ -114,6 +125,9 @@ fn change(
         }
         if let Some(color) = color.unwrap_or(previous_color.as_deref()) {
             config.priority_colors.insert(name.into(), color.into());
+        }
+        if let Some(animate) = animate.or(previous_animation) {
+            config.priority_animations.insert(name.into(), animate);
         }
     } else {
         config.priorities.remove(index);
@@ -183,16 +197,24 @@ fn render(config: &Config) -> String {
     if config.priorities.is_empty() {
         return "[]".into();
     }
-    if config.priority_colors.is_empty() {
+    if config.priority_colors.is_empty() && config.priority_animations.is_empty() {
         let ids: Vec<_> = config.priorities.iter().map(|id| quote(id)).collect();
         return format!("[{}]", ids.join(", "));
     }
     let mut value = String::new();
     for id in &config.priorities {
-        if let Some(color) = config.priority_colors.get(id) {
-            value += &format!("\n  - id: {}\n    color: {}", quote(id), quote(color));
-        } else {
+        let color = config.priority_colors.get(id);
+        let animate = config.priority_animations.get(id);
+        if color.is_none() && animate.is_none() {
             value += &format!("\n  - {}", quote(id));
+            continue;
+        }
+        value += &format!("\n  - id: {}", quote(id));
+        if let Some(color) = color {
+            value += &format!("\n    color: {}", quote(color));
+        }
+        if let Some(animate) = animate {
+            value += &format!("\n    animate: {animate}");
         }
     }
     value
@@ -216,7 +238,7 @@ mod tests {
         let task_path = root.join("tasks/TL-1.md");
         fs::write(&task_path, task).unwrap();
 
-        Config::add_priority(root, "new", None).unwrap();
+        Config::add_priority(root, "new", None, None).unwrap();
         assert_eq!(
             fs::read_to_string(path).unwrap(),
             format!("{before}priorities: [old, new]\n")
@@ -237,7 +259,7 @@ mod tests {
         let task_path = root.join("tasks/TL-1.md");
         fs::write(&task_path, task).unwrap();
 
-        Config::add_priority(root, "low", None).unwrap();
+        Config::add_priority(root, "low", None, None).unwrap();
         assert_eq!(
             fs::read_to_string(&path).unwrap(),
             before.replace("[high]", "[high, low]")
@@ -250,16 +272,32 @@ mod tests {
 
         let blocker = path.with_extension("tasklode-tmp");
         fs::write(&blocker, "").unwrap();
-        assert!(Config::rename_priority(root, "high", "urgent", Some(Some("#ff0000"))).is_err());
+        assert!(
+            Config::rename_priority(root, "high", "urgent", Some(Some("#ff0000")), Some(false))
+                .is_err()
+        );
         assert_eq!(fs::read_to_string(&task_path).unwrap(), task);
         fs::remove_file(blocker).unwrap();
 
-        Config::rename_priority(root, "high", "urgent", Some(Some("#ff0000"))).unwrap();
+        Config::rename_priority(root, "high", "urgent", Some(Some("#ff0000")), Some(false))
+            .unwrap();
         assert_eq!(
             fs::read_to_string(&path).unwrap(),
             before.replace(
                 "priorities: [high]",
-                "priorities:\n  - low\n  - id: urgent\n    color: \"#ff0000\""
+                "priorities:\n  - low\n  - id: urgent\n    color: \"#ff0000\"\n    animate: false"
+            )
+        );
+        assert_eq!(
+            fs::read_to_string(&task_path).unwrap(),
+            task.replace("priority: high", "priority: urgent")
+        );
+        Config::rename_priority(root, "urgent", "urgent", Some(None), None).unwrap();
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            before.replace(
+                "priorities: [high]",
+                "priorities:\n  - low\n  - id: urgent\n    animate: false"
             )
         );
         assert_eq!(

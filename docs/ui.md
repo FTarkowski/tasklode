@@ -28,7 +28,7 @@ Cards reserve two lines for the title and one line for optional details, so card
 
 Use `StatusMark` for a status. It pairs a dot in the column color with the column name. In the edit-window header the dot comes before the ID and the status name is available to assistive technology.
 
-Use `PriorityMark` for a priority. High and critical pair their names with a triangle in the priority color. Other priorities use their names alone unless they have a configured color. Reuse these components everywhere in new UI, including the selected value and the options in a field.
+Use `PriorityMark` for a priority. It pairs the name with a triangle. Critical uses red, high uses yellow, medium uses blue, and low and custom priorities use gray by default. Reuse these components everywhere in new UI, including the selected value and the options in a field.
 
 Cards and table rows display `#42` and show the full task ID `TL-42` on hover. The edit window and **Copy ID** use the full ID.
 
@@ -40,7 +40,7 @@ From a 360 px phone to a wide desktop. Columns keep their width and snap while s
 
 Light and quick: 120–200 ms ease-out transitions on hover and focus (at most a 1 px lift), fade/slide for popovers and lists, a short staggered fade-in of cards, and smooth theme changes. The card editor fades in and moves slightly into place while the backdrop dims. Dropdowns open over the surrounding UI without changing its layout. Everything non-essential is off with `prefers-reduced-motion`.
 
-On cards and in the table, a halo expands from steady high and critical priority triangles every 2.4 and 1.6 seconds, respectively. All marks of the same priority stay in phase. With reduced motion, and in the editor and its options, the triangle has a faint static glow.
+On cards and in the table, a halo expands from the triangle when animation is enabled for its priority. Only critical and high animate by default. All marks of the same priority stay in phase. With reduced motion, and in the editor and its options, the triangle has a faint static glow.
 
 ### Controls
 
@@ -76,6 +76,7 @@ The URL records the open section in `?settings=profile|appearance|members|board|
 - **Members** shows the ID, name, email, kind, and task count across all boards, including archived tasks. Search by ID, name or email and filter humans or agents. Add or edit a member in the side form. Change ID updates assignments. Remove asks before clearing them. The task-count link closes settings and filters the current board with `assignee:@id`. **Manage members…** at the bottom of the assignee picker opens this section.
 - **Board** edits shared boards, columns, priorities, areas, and the ID prefix. Priority rename and removal update task assignments. Deleting a column requires that no task uses it.
   - **Boards** shows each board's ID, repository-relative folder, and task count, including archived tasks. **Add board** takes an ID and a folder and creates the folder if needed. Use the row menu to rename the ID or remove the board. The removal dialog confirms that the folder and files stay on disk. A comment inside the boards list can block a change that would drop it.
+  - **Priorities** lets you add or edit a priority using the column color picker and an **Animation** checkbox. **Default** in the color picker restores the color for that priority ID.
 - **Git** shows changed files and the last commit and provides the manual commit form.
 - **About** shows the version, repository path, access mode, and documentation links.
 
@@ -163,8 +164,8 @@ Themes are sets of CSS custom properties; components use only the variables, nev
 | `--text` | `#f0f0f3` | `#18181c` | `#f0f6fc` | `#1f2328` |
 | `--muted` | `#a9a9b3` | `#575861` | `#9198a1` | `#59636e` |
 | `--accent` | `#e4e4e7` | `#27272a` | `#4493f8` | `#0969da` |
-| `--danger` (includes critical priority) | `#ff5751` | `#c3132b` | `#f85149` | `#d1242f` |
-| `--warning` (includes high priority) | `#f4c12a` | `#805900` | `#d29922` | `#9a6700` |
+| `--danger` | `#ff5751` | `#c3132b` | `#f85149` | `#d1242f` |
+| `--warning` | `#f4c12a` | `#805900` | `#d29922` | `#9a6700` |
 
 ### Column colors
 
