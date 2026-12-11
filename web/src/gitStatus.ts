@@ -1,4 +1,28 @@
 import { t } from './i18n/index.ts'
+import type { GitStatus } from './api.ts'
+
+export function gitStatusPreview(status: Pick<GitStatus, 'branch' | 'ahead' | 'behind' | 'dirty'>) {
+  const count = status.dirty.length
+  const paths = status.dirty.slice(0, 3)
+  return {
+    summary: t('git.summary', {
+      branch: status.branch,
+      changes: t(count === 1 ? 'git.changedCount.one' : 'git.changedCount.other', { count }),
+      ahead: status.ahead,
+      behind: status.behind,
+    }),
+    paths,
+    remaining: count - paths.length,
+  }
+}
+
+export function gitCommitUnavailable(status: GitStatus | undefined, error: string, locked: boolean, offline: boolean) {
+  if (offline) return t('git.offline')
+  if (!status) return error || t('git.loading')
+  if (!status.dirty.length) return t('git.noChanges')
+  if (locked) return t('git.locked')
+  return ''
+}
 
 export function taskCommitMessage(paths: string[], idPrefix: string | null, taskIds: Record<string, string> = {}): string {
   if (idPrefix === null) return t('git.suggestedMessage')

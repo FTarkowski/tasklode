@@ -290,6 +290,72 @@ h1, h2, h3 {
   font-variant-numeric: tabular-nums;
 }
 
+.git-control {
+  --git-width: min(21rem, calc(100% - 16px));
+}
+
+.git-tooltip, .git-popover {
+  position: fixed;
+  inset: var(--git-top) auto auto clamp(8px, calc(var(--git-right) - var(--git-width)), calc(100% - var(--git-width) - 8px));
+  inline-size: var(--git-width);
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--card);
+  color: var(--text);
+  font-size: 12px;
+}
+
+.git-tooltip {
+  z-index: 4;
+  visibility: hidden;
+}
+
+.git-control:where(:hover, :focus-within):not(:has(:popover-open)) .git-tooltip:not([data-dismissed]) {
+  visibility: visible;
+}
+
+.git-tooltip p + ul, .git-tooltip ul + p {
+  margin-block-start: 4px;
+}
+
+.git-tooltip li {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+
+.git-popover {
+  inset-block-start: calc(var(--git-top) + 4px);
+  max-block-size: calc(100dvh - var(--git-top) - 12px);
+  overflow: auto;
+}
+
+.git-popover:popover-open {
+  animation: panel-in var(--motion-duration) ease-out;
+}
+
+.git-popover .git-files {
+  max-block-size: min(32dvh, 10rem);
+  overflow: auto;
+}
+
+.git-popover .settings-group {
+  margin: 0;
+  padding-block-end: 8px;
+}
+
+.git-popover .settings-group > h3 {
+  margin-block-end: 4px;
+}
+
+.git-settings-link {
+  display: inline-block;
+  margin-block-start: 8px;
+  color: var(--accent);
+}
+
 .git-commit-meta { color: var(--muted); }
 
 .git-files {
@@ -306,6 +372,12 @@ h1, h2, h3 {
 }
 
 .git-commit-form label { grid-column: 1 / -1; }
+
+.git-commit-form button { grid-column: 2; }
+
+.git-commit-feedback { grid-column: 1 / -1; }
+
+.git-popover > .git-commit-form:first-child { margin-block-start: 0; }
 
 .git-commit-form input {
   min-inline-size: 0;
@@ -409,12 +481,11 @@ button:disabled {
 }
 
 .table-scroll {
-  --table-id-width: 5.5rem;
-
   flex: 1;
   min-inline-size: 0;
   margin: 12px 16px;
   overflow: auto;
+  container-type: inline-size;
   overscroll-behavior-inline: contain;
   scroll-padding-block-start: 32px;
   border: 1px solid var(--border);
@@ -423,19 +494,18 @@ button:disabled {
 }
 
 .task-table {
-  inline-size: 100%;
-  min-inline-size: 72rem;
+  /* Let wide pinned columns scroll past the edge so the other fields stay reachable. */
+  --table-pin-offset: min(0px, calc(100cqi - var(--table-id-width) - var(--table-title-width) - 5rem));
+
   border-spacing: 0;
   table-layout: fixed;
   font-size: 12px;
 }
 
-.table-col-id { inline-size: var(--table-id-width); }
-.table-col-area, .table-col-status { inline-size: 9rem; }
-.table-col-priority { inline-size: 7rem; }
-.table-col-assignees, .table-col-tags { inline-size: 10rem; }
-.table-col-due { inline-size: 8.5rem; }
-.table-col-updated { inline-size: 8rem; }
+.table-fitting {
+  inline-size: max-content;
+  table-layout: auto;
+}
 
 .task-table thead {
   --table-row-bg: var(--column);
@@ -460,11 +530,11 @@ button:disabled {
 
 .task-table :is(th, td):nth-child(-n+2) {
   position: sticky;
-  inset-inline-start: 0;
+  inset-inline-start: var(--table-pin-offset);
 }
 
 .task-table :is(th, td):nth-child(2) {
-  inset-inline-start: var(--table-id-width);
+  inset-inline-start: calc(var(--table-pin-offset) + var(--table-id-width));
   border-inline-end: 1px solid var(--border);
 }
 
@@ -511,7 +581,38 @@ button:disabled {
   align-items: center;
   justify-content: space-between;
   gap: 6px;
+  padding-inline-end: 16px;
   font-weight: 600;
+  white-space: nowrap;
+}
+
+.task-table th button span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.table-resize {
+  position: absolute;
+  inset: 0 0 0 auto;
+  inline-size: 12px;
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+}
+
+.table-resize::after {
+  position: absolute;
+  inset: 5px 0 5px auto;
+  border-inline-end: 1px solid var(--border);
+  content: '';
+}
+
+.table-resize:hover::after, .table-resize:active::after, .table-resize:focus-visible::after {
+  border-color: var(--accent);
+}
+
+.table-resize:focus-visible {
+  outline-offset: -2px;
 }
 
 .task-table th[aria-sort] button {
@@ -1562,7 +1663,7 @@ button:enabled:focus-visible, select:focus-visible {
 
 /* Containers focused by a click or by code (not reachable with Tab) get no ring. */
 /* Keep in sync: every container given tabIndex={-1} (focused by click or code, never by Tab) belongs here. */
-.columns:focus, .column:focus, .cards:focus {
+.columns:focus, .column:focus, .cards:focus, .git-popover:focus {
   outline: none;
 }
 
@@ -1659,7 +1760,7 @@ button:enabled:focus-visible, select:focus-visible {
 }
 
 :root[data-reduce-motion] :is(.card, .column-editor[open], .card-panel[open],
-  .action-menu:popover-open, .assignee-picker:popover-open, .problems:popover-open),
+  .action-menu:popover-open, .assignee-picker:popover-open, .problems:popover-open, .git-popover:popover-open),
 :root[data-reduce-motion] .card-panel[open]::backdrop {
   animation: none;
 }
@@ -1673,7 +1774,7 @@ button:enabled:focus-visible, select:focus-visible {
     --motion-duration: 0ms;
   }
 
-  .card, .column-editor[open], .card-panel[open], :is(.action-menu, .assignee-picker, .problems):popover-open {
+  .card, .column-editor[open], .card-panel[open], :is(.action-menu, .assignee-picker, .problems, .git-popover):popover-open {
     animation: none;
   }
 

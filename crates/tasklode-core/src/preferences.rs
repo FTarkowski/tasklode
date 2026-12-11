@@ -35,6 +35,8 @@ pub struct Preferences {
     pub default_view: BTreeMap<String, String>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub hidden_fields: BTreeMap<String, Vec<String>>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub column_widths: BTreeMap<String, u16>,
 }
 
 impl Preferences {
@@ -109,6 +111,13 @@ impl Preferences {
                 )?;
             }
         }
+        if !self.column_widths.is_empty() {
+            current.column_widths.extend(self.column_widths);
+            set(
+                "column_widths",
+                render_map(&current.column_widths, u16::to_string),
+            )?;
+        }
         if text != before.as_deref().unwrap_or("") {
             let dir = path.parent().expect("preferences directory");
             fs::create_dir_all(dir).map_err(|error| settings_error(dir, &error))?;
@@ -133,6 +142,27 @@ impl Preferences {
         allowed("language", self.language.as_deref(), &["en"])?;
         for view in self.default_view.values() {
             allowed("default_view", Some(view), &["board", "table"])?;
+        }
+        for (field, width) in &self.column_widths {
+            if ![
+                "id",
+                "title",
+                "area",
+                "status",
+                "priority",
+                "assignees",
+                "tags",
+                "due",
+                "updated",
+            ]
+            .contains(&field.as_str())
+                || !(56..=800).contains(width)
+            {
+                return Err(WriteError::Invalid(
+                    "column_widths must map table fields to integer widths from 56 to 800 pixels"
+                        .into(),
+                ));
+            }
         }
         Ok(())
     }
@@ -168,6 +198,11 @@ impl Preferences {
                 .ok_or_else(|| invalid("hidden_columns"))?,
             hidden_fields: parse_map(get("hidden_fields"), strings)
                 .ok_or_else(|| invalid("hidden_fields"))?,
+            column_widths: parse_map(get("column_widths"), |value| match value {
+                Yaml::Value(Scalar::Integer(width)) => u16::try_from(*width).ok(),
+                _ => None,
+            })
+            .ok_or_else(|| invalid("column_widths"))?,
         };
         prefs.validate()?;
         Ok(prefs)
@@ -306,5 +341,36 @@ mod tests {
             .is_err()
         );
         assert_eq!(fs::read_to_string(&path).unwrap(), expected);
+    }
+
+    #[test]
+    fn column_width_patches_merge_and_preserve_other_preferences() {
+        let root = crate::tempdir::Dir::new();
+        let path = preference_path(&root.0, "@sample").unwrap();
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(
+            &path,
+            "# personal\r\ncolumn_widths: {title: 240} # pixels\r\nunknown: [one, two]\r\n",
+        )
+        .unwrap();
+
+        let patch = |field: &str, width| Preferences {
+            column_widths: BTreeMap::from([(field.into(), width)]),
+            ..Preferences::default()
+        };
+        let saved = patch("tags", 56).save(&root.0, "@sample").unwrap();
+        assert_eq!(
+            saved.column_widths,
+            BTreeMap::from([("tags".into(), 56), ("title".into(), 240)])
+        );
+        assert_eq!(Preferences::load(&root.0, "@sample").unwrap(), saved);
+        assert!(patch("tags", 55).save(&root.0, "@sample").is_err());
+        assert!(patch("title", 801).save(&root.0, "@sample").is_err());
+        assert!(patch("unavailable", 80).save(&root.0, "@sample").is_err());
+        assert!(Preferences::parse("column_widths: {title: 80.5}").is_err());
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            "# personal\r\ncolumn_widths: {tags: 56, title: 240} # pixels\r\nunknown: [one, two]\r\n"
+        );
     }
 }

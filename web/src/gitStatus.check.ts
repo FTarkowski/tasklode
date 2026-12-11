@@ -1,4 +1,5 @@
-import { taskCommitMessage } from './gitStatus.ts'
+import { gitCommitUnavailable, gitStatusPreview, taskCommitMessage } from './gitStatus.ts'
+import type { GitStatus } from './api.ts'
 
 const paths = [
   '.tasklode/boards/main/TL-7-sunrise.md',
@@ -19,4 +20,22 @@ const adopted = '.tasklode/boards/main/old-note.md'
 if (taskCommitMessage([adopted, paths[0]], 'TL', { [adopted]: 'TL-8', [paths[0]]: 'TL-9' }) !== 'Update tasks: TL-8, TL-9') {
   throw new Error('Expected frontmatter IDs to take precedence over names')
 }
-console.log('5 Git message checks passed')
+const status: GitStatus = {
+  branch: 'main', ahead: 2, behind: 1, dirty: paths, id_prefix: 'TL', task_ids: {}, last_commit: null,
+}
+const preview = gitStatusPreview(status)
+if (!preview.summary.includes('main · 2 ahead · 1 behind · 5 changed board files')
+  || preview.paths.join() !== paths.slice(0, 3).join() || preview.remaining !== 2) {
+  throw new Error('Expected the branch, divergence, total, and first three changed paths')
+}
+if (!gitStatusPreview({ ...status, dirty: [adopted] }).summary.endsWith('1 changed board file')) {
+  throw new Error('Expected singular changed file count')
+}
+if (gitCommitUnavailable(status, '', false, false) !== ''
+  || gitCommitUnavailable({ ...status, dirty: [] }, '', false, false) !== 'No changes under .tasklode/.'
+  || gitCommitUnavailable(undefined, 'No Git repository.', false, false) !== 'No Git repository.'
+  || !gitCommitUnavailable(status, '', true, false)
+  || gitCommitUnavailable(status, '', false, true) !== 'Server offline.') {
+  throw new Error('Expected Commit availability and explanations')
+}
+console.log('8 Git status and message checks passed')

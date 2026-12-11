@@ -1,4 +1,5 @@
 import { t } from './i18n/index.ts'
+import type { ColumnWidths } from './columnWidths.ts'
 
 export interface BoardSummary {
   id: string
@@ -257,6 +258,7 @@ export interface Preferences {
   default_view?: Record<string, 'board' | 'table'>
   hidden_columns?: Record<string, string[]>
   hidden_fields?: Record<string, string[]>
+  column_widths?: ColumnWidths
 }
 
 function profileQuery(browser: string | null, user?: string) {

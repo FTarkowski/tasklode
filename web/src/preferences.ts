@@ -1,9 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { getMe, getPreferences, savePreferences, setTaskActor } from './api.ts'
 import type { Identity, Preferences } from './api.ts'
+import { readColumnWidths } from './columnWidths.ts'
 import { t } from './i18n/index.ts'
 
 const browserKey = 'tasklode-browser-member'
+const columnWidthsKey = 'tasklode-column-widths'
 
 export function readLocal(key: string) {
   try {
@@ -39,6 +41,7 @@ function localAppearance(): Preferences {
     language: 'en',
     reduce_motion: readLocal('tasklode-reduce-motion') === 'true',
     edit_locked: readLocal('tasklode-edit-locked') === 'true',
+    column_widths: readColumnWidths(readLocal(columnWidthsKey)),
   }
 }
 
@@ -47,6 +50,7 @@ export function mergePreferences(previous: Preferences, patch: Preferences): Pre
   if (patch.default_view) result.default_view = { ...previous.default_view, ...patch.default_view }
   if (patch.hidden_columns) result.hidden_columns = { ...previous.hidden_columns, ...patch.hidden_columns }
   if (patch.hidden_fields) result.hidden_fields = { ...previous.hidden_fields, ...patch.hidden_fields }
+  if (patch.column_widths) result.column_widths = { ...previous.column_widths, ...patch.column_widths }
   return result
 }
 
@@ -152,6 +156,10 @@ export function usePreferences(refresh: number, fingerprint: string | undefined,
     edits.current++
     setStored((previous) => ({ ...previous, prefs: mergePreferences(previous.prefs, patch) }))
     const user = identity?.user
+    if (identity?.user === null && patch.column_widths) {
+      const widths = readColumnWidths(readLocal(columnWidthsKey))
+      saveLocal(columnWidthsKey, JSON.stringify({ ...widths, ...patch.column_widths }))
+    }
     if (!user || readOnly) return
     const current = queues.current.get(user) ?? { user, browser, saving: false }
     current.browser = browser

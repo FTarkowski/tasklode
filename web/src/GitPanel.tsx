@@ -1,97 +1,153 @@
-import { useId, useState } from 'react'
-import { commitTasks } from './api.ts'
-import type { useGitStatus } from './useGitStatus.ts'
+import { useEffect, useId, useRef, useState } from 'react'
 import type { GitStatus } from './api.ts'
-import { taskCommitMessage } from './gitStatus.ts'
+import { withUrlParam } from './cardPanel.ts'
+import { gitStatusPreview } from './gitStatus.ts'
 import { t } from './i18n/index.ts'
+import type { useGitCommit, useGitStatus } from './useGitStatus.ts'
 
-function gitSummary(status: GitStatus) {
-  return t('git.summary', {
-    branch: status.branch,
-    state: status.dirty.length ? t('git.state.dirty') : t('git.state.clean'),
-    ahead: status.ahead,
-    behind: status.behind,
-  })
-}
+type Git = ReturnType<typeof useGitStatus>
 
-export function GitIndicator({ status, error, onClick }: {
-  status?: GitStatus
-  error: string
-  onClick: (trigger: HTMLButtonElement) => void
-}) {
-  const label = status ? gitSummary(status) : error || t('git.status')
+type GitCommit = ReturnType<typeof useGitCommit>
+
+function ChangedFiles({ paths }: { paths: string[] }) {
   return (
-    <button className="git-trigger" type="button" aria-haspopup="dialog" aria-label={label} title={label}
-      onClick={(event) => onClick(event.currentTarget)}>
-      {!!status?.dirty.length && <span className="status-dot" aria-hidden="true" />}
-      <span className="git-branch">{status?.branch ?? t('git.label')}</span>
-      {status && <span className="git-counts" aria-hidden="true">↑{status.ahead} ↓{status.behind}</span>}
-    </button>
+    <section className="settings-group">
+      <h3>{t('git.changedFiles')}</h3>
+      {paths.length ? <ul className="git-files">
+        {paths.map((path, index) => <li key={index}>{path}</li>)}
+      </ul> : <p>{t('git.noChanges')}</p>}
+    </section>
   )
 }
 
-export default function GitPanel({ git, locked, offline }: {
-  git: ReturnType<typeof useGitStatus>
-  locked: boolean
-  offline: boolean
-}) {
-  const { status, error, reload } = git
+function CommitForm({ state, showMessage }: { state: GitCommit; showMessage: boolean }) {
   const messageId = useId()
-  const [commitError, setCommitError] = useState('')
-  const [draft, setDraft] = useState<string>()
-  const [committing, setCommitting] = useState(false)
-  const dirty = Boolean(status?.dirty.length)
-  const message = draft ?? taskCommitMessage(status?.dirty ?? [], status?.id_prefix ?? null, status?.task_ids)
+  const reasonId = useId()
+  return (
+    <form className="git-commit-form" onSubmit={(event) => {
+      event.preventDefault()
+      void state.commit()
+    }}>
+      {showMessage && <>
+        <label htmlFor={messageId}>{t('git.message')}</label>
+        <input id={messageId} value={state.message} onChange={(event) => state.setDraft(event.target.value)} disabled={state.committing} />
+      </>}
+      <button type="submit" disabled={state.committing || !!state.unavailable || !state.message.trim()}
+        aria-describedby={state.unavailable ? reasonId : undefined}>
+        {t(state.committing ? 'git.committing' : 'git.commit')}
+      </button>
+      {state.unavailable && <p className="git-commit-feedback" id={reasonId} role="status">{state.unavailable}</p>}
+      {state.commitError && <p className="git-commit-feedback editor-error" role="alert">{state.commitError}</p>}
+    </form>
+  )
+}
 
-  async function commit() {
-    if (locked || offline || committing || !dirty || !message.trim()) return
-    setCommitting(true)
-    setCommitError('')
-    try {
-      await commitTasks(message)
-      setDraft(undefined)
-      reload()
-    } catch (failure) {
-      setCommitError(failure instanceof Error ? failure.message : t('git.commitError'))
-    } finally {
-      setCommitting(false)
-    }
+export function GitQuickCommit({ git, state, onSettings }: {
+  git: Git
+  state: GitCommit
+  onSettings: (trigger: HTMLButtonElement) => void
+}) {
+  const trigger = useRef<HTMLButtonElement>(null)
+  const control = useRef<HTMLDivElement>(null)
+  const panel = useRef<HTMLDivElement>(null)
+  const tooltipId = useId()
+  const panelId = useId()
+  const [open, setOpen] = useState(false)
+  const [hideTooltip, setHideTooltip] = useState(false)
+  const { status, reload } = git
+  const preview = status && gitStatusPreview(status)
+
+  function position() {
+    if (!trigger.current || !control.current) return
+    const { bottom, right } = trigger.current.getBoundingClientRect()
+    control.current.style.setProperty('--git-top', `${bottom}px`)
+    control.current.style.setProperty('--git-right', `${right}px`)
   }
 
+  useEffect(() => {
+    function dismissTooltip(event: KeyboardEvent) {
+      if (event.key === 'Escape') setHideTooltip(true)
+    }
+
+    window.addEventListener('resize', position)
+    window.addEventListener('keydown', dismissTooltip)
+    return () => {
+      window.removeEventListener('resize', position)
+      window.removeEventListener('keydown', dismissTooltip)
+    }
+  }, [])
+
+  return (
+    <div className="git-control" ref={control} onPointerEnter={() => {
+      position()
+      setHideTooltip(false)
+    }}>
+      <button className="git-trigger" ref={trigger} type="button" aria-haspopup="dialog"
+        aria-label={status?.branch ?? t('git.label')} aria-describedby={tooltipId}
+        aria-controls={panelId} aria-expanded={open} popoverTarget={panelId}
+        onFocus={() => {
+          position()
+          setHideTooltip(false)
+        }}
+        onClick={() => {
+          position()
+          setHideTooltip(true)
+        }}>
+        {!!status?.dirty.length && <span className="status-dot" aria-hidden="true" />}
+        <span className="git-branch">{status?.branch ?? t('git.label')}</span>
+        {status && <span className="git-counts" aria-hidden="true">↑{status.ahead} ↓{status.behind}</span>}
+      </button>
+      <div id={tooltipId} className="git-tooltip" role="tooltip" data-dismissed={hideTooltip || undefined}>
+        <p>{preview?.summary ?? state.unavailable}</p>
+        {!!preview?.paths.length && <ul className="git-files">
+          {preview.paths.map((path, index) => <li key={index}>{path}</li>)}
+        </ul>}
+        {!!preview?.remaining && <p>{t('git.moreFiles', { count: preview.remaining })}</p>}
+      </div>
+      <div id={panelId} ref={panel} className="git-popover" popover="auto"
+        role="dialog" aria-label={t('git.status')} tabIndex={-1}
+        onToggle={(event) => {
+          const expanded = event.newState === 'open'
+          setOpen(expanded)
+          if (expanded) {
+            reload()
+            event.currentTarget.focus({ preventScroll: true })
+          } else if (!document.querySelector('dialog[open], [popover]:popover-open')) {
+            trigger.current?.focus({ preventScroll: true })
+            setHideTooltip(true)
+          }
+        }}>
+        {open && <>
+          {!!status?.dirty.length && <ChangedFiles paths={status.dirty} />}
+          <CommitForm state={state} showMessage={!!status?.dirty.length} />
+          <a className="git-settings-link" href={withUrlParam(location.href, 'settings', 'git').href} onClick={(event) => {
+            if (event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || !trigger.current) return
+            event.preventDefault()
+            panel.current?.hidePopover()
+            onSettings(trigger.current)
+          }}>{t('git.moreInSettings')}</a>
+        </>}
+      </div>
+    </div>
+  )
+}
+
+export default function GitPanel({ status, state, locked }: { status?: GitStatus; state: GitCommit; locked: boolean }) {
+  if (!status) return <p role="status">{state.unavailable}</p>
   return (
     <>
-      {!status && <p role="status">{error || (offline ? t('git.offline') : t('git.loading'))}</p>}
-      {status && (
-        <>
-          <p>{gitSummary(status)}</p>
-          <section className="settings-group">
-            <h3>{t('git.changedFiles')}</h3>
-            {dirty ? <ul className="git-files">
-              {status.dirty.map((path, index) => <li key={index}>{path}</li>)}
-            </ul> : <p>{t('git.noChanges')}</p>}
-          </section>
-          <section className="settings-group">
-            <h3>{t('git.lastCommit')}</h3>
-            {status.last_commit ? <>
-              <p>{status.last_commit.subject}</p>
-              <p className="git-commit-meta"><code title={status.last_commit.hash}>{status.last_commit.hash.slice(0, 7)}</code>
-                {' · '}{status.last_commit.author}{' · '}<time dateTime={status.last_commit.date}>{status.last_commit.date.slice(0, 10)}</time>
-              </p>
-            </> : <p>{t('git.noCommits')}</p>}
-          </section>
-          {!locked && dirty && (
-            <form className="git-commit-form" onSubmit={(event) => {
-              event.preventDefault()
-              void commit()
-            }}>
-              <label htmlFor={messageId}>{t('git.message')}</label>
-              <input id={messageId} value={message} onChange={(event) => setDraft(event.target.value)} disabled={committing} />
-              <button type="submit" disabled={committing || offline || !message.trim()}>{committing ? t('git.committing') : t('git.commit')}</button>
-            </form>
-          )}
-        </>
-      )}
-      {commitError && <p className="editor-error" role="alert">{commitError}</p>}
+      <p>{gitStatusPreview(status).summary}</p>
+      <ChangedFiles paths={status.dirty} />
+      <section className="settings-group">
+        <h3>{t('git.lastCommit')}</h3>
+        {status.last_commit ? <>
+          <p>{status.last_commit.subject}</p>
+          <p className="git-commit-meta"><code title={status.last_commit.hash}>{status.last_commit.hash.slice(0, 7)}</code>
+            {' · '}{status.last_commit.author}{' · '}<time dateTime={status.last_commit.date}>{status.last_commit.date.slice(0, 10)}</time>
+          </p>
+        </> : <p>{t('git.noCommits')}</p>}
+      </section>
+      {!!status.dirty.length && !locked && <CommitForm state={state} showMessage />}
     </>
   )
 }

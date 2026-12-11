@@ -110,7 +110,9 @@ The **Board** and **Table** tabs sit between the top bar and the filter. The act
 
 Open **View** beside the filter to show or hide optional fields. Selections are remembered separately for Board and Table on each board. Table's **Sort by** control uses the same sorting as the column headers.
 
-Table lists one row per task, including tasks in columns hidden from Board. It shows the task number, title, area, status with a colored dot, priority, assignees, tags, due date, and last update. Overdue dates are red. **Updated** shows a short time such as `2h ago` or `Dec 10`, with the full timestamp available on hover. The header stays visible while scrolling, and the task number and title stay pinned when scrolling sideways on narrow screens. Long titles are truncated and show the full text on hover. When no tasks match, **Clear filter** clears the query and focuses the filter.
+Table lists one row per task, including tasks in columns hidden from Board. It shows the task number, title, area, status with a colored dot, priority, assignees, tags, due date, and last update. Overdue dates are red. **Updated** shows a short time such as `2h ago` or `Dec 10`, with the full timestamp available on hover. The header stays visible while scrolling. The task number and title pin during horizontal scrolling and can scroll partly out of view when their combined width would cover the other columns. Text that exceeds a column's width ends in an ellipsis and shows the full value on hover. When no tasks match, **Clear filter** clears the query and focuses the filter.
+
+Drag the right edge of a table header to resize its column. With the resize handle focused, Left and Right adjust the width. Double-click the handle or press Enter to fit the header and the rows matching the current filter. Widths range from 56 to 800 CSS pixels and follow the current member across boards. With no member, the browser remembers them locally.
 
 Click a row to select it and double-click or press Enter to open the edit window. One tap opens it on touch. Up and Down move the selection. Live updates retain the selected task by ID while it remains visible and keep the current sort.
 
@@ -138,7 +140,9 @@ Press Enter to save the title. If the new title matches another active task in t
 
 ### Git status
 
-The toolbar shows the branch, a dot for changes under `.tasklode/`, and ahead/behind counts based on the locally known upstream. Open it to go to the Git section of Settings. When the folder is outside a Git working tree, both the indicator tooltip and the Git section explain how to initialize a repository. **Commit** suggests a message with full task IDs from the changed files' frontmatter, falling back to conventional filenames when frontmatter is unavailable. Commit controls are hidden while editing is locked or the server is read-only. Git status refreshes with live reload.
+The toolbar shows the branch, a dot for changes under `.tasklode/`, and ahead/behind counts based on the locally known upstream. Hover or focus the button for a summary with the count and up to three changed paths. Open it for the full list and an editable commit message. **Commit** stages and commits changes within the same `.tasklode/` scope. The suggested message uses full task IDs from frontmatter, falling back to conventional filenames when frontmatter is unavailable.
+
+**More in Settings** opens the Git section, which also shows the last commit. **Commit** explains why it is disabled when the folder is outside a Git working tree, there are no board changes, editing is locked, or the server is offline. Escape or a click outside closes the quick panel and returns focus to the branch button. Git status refreshes with live reload.
 
 ## 2. Themes
 

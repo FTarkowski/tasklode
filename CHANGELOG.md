@@ -12,8 +12,10 @@ All notable changes to this project are documented here. The format follows [Kee
 - Change an existing board's folder in **Settings → Board → Boards** while keeping its files in place.
 - Set or clear a task's area and a member's email from the CLI.
 - Use `tasklode config` to change the task ID prefix or the columns skipped by `next`.
+- Resize Table columns with a pointer or keyboard, fit them to visible tasks, and save widths in personal preferences.
 
 ### Changed
+- The toolbar Git button previews changed board files and opens a quick commit form with a link to Git settings.
 - Suggested Git commit messages use the task ID from frontmatter, including for adopted files.
 - Board scans skip ordinary Markdown notes. Broken files declared as tasks still appear in diagnostics.
 - Board folders must be inside the repository. Absolute paths and paths with `..` are rejected.

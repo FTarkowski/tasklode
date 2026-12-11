@@ -1,5 +1,7 @@
+import assert from 'node:assert/strict'
 import type { BoardColumn, Card } from './api.ts'
 import { formatUpdated, taskNumber } from './cardDisplay.ts'
+import { clampColumnWidth, readColumnWidths } from './columnWidths.ts'
 import { nextTableSort, parseTableSort, sortTableCards } from './tableSort.ts'
 import type { TableSort } from './tableSort.ts'
 
@@ -81,4 +83,10 @@ for (const [id, number] of [['TL-4', '#4'], ['PROJ-TEAM-42', '#42'], ['legacy', 
   if (taskNumber(id) !== number) throw new Error(`Expected ${number} for ${id}.`)
 }
 
-console.log(`Table sort, number, and date checks passed (${cases.length + sortCases.length + dates.length + 5} cases).`)
+assert.deepEqual([20, 56, 125.1, 800, 900].map(clampColumnWidth), [56, 56, 126, 800, 800])
+assert.deepEqual(readColumnWidths('{"title":240,"status":56,"tags":900,"due":60.5,"id":"88","other":80}'),
+  { title: 240, status: 56 })
+assert.deepEqual(readColumnWidths('[invalid'), {})
+assert.deepEqual(readColumnWidths(null), {})
+
+console.log(`Table sort, number, date, and width checks passed (${cases.length + sortCases.length + dates.length + 9} cases).`)

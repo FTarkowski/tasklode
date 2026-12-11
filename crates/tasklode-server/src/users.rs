@@ -188,6 +188,9 @@ mod tests {
             json!({"language":"pl"}),
             json!({"reduce_motion":"false"}),
             json!({"default_view":{"main":"invalid"}}),
+            json!({"column_widths":{"tags":55}}),
+            json!({"column_widths":{"title":100.5}}),
+            json!({"column_widths":{"unknown":100}}),
             json!({"unexpected":1}),
         ] {
             assert_eq!(
@@ -196,8 +199,10 @@ mod tests {
             );
         }
         assert!(!root.0.join(".tasklode/preferences").exists());
-        let patch =
-            Some(json!({"theme":"github","mode":"dark","hidden_columns":{"main":["todo"]}}));
+        let patch = Some(json!({
+            "theme":"github", "mode":"dark", "hidden_columns":{"main":["todo"]},
+            "column_widths":{"title":240},
+        }));
         assert_eq!(
             request(&app, Method::PUT, endpoint, patch.clone()).await.0,
             StatusCode::OK
@@ -210,7 +215,7 @@ mod tests {
         );
         assert_eq!(
             fs::read_to_string(root.0.join(".tasklode/preferences/fallback.yml")).unwrap(),
-            "theme: github\nmode: dark\nhidden_columns: {main: [todo]}\n"
+            "theme: github\nmode: dark\nhidden_columns: {main: [todo]}\ncolumn_widths: {title: 240}\n"
         );
         let read_only = router(root.0.clone(), 4280, true);
         assert_eq!(

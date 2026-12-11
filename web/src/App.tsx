@@ -9,8 +9,8 @@ import CardPanel from './CardPanel.tsx'
 import PeopleManager from './PeopleManager.tsx'
 import BoardSettings from './BoardSettings.tsx'
 import BoardManager from './BoardManager.tsx'
-import GitPanel, { GitIndicator } from './GitPanel.tsx'
-import { useGitStatus } from './useGitStatus.ts'
+import GitPanel, { GitQuickCommit } from './GitPanel.tsx'
+import { useGitCommit, useGitStatus } from './useGitStatus.ts'
 import { PriorityColors } from './priorityColors.ts'
 import { localList, readLocal, saveLocal, usePreferences } from './preferences.ts'
 import { SettingsNavigation, settingsFromUrl } from './settingsNavigation.ts'
@@ -193,6 +193,7 @@ export default function App() {
   const view = viewParam ?? defaultView ?? 'board'
   const editLocked = prefs.edit_locked === true
   const locked = editLocked || readOnly || (profile.identity === null && !profile.error)
+  const gitCommit = useGitCommit(git, locked || !board, offline)
   const lockLabel = readOnly ? t('lock.serverReadOnly') : locked ? t('lock.unlock') : t('lock.lock')
   const invalidFiles = board?.invalid ?? []
   const hidden = boardId === undefined ? [] : Object.hasOwn(prefs.hidden_columns ?? {}, boardId)
@@ -424,7 +425,7 @@ export default function App() {
           {offline && <span className="toolbar-status" role="status">{t('app.offline')}</span>}
         </div>
         <div className="controls">
-          <GitIndicator status={git.status} error={git.error} onClick={(trigger) => showSettings('git', trigger)} />
+          <GitQuickCommit git={git} state={gitCommit} onSettings={(trigger) => showSettings('git', trigger)} />
           <button
             className="icon-button lock-button"
             type="button"
@@ -562,7 +563,9 @@ export default function App() {
                 query={query}
                 sort={sort}
                 hiddenFields={hiddenFields}
+                columnWidths={prefs.column_widths}
                 highlightedId={highlightedId}
+                onResize={profile.ready ? (field, width) => profile.change({ column_widths: { [field]: width } }) : undefined}
                 onSortChange={updateSort}
                 onClearFilter={() => {
                   updateQuery('')
@@ -626,7 +629,7 @@ export default function App() {
             }} />
             {board && <BoardSettings board={board} disabled={sharedDisabled} onSaved={refreshBoard} />}
           </>}
-          {settings === 'git' && <GitPanel git={git} locked={locked || !board} offline={offline} />}
+          {settings === 'git' && <GitPanel status={git.status} state={gitCommit} locked={locked || !board} />}
           {settings === 'about' && <AboutSettings />}
       </SettingsWindow>}
     </main>
