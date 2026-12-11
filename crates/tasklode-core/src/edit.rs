@@ -82,7 +82,7 @@ pub(crate) fn apply(yaml: &str, edit: Edit<'_>, eol: &str) -> Result<String, Edi
     Ok(output)
 }
 
-fn read_mapping(yaml: &str) -> Result<Mapping<'_>, EditError> {
+pub(crate) fn read_mapping(yaml: &str) -> Result<Mapping<'_>, EditError> {
     if only_trivia(yaml) {
         return Ok(Mapping::default());
     }
@@ -188,6 +188,41 @@ pub(crate) fn block_list_indent(yaml: &str, key: &str) -> Option<usize> {
     }
     let item = lines.find(|line| !is_trivia(line.trim()))?;
     sequence_item(item.trim_start()).map(|_| indentation(item))
+}
+
+/// Byte spans of the entries in a simple block list. Keep trailing comments
+/// and whitespace outside each span so a caller can leave them in place.
+pub(crate) fn block_list_entries(
+    yaml: &str,
+    key: &str,
+) -> Option<(usize, Range<usize>, Vec<Range<usize>>)> {
+    let indent = block_list_indent(yaml, key)?;
+    let mut offset = 0;
+    for line in yaml.split_inclusive('\n') {
+        offset += line.len();
+        if key_colon(line, key).is_some() {
+            break;
+        }
+    }
+    let body = offset..offset + continuation(&yaml[offset..], None);
+    let mut spans: Vec<Range<usize>> = Vec::new();
+    for line in yaml[body.clone()].split_inclusive('\n') {
+        let end = offset + line.len();
+        let text = line.trim();
+        if !is_trivia(text) {
+            if indentation(line) == indent && sequence_item(text).is_some() {
+                spans.push(offset..end);
+            } else {
+                spans.last_mut()?.end = end;
+            }
+        }
+        offset = end;
+    }
+    Some((indent, body, spans))
+}
+
+pub(crate) fn has_protected_trivia(text: &str) -> bool {
+    protected_trivia(text, false).next().is_some()
 }
 
 fn block_scalar_indent(header_value: &str, tail: &str) -> Option<usize> {

@@ -35,6 +35,7 @@ related:
   - "docs/adr/0007-backup-alerts.md"
 created: 2026-12-10
 updated: 2026-12-10T14:02:00+01:00
+updated_by: "@coder-bot"
 ---
 
 ## Description
@@ -68,6 +69,7 @@ Command output, test results, links to commits — required by some rules before
 | `blocked_by` | no | yes | task IDs this task waits for |
 | `archived` | no | yes | `true` hides the task from the board; the file stays where it is |
 | `created`, `updated` | yes / no | yes | ISO date / ISO datetime |
+| `updated_by` | no | with `--as` | registered ID of the last explicitly attributed update |
 | anything else | no | **never** | preserved byte-for-byte |
 
 ### Task IDs
@@ -138,15 +140,18 @@ git:
 
 A column can only be deleted when no task file uses it (archived ones included). New tasks created from the board get the next free number after the highest ID on any board and a file name `<ID>-<slug>.md` made from the title.
 
+The CLI skips `done_statuses` when choosing work with `next`. When the key is absent, it skips `done` and `cancelled`.
+
 Area names are stored as text. Renaming or deleting an area in **Manage areas** updates its assignments on every board, including archived tasks. Editing the configuration file directly changes the list. Existing assignments keep their stored name until changed or cleared.
 
 Status ids are what task files store, so renaming a column (`name`) never touches a task file. Palette colors: `gray`, `blue`, `green`, `yellow`, `orange`, `red`, `pink`, `purple`; each UI theme has its own shade of them. Changing a column in the UI rewrites only the `statuses` key of `config.yml` (comments inside that list block the edit).
 
-## 7. `users.yml` (sketch)
+## 7. `users.yml`
 
 ```yaml
 users:
-  - id: "@filip"
+  - id: "@alex"
+    name: Alex
     kind: human
     role: owner
   - id: "@coder-bot"
@@ -156,6 +161,10 @@ users:
     kind: agent
     role: contributor
 ```
+
+Each entry has an `id` and a `kind` (`human` or `agent`). The display `name` is optional. New IDs start with `@`, then an ASCII letter or digit followed by up to 59 ASCII letters, digits, hyphens, underscores or periods. A supplied display name is a single line of up to 60 characters. An empty registry is `users: []`. The first add creates a missing registry.
+
+**Manage people** and `tasklode user` edit this list. Renaming an ID updates its current assignments across all boards, including archived tasks. Removing an assigned user requires explicitly clearing its assignments. Historical notes and attribution retain the IDs they recorded. The line editor preserves unedited keys and comments, including custom user fields such as `role`. It refuses changes it cannot preserve safely, such as deleting a user with comments inside its entry or editing a nonempty flow-style registry. A reference in an invalid task must be fixed before the ID can be changed or removed. Changes to assignments and the registry roll back on a failed write.
 
 Credentials (tokens) are **never** stored here; in server mode they map to these ids from outside the repository.
 

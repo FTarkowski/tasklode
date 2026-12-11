@@ -1,6 +1,7 @@
 use std::fmt::Display;
 use std::io::{self, IsTerminal, Write};
 
+use serde_json::{Value, json};
 use tasklode_core::{Card, TaskDetails, WriteError};
 
 pub fn emit(output: impl Display) -> Result<(), WriteError> {
@@ -24,9 +25,14 @@ pub fn single_line(text: &str) -> String {
 }
 
 pub fn table(cards: &[Card]) -> String {
-    let mut rows = vec![["ID", "STATUS", "PRIORITY", "ASSIGNEES", "TITLE"].map(str::to_owned)];
+    let mut rows = vec![
+        vec!["ID", "STATUS", "PRIORITY", "ASSIGNEES", "TITLE"]
+            .into_iter()
+            .map(str::to_owned)
+            .collect(),
+    ];
     rows.extend(cards.iter().map(|card| {
-        [
+        vec![
             single_line(&card.id),
             single_line(&card.status),
             single_line(card.priority.as_deref().unwrap_or("-")),
@@ -34,30 +40,175 @@ pub fn table(cards: &[Card]) -> String {
             single_line(&card.title),
         ]
     }));
-    let widths: [usize; 4] = std::array::from_fn(|i| {
-        rows.iter()
-            .map(|row| row[i].chars().count())
-            .max()
-            .unwrap_or(0)
+    render_table(rows, Some(4))
+}
+
+pub fn parse_fields(value: &str, details: bool) -> Result<Vec<&str>, WriteError> {
+    let card = [
+        "id",
+        "path",
+        "title",
+        "status",
+        "area",
+        "priority",
+        "assignees",
+        "tags",
+        "due",
+        "rank",
+        "updated",
+        "updated_by",
+    ];
+    let detail = ["created", "body", "version", "notes"];
+    let mut fields = Vec::new();
+    for field in value.split(',').map(str::trim) {
+        if !(card.contains(&field) || details && detail.contains(&field)) {
+            return Err(WriteError::Invalid(format!(
+                "unknown output field `{field}`"
+            )));
+        }
+        if fields.contains(&field) {
+            return Err(WriteError::Invalid(format!(
+                "output field `{field}` is repeated"
+            )));
+        }
+        fields.push(field);
+    }
+    Ok(fields)
+}
+
+pub fn project(source: &Value, fields: &[&str]) -> Value {
+    Value::Object(
+        fields
+            .iter()
+            .map(|&field| (field.into(), source[field].clone()))
+            .collect(),
+    )
+}
+
+pub fn projected_table(rows: &[Value], fields: &[&str]) -> String {
+    let mut table = vec![fields.iter().map(|field| field.to_uppercase()).collect()];
+    table.extend(rows.iter().map(|row| {
+        fields
+            .iter()
+            .map(|field| single_line(&value_text(&row[field])))
+            .collect()
+    }));
+    render_table(table, fields.iter().position(|&field| field == "title"))
+}
+
+fn value_text(value: &Value) -> String {
+    match value {
+        Value::String(value) => value.clone(),
+        Value::Null => "-".into(),
+        Value::Array(values) if !values.is_empty() => {
+            values.iter().map(value_text).collect::<Vec<_>>().join(", ")
+        }
+        Value::Array(_) => "-".into(),
+        value => value.to_string(),
+    }
+}
+
+fn render_table(rows: Vec<Vec<String>>, title: Option<usize>) -> String {
+    let widths: Vec<_> = (0..rows[0].len())
+        .map(|i| {
+            rows.iter()
+                .map(|row| row[i].chars().count())
+                .max()
+                .unwrap_or(0)
+        })
+        .collect();
+    let title_width = title.map(|title| {
+        if io::stdout().is_terminal() {
+            let other_widths = widths.iter().sum::<usize>() - widths[title];
+            terminal_width().saturating_sub(other_widths + 2 * (widths.len() - 1))
+        } else {
+            60
+        }
     });
-    let title_width = if io::stdout().is_terminal() {
-        terminal_width().saturating_sub(widths.iter().sum::<usize>() + 2 * widths.len())
-    } else {
-        60
-    };
     rows.into_iter()
-        .map(|[id, status, priority, assignees, title]| {
-            let [id_width, status_width, priority_width, assignees_width] = widths;
-            format!(
-                "{id:id_width$}  {status:status_width$}  {priority:priority_width$}  \
-                 {assignees:assignees_width$}  {}",
-                truncate(&title, title_width),
-            )
-            .trim_end()
-            .to_owned()
+        .map(|row| {
+            let last = row.len() - 1;
+            row.into_iter()
+                .enumerate()
+                .map(|(i, value)| {
+                    let (value, width) = if Some(i) == title {
+                        let width = title_width.unwrap_or(0);
+                        (truncate(&value, width), width.min(widths[i]))
+                    } else {
+                        (value, widths[i])
+                    };
+                    if i == last {
+                        value
+                    } else {
+                        format!("{value:width$}")
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join("  ")
+                .trim_end()
+                .to_owned()
         })
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+pub fn show(
+    task: &TaskDetails,
+    json: bool,
+    fields: Option<&[&str]>,
+    body_only: bool,
+) -> Result<(), WriteError> {
+    if body_only {
+        return if json {
+            emit(json!(task.body))
+        } else {
+            io::stdout()
+                .lock()
+                .write_all(terminal_body(&task.body).as_bytes())
+                .map_err(|e| WriteError::File(format!("stdout: {e}")))
+        };
+    }
+    if let Some(fields) = fields {
+        let selected = project(&json!(task), fields);
+        return if json {
+            emit(selected)
+        } else {
+            emit(
+                fields
+                    .iter()
+                    .map(|&field| {
+                        let value = if field == "body" {
+                            terminal_body(&task.body)
+                        } else {
+                            single_line(&value_text(&selected[field]))
+                        };
+                        format!("{field}: {value}")
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+            )
+        };
+    }
+    if json {
+        emit(json!(task))
+    } else {
+        emit(details(task))
+    }
+}
+
+fn terminal_body(body: &str) -> String {
+    if !io::stdout().is_terminal() {
+        return body.to_owned();
+    }
+    let mut text = String::new();
+    for c in body.chars() {
+        if c.is_control() && !matches!(c, '\n' | '\t') {
+            text.extend(c.escape_default());
+        } else {
+            text.push(c);
+        }
+    }
+    text
 }
 
 // shortcut: widths count Unicode characters, use a display-width library for wide glyphs and combining marks.
@@ -113,20 +264,13 @@ pub fn details(task: &TaskDetails) -> String {
     let mut text = fields
         .map(|(key, value)| format!("{key}: {}", single_line(value)))
         .join("\n");
+    if let Some(actor) = &card.updated_by {
+        text.push_str(&format!("\nUpdated by: {}", single_line(actor)));
+    }
     if !task.body.is_empty() {
         text.push_str("\n\n");
         let body = task.body.strip_suffix('\n').unwrap_or(&task.body);
-        if io::stdout().is_terminal() {
-            for c in body.chars() {
-                if c.is_control() && !matches!(c, '\n' | '\t') {
-                    text.extend(c.escape_default());
-                } else {
-                    text.push(c);
-                }
-            }
-        } else {
-            text.push_str(body);
-        }
+        text.push_str(&terminal_body(body));
     }
     text
 }

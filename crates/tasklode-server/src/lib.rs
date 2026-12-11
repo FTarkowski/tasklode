@@ -1,6 +1,7 @@
 //! `tasklode serve`: the board API and the embedded web UI on localhost.
 
 mod git;
+mod users;
 
 use std::net::SocketAddr;
 use std::path::{Path as FsPath, PathBuf};
@@ -88,6 +89,11 @@ fn router(root: PathBuf, port: u16, read_only: bool) -> Router {
             post(archive_column),
         )
         .route("/api/areas", post(add_area).patch(change_area))
+        .route("/api/users", get(users::list).post(users::add))
+        .route(
+            "/api/users/{id}",
+            patch(users::update).delete(users::remove),
+        )
         .route("/api/statuses", post(add_status))
         .route(
             "/api/statuses/{id}",

@@ -2,6 +2,8 @@ use std::path::PathBuf;
 
 use clap::{Args, Parser, Subcommand};
 
+use crate::people::People;
+
 #[derive(Parser)]
 #[command(
     name = "tasklode",
@@ -19,6 +21,9 @@ pub struct Cli {
     /// Print JSON to stdout
     #[arg(long, global = true)]
     pub json: bool,
+    /// Attribute writes to a user from users.yml
+    #[arg(long = "as", global = true, value_name = "@USER")]
+    pub actor: Option<String>,
     #[command(subcommand)]
     pub command: Command,
 }
@@ -30,7 +35,26 @@ pub enum Command {
     List(List),
     /// Show a task's fields and Markdown body
     #[command(after_help = "Example: tasklode show TL-2")]
-    Show { id: String },
+    Show {
+        id: String,
+        /// Print only the Markdown body
+        #[arg(long, conflicts_with = "fields")]
+        body_only: bool,
+        /// Comma-separated output fields
+        #[arg(long)]
+        fields: Option<String>,
+    },
+    /// Show the highest-priority task in the first eligible column
+    Next {
+        #[arg(long)]
+        assignee: Option<String>,
+        /// Eligible columns in selection order (repeatable)
+        #[arg(long, num_args = 1..)]
+        status: Vec<String>,
+    },
+    /// Manage the people in users.yml
+    #[command(subcommand)]
+    User(People),
     /// Create a task
     #[command(after_help = "Example: tasklode new --title 'Check backups' --tag ops")]
     New(New),
@@ -101,6 +125,9 @@ pub struct List {
     /// List only archived cards
     #[arg(long)]
     pub archived: bool,
+    /// Comma-separated output columns
+    #[arg(long)]
+    pub fields: Option<String>,
 }
 
 #[derive(Args)]

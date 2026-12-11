@@ -599,7 +599,7 @@ fn copies_tasks_with_unique_titles_and_preserves_markdown_bytes() {
     let source = repo.0.join(".tasklode/boards/main/TL-7-original.md");
     let body = "\r\n## Notes\r\n\r\nText with trailing spaces  \r\n```\r\n---\r\n```";
     let original = format!(
-        "\u{feff}---\r\ntype: task\r\nid: TL-7\r\ntitle: Original\r\ncustom: [one, two] # keep\r\ntask_status: todo\r\ntags: [demo]\r\nrank: f\r\ncreated: 2026-01-01\r\nupdated: 2026-01-02\r\n---\r\n{body}"
+        "\u{feff}---\r\ntype: task\r\nid: TL-7\r\ntitle: Original\r\ncustom: [one, two] # keep\r\ntask_status: todo\r\ntags: [demo]\r\nrank: f\r\ncreated: 2026-01-01\r\nupdated: 2026-01-02\r\nupdated_by: \"@anna\"\r\n---\r\n{body}"
     );
     fs::write(&source, &original).unwrap();
     let config = repo.config();

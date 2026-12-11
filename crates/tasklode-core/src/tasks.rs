@@ -1,8 +1,7 @@
 //! Reading, creating and editing task files.
 
 use std::fs;
-use std::io::Write;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
@@ -10,7 +9,9 @@ use crate::board::{BoardDef, Config, load_users, validate_assignee};
 use crate::edit::{Edit, block_list_indent};
 use crate::fingerprint::version;
 use crate::notes::{NotesRange, notes_range};
-use crate::settings::{WriteError, present, quote, write_if_unchanged};
+use crate::settings::{
+    WriteError, present, quote, write_changes, write_if_unchanged, write_settings_file,
+};
 use crate::{Card, TaskFile};
 
 /// Fields of a task created from the board.
@@ -158,7 +159,11 @@ impl Config {
         if let Some(d) = &task.due {
             text += &format!("due: {d}\n");
         }
-        text += &format!("created: {}\n---\n", today());
+        text += &format!("created: {}\n", today());
+        if let Some(actor) = &self.actor {
+            text += &format!("updated: {}\nupdated_by: {}\n", quote(&now()), quote(actor));
+        }
+        text += "---\n";
         if let Some(body) = &task.body {
             text.push_str(body);
         } else if let Some(d) = description {
@@ -172,15 +177,7 @@ impl Config {
         let path = root.join(&rel);
         let file_err = |e: std::io::Error| WriteError::File(format!("{}: {e}", path.display()));
         fs::create_dir_all(root.join(&def.path)).map_err(file_err)?;
-        // create_new: never overwrite an existing file.
-        let mut f = fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&path)
-            .map_err(file_err)?;
-        f.write_all(text.as_bytes())
-            .and_then(|_| f.sync_all())
-            .map_err(file_err)?;
+        write_settings_file(&path, None, &text)?;
         Ok(Created {
             id,
             path: rel.to_string_lossy().replace('\\', "/"),
@@ -233,31 +230,17 @@ impl Config {
         ] {
             apply(&mut file, Edit::Set { key, value: &value })?;
         }
-        for key in ["rank", "updated"] {
-            apply(&mut file, Edit::Remove { key })?;
+        for key in ["rank", "updated", "updated_by"] {
+            if key != self.status_field {
+                apply(&mut file, Edit::Remove { key })?;
+            }
         }
         let new = file.to_text();
         self.card(String::new(), &new)
             .map_err(WriteError::Invalid)?;
 
         let rel = def.path.join(format!("{id}-{}.md", slug(&title)));
-        let destination = root.join(&rel);
-        let tmp = destination.with_extension("tasklode-tmp");
-        let file_err =
-            |e: std::io::Error| WriteError::File(format!("{}: {e}", destination.display()));
-        let mut output = fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&tmp)
-            .map_err(file_err)?;
-        let write = output
-            .write_all(new.as_bytes())
-            .and_then(|_| output.sync_all());
-        drop(output);
-        // Publish the complete file without replacing an existing path.
-        let result = write.and_then(|()| fs::hard_link(&tmp, &destination));
-        let _ = fs::remove_file(&tmp);
-        result.map_err(file_err)?;
+        write_settings_file(&root.join(&rel), None, &new)?;
         Ok(Created {
             id,
             path: rel.to_string_lossy().replace('\\', "/"),
@@ -339,13 +322,7 @@ impl Config {
             return Ok(original);
         }
 
-        apply(
-            &mut file,
-            Edit::Set {
-                key: "updated",
-                value: &quote(&now()),
-            },
-        )?;
+        stamp_update(&mut file, &now(), self.actor.as_deref())?;
         let new = file.to_text();
         let details = self.details(path.clone(), &file, &new)?;
         if details.card.id != id || details.card.archived {
@@ -405,7 +382,14 @@ impl Config {
                 problem.path, problem.error
             )));
         }
-        let author = match note.author.as_deref() {
+        if let (Some(actor), Some(author)) = (&self.actor, &note.author)
+            && actor != author
+        {
+            return Err(WriteError::Invalid(
+                "--as and --author must name the same user".into(),
+            ));
+        }
+        let author = match self.actor.as_deref().or(note.author.as_deref()) {
             Some(id) => {
                 validate_assignee(&users, id)?;
                 id
@@ -426,13 +410,7 @@ impl Config {
 
         let timestamp = now();
         file.append_note(&format!("- {} {author}: {}", &timestamp[..10], note.text))?;
-        apply(
-            &mut file,
-            Edit::Set {
-                key: "updated",
-                value: &quote(&timestamp),
-            },
-        )?;
+        stamp_update(&mut file, &timestamp, self.actor.as_deref())?;
         let new = file.to_text();
         let details = self.details(path.clone(), &file, &new)?;
         write_if_unchanged(&root.join(path), &text, &new)?;
@@ -606,14 +584,8 @@ impl Config {
             }
         };
         apply(&mut file, edit).map_err(|e| WriteError::Invalid(format!("{}: {e}", card.path)))?;
-        apply(
-            &mut file,
-            Edit::Set {
-                key: "updated",
-                value: &quote(&now()),
-            },
-        )
-        .map_err(|e| WriteError::Invalid(format!("{}: {e}", card.path)))?;
+        stamp_update(&mut file, &now(), self.actor.as_deref())
+            .map_err(|e| WriteError::Invalid(format!("{}: {e}", card.path)))?;
         let updated = self
             .card_with_created(card.path.clone(), &file)
             .map_err(WriteError::Invalid)?
@@ -688,29 +660,38 @@ impl Config {
             .map(|c| c.rank.clone().unwrap_or_default())
             .collect();
         let usable = ranks.iter().all(|r| rank::valid(r)) && ranks.windows(2).all(|w| w[0] < w[1]);
+        let timestamp = now();
+        let mut changes = Vec::new();
         if !usable {
             ranks = rank::spread(column.len());
             for (c, r) in column.iter().zip(&ranks) {
-                self.set_move_fields(root, c, &[("rank", &quote(r))])?;
+                changes.push(self.move_change(
+                    root,
+                    c,
+                    &[("rank", &quote(r))],
+                    self.actor.as_ref().map(|_| timestamp.as_str()),
+                )?);
             }
         }
         let prev = index.checked_sub(1).map_or("", |i| ranks[i].as_str());
         let new_rank = rank::between(prev, ranks.get(index).map(String::as_str));
-        let mut fields = vec![("rank", quote(&new_rank)), ("updated", quote(&now()))];
+        let mut fields = vec![("rank", quote(&new_rank))];
         if card.status != status {
             fields.push((self.status_field.as_str(), quote(status)));
         }
         let fields: Vec<(&str, &str)> = fields.iter().map(|(k, v)| (*k, v.as_str())).collect();
-        self.set_move_fields(root, card, &fields)?;
+        changes.push(self.move_change(root, card, &fields, Some(&timestamp))?);
+        write_changes(&changes)?;
         Ok(card.status.clone())
     }
 
-    fn set_move_fields(
+    fn move_change(
         &self,
         root: &Path,
         card: &Card,
         fields: &[(&str, &str)],
-    ) -> Result<(), WriteError> {
+        timestamp: Option<&str>,
+    ) -> Result<(PathBuf, String, String), WriteError> {
         let path = root.join(&card.path);
         let conflict = || WriteError::Conflict(path.clone());
         let text = read_task_file(root, card).map_err(|e| match e {
@@ -732,7 +713,11 @@ impl Config {
             apply(&mut file, Edit::Set { key, value })
                 .map_err(|e| WriteError::File(format!("{}: {e}", card.path)))?;
         }
-        write_if_unchanged(&path, &text, &file.to_text())
+        if let Some(timestamp) = timestamp {
+            stamp_update(&mut file, timestamp, self.actor.as_deref())
+                .map_err(|e| WriteError::File(format!("{}: {e}", card.path)))?;
+        }
+        Ok((path, text, file.to_text()))
     }
 
     fn validate_area(&self, area: &str) -> Result<(), WriteError> {
@@ -778,12 +763,36 @@ impl Config {
     }
 }
 
+pub(crate) fn stamp_update(
+    file: &mut TaskFile,
+    timestamp: &str,
+    actor: Option<&str>,
+) -> Result<(), WriteError> {
+    apply(
+        file,
+        Edit::Set {
+            key: "updated",
+            value: &quote(timestamp),
+        },
+    )?;
+    if let Some(actor) = actor {
+        apply(
+            file,
+            Edit::Set {
+                key: "updated_by",
+                value: &quote(actor),
+            },
+        )?;
+    }
+    Ok(())
+}
+
 fn apply(file: &mut TaskFile, edit: Edit<'_>) -> Result<(), WriteError> {
     file.apply(edit)
         .map_err(|e| WriteError::Invalid(e.to_string()))
 }
 
-fn apply_list(file: &mut TaskFile, key: &str, items: &[&str]) -> Result<(), WriteError> {
+pub(crate) fn apply_list(file: &mut TaskFile, key: &str, items: &[&str]) -> Result<(), WriteError> {
     let value = render_list(items, block_list_indent(file.frontmatter(), key));
     apply(file, Edit::Set { key, value: &value })
 }
@@ -996,7 +1005,7 @@ fn slug(title: &str) -> String {
 }
 
 /// The current time in UTC as an ISO datetime.
-fn now() -> String {
+pub(crate) fn now() -> String {
     let secs = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs());

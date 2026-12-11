@@ -22,6 +22,8 @@ pub struct Config {
     /// Allowed priorities, highest first; empty means any.
     pub priorities: Vec<String>,
     pub areas: Vec<String>,
+    pub done_statuses: Vec<String>,
+    pub(crate) actor: Option<String>,
 }
 
 /// A human or agent from `.tasklode/users.yml`.
@@ -29,6 +31,7 @@ pub struct Config {
 pub struct User {
     pub id: String,
     pub kind: String,
+    pub name: Option<String>,
 }
 
 /// One column. In `config.yml` a status is either its id or a mapping with
@@ -94,6 +97,8 @@ pub struct Card {
     pub due: Option<String>,
     pub rank: Option<String>,
     pub updated: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub updated_by: Option<String>,
     #[serde(skip)]
     pub archived: bool,
 }
@@ -106,6 +111,23 @@ pub struct Invalid {
 }
 
 impl Config {
+    pub fn with_actor(
+        mut self,
+        root: &Path,
+        actor: Option<&str>,
+    ) -> Result<Self, crate::WriteError> {
+        if actor.is_some() && self.status_field == "updated_by" {
+            return Err(crate::WriteError::Invalid(
+                "`updated_by` is configured as the status field".into(),
+            ));
+        }
+        if let Some(id) = actor {
+            validate_actor(root, id)?;
+        }
+        self.actor = actor.map(str::to_owned);
+        Ok(self)
+    }
+
     pub fn load(root: &Path) -> Result<Self, String> {
         Self::load_with_diagnostic(root).map_err(|e| format!("{}: {}", e.path, e.error))
     }
@@ -180,6 +202,11 @@ impl Config {
             id_prefix: text_of(doc, "id_prefix").unwrap_or_else(|| "TL".into()),
             priorities,
             areas,
+            done_statuses: match get(doc, "done_statuses") {
+                None => vec!["done".into(), "cancelled".into()],
+                value => strings(value).ok_or("`done_statuses` must be a list")?,
+            },
+            actor: None,
         })
     }
 
@@ -366,13 +393,19 @@ impl Config {
             due: text_of(doc, "due"),
             rank: text_of(doc, "rank"),
             updated: text_of(doc, "updated"),
+            updated_by: (self.status_field != "updated_by")
+                .then(|| text_of(doc, "updated_by"))
+                .flatten(),
             archived: text_of(doc, "archived").as_deref() == Some("true"),
         };
         Ok((card, created))
     }
 }
 
-fn duplicate_ids<'a>(root: &Path, cards: impl IntoIterator<Item = &'a Card>) -> HashSet<String> {
+pub(crate) fn duplicate_ids<'a>(
+    root: &Path,
+    cards: impl IntoIterator<Item = &'a Card>,
+) -> HashSet<String> {
     let mut first_paths = HashMap::new();
     let mut duplicates = HashSet::new();
     for card in cards {
@@ -392,7 +425,7 @@ fn duplicate_ids<'a>(root: &Path, cards: impl IntoIterator<Item = &'a Card>) -> 
     duplicates
 }
 
-fn duplicate_problem(card: &Card, ids: &HashSet<String>) -> Option<Invalid> {
+pub(crate) fn duplicate_problem(card: &Card, ids: &HashSet<String>) -> Option<Invalid> {
     ids.contains(card.id.as_str()).then(|| Invalid {
         path: card.path.clone(),
         error: format!("duplicate ID {}", card.id),
@@ -405,6 +438,26 @@ pub(crate) fn validate_assignee(users: &[User], id: &str) -> Result<(), crate::W
     } else {
         Err(crate::WriteError::Invalid(format!("unknown user `{id}`")))
     }
+}
+
+/// Check the CLI's explicit author against the current registry.
+pub fn validate_actor(root: &Path, id: &str) -> Result<(), crate::WriteError> {
+    if !id.starts_with('@')
+        || id.len() == 1
+        || id.contains(|ch: char| ch.is_whitespace() || ch.is_control() || ch == ':')
+    {
+        return Err(crate::WriteError::Invalid(
+            "--as requires an @user ID".into(),
+        ));
+    }
+    let (users, invalid) = load_users(root);
+    if let Some(problem) = invalid {
+        return Err(crate::WriteError::File(format!(
+            "{}: {}",
+            problem.path, problem.error
+        )));
+    }
+    validate_assignee(&users, id)
 }
 
 /// `.tasklode/users.yml`; a missing file means no users.
@@ -423,22 +476,7 @@ pub(crate) fn load_users(root: &Path) -> (Vec<User>, Option<Invalid>) {
             );
         }
     };
-    let parsed = Yaml::load_from_str(&text)
-        .map_err(|e| e.to_string())
-        .and_then(|docs| {
-            let list = docs
-                .first()
-                .and_then(|d| get(d, "users"))
-                .and_then(Yaml::as_vec);
-            list.ok_or("`users` must be a list".to_string())?
-                .iter()
-                .map(|u| match (text_of(u, "id"), text_of(u, "kind")) {
-                    (Some(id), Some(kind)) => Ok(User { id, kind }),
-                    _ => Err("each user needs `id` and `kind`".to_string()),
-                })
-                .collect()
-        });
-    match parsed {
+    match parse_users(&text) {
         Ok(users) => (users, None),
         Err(error) => (
             Vec::new(),
@@ -448,6 +486,31 @@ pub(crate) fn load_users(root: &Path) -> (Vec<User>, Option<Invalid>) {
             }),
         ),
     }
+}
+
+pub(crate) fn parse_users(text: &str) -> Result<Vec<User>, String> {
+    let docs = Yaml::load_from_str(text).map_err(|e| e.to_string())?;
+    let [doc] = docs.as_slice() else {
+        return Err("expected a single users document".into());
+    };
+    let list = get(doc, "users")
+        .and_then(Yaml::as_vec)
+        .ok_or("`users` must be a list")?;
+    let mut ids = HashSet::new();
+    list.iter()
+        .map(|user| {
+            let id = text_of(user, "id").ok_or("each user needs `id`")?;
+            let kind = text_of(user, "kind").ok_or("each user needs `kind`")?;
+            if !ids.insert(id.clone()) {
+                return Err(format!("user `{id}` is listed twice"));
+            }
+            Ok(User {
+                id,
+                kind,
+                name: text_of(user, "name"),
+            })
+        })
+        .collect()
 }
 
 fn status(v: &Yaml) -> Result<Status, String> {

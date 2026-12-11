@@ -522,3 +522,264 @@ fn rejects_unknown_and_ambiguous_id_arguments() {
     }
     assert_eq!(fs::read_to_string(repo.task(TL2)).unwrap(), original);
 }
+
+#[test]
+fn selects_output_fields_and_extracts_the_exact_body() {
+    let repo = Repo::demo();
+    let projected = repo.json(&["list", "--fields", "id,title,status", "--status", "review"]);
+    assert_eq!(
+        projected,
+        json!([{"id": "TL-4", "status": "review", "title": repo.json(&["show", "4"])["title"]}])
+    );
+    assert_eq!(
+        repo.text(&["list", "--fields", "id,title,status"])
+            .lines()
+            .next()
+            .unwrap()
+            .split_whitespace()
+            .collect::<Vec<_>>(),
+        ["ID", "TITLE", "STATUS"]
+    );
+    assert_eq!(
+        repo.json(&["show", "2", "--fields", "updated_by,title"]),
+        json!({"title": "Login form", "updated_by": null})
+    );
+    assert_eq!(
+        repo.text(&["show", "2", "--fields", "status,id"]),
+        "status: in-progress\nid: TL-2\n"
+    );
+
+    let title = "Body output check";
+    let created = repo.json(&["new", "--title", title, "--body", "A\r\n\r\nB  "]);
+    let id = created["id"].as_str().unwrap();
+    assert_eq!(repo.text(&["show", id, "--body-only"]), "A\r\n\r\nB  ");
+    assert_eq!(repo.json(&["show", id, "--body-only"]), "A\r\n\r\nB  ");
+    assert_eq!(
+        repo.run(&["show", "2", "--body-only", "--fields", "id"])
+            .status
+            .code(),
+        Some(2)
+    );
+    assert_eq!(
+        repo.run(&["list", "--fields", "body"]).status.code(),
+        Some(1)
+    );
+}
+
+#[test]
+fn next_uses_eligible_column_order_then_configured_priority_and_rank() {
+    let repo = Repo::demo();
+    let config = repo.0.join(".tasklode/config.yml");
+    let text = fs::read_to_string(&config).unwrap();
+    fs::write(
+        &config,
+        text.replace(
+            "[critical, high, medium, low]",
+            "[low, medium, high, critical]",
+        ),
+    )
+    .unwrap();
+
+    let new = |title: &str, priority: &str, assignee: &str| {
+        repo.json(&[
+            "new",
+            "--title",
+            title,
+            "--status",
+            "todo",
+            "--priority",
+            priority,
+            "--assignee",
+            assignee,
+        ])["id"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let high = new("Rank first with high", "high", "@coder-bot");
+    let low = new("Rank later with low", "low", "@coder-bot");
+    let low_first = new("Rank first with low", "low", "@coder-bot");
+    repo.text(&["move", &high, "--status", "todo", "--top"]);
+    repo.text(&["move", &low_first, "--status", "todo", "--before", &low]);
+    assert_eq!(
+        repo.json(&["next", "--assignee", "@coder-bot"])["id"],
+        low_first
+    );
+    assert_eq!(
+        repo.json(&["next", "--status", "done", "review", "todo"])["id"],
+        "TL-4"
+    );
+    assert_eq!(
+        repo.json(&[
+            "next",
+            "--assignee",
+            "@review-bot",
+            "--status",
+            "todo",
+            "--status",
+            "review"
+        ])["id"],
+        "TL-4"
+    );
+    repo.text(&["archive", &low_first]);
+    assert_eq!(repo.json(&["next", "--assignee", "@coder-bot"])["id"], low);
+    assert!(
+        repo.text(&["next", "--status", "review"])
+            .starts_with("ID: TL-4\n")
+    );
+    let none = repo.run(&["next", "--status", "done"]);
+    assert_eq!(none.status.code(), Some(1));
+    assert_eq!(none.stderr, b"error: no task\n");
+    assert!(none.stdout.is_empty());
+}
+
+#[test]
+fn attributes_task_writes_and_notes_without_reformatting_the_file() {
+    let repo = Repo::demo();
+    let path = repo.task(TL2);
+    let initial = fs::read_to_string(&path).unwrap().replace('\n', "\r\n");
+    fs::write(&path, &initial).unwrap();
+    let declined = repo.run(&["--as", "@unknown", "edit", "2", "--title", "Changed"]);
+    assert_eq!(declined.status.code(), Some(1));
+    assert_eq!(fs::read_to_string(&path).unwrap(), initial);
+
+    let task = repo.json(&[
+        "edit",
+        "2",
+        "--title",
+        "Edited login form",
+        "--as",
+        "@coder-bot",
+    ]);
+    let updated = task["updated"].as_str().unwrap();
+    assert_eq!(task["updated_by"], "@coder-bot");
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        initial
+            .replace("title: Login form", "title: Edited login form")
+            .replacen(
+                "\r\n---\r\n",
+                &format!("\r\nupdated: \"{updated}\"\r\nupdated_by: \"@coder-bot\"\r\n---\r\n"),
+                1
+            )
+    );
+
+    let refused = repo.run(&[
+        "note",
+        "2",
+        "Note",
+        "--as",
+        "@anna",
+        "--author",
+        "@coder-bot",
+    ]);
+    assert_eq!(refused.status.code(), Some(1));
+    let before_note = fs::read_to_string(&path).unwrap();
+    let note = repo.json(&["--as", "@anna", "note", "#2", "Note"]);
+    let note_at = note["updated"].as_str().unwrap();
+    let old_body = task["body"].as_str().unwrap();
+    let new_body = format!("{}- {} @anna: Note\r\n", old_body, &note_at[..10]);
+    assert_eq!(note["body"], new_body);
+    let after_note = before_note
+        .strip_suffix(old_body)
+        .unwrap()
+        .replace(
+            &format!("updated: \"{updated}\""),
+            &format!("updated: \"{note_at}\""),
+        )
+        .replace("updated_by: \"@coder-bot\"", "updated_by: \"@anna\"")
+        + &new_body;
+    assert_eq!(fs::read_to_string(&path).unwrap(), after_note);
+
+    let created = repo.json(&["new", "--title", "Attributed creation", "--as", "@anna"]);
+    let id = created["id"].as_str().unwrap();
+    let file = repo.0.join(created["path"].as_str().unwrap());
+    assert_eq!(repo.json(&["show", id])["updated_by"], "@anna");
+    let initial = fs::read_to_string(&file).unwrap();
+    repo.text(&["move", id, "--status", "in-progress", "--as", "@coder-bot"]);
+    let moved = fs::read_to_string(&file).unwrap();
+    assert!(
+        moved.contains("task_status: in-progress\n")
+            && moved.contains("updated_by: \"@coder-bot\"\n")
+    );
+    assert!(initial.ends_with("---\n") && moved.ends_with("---\n"));
+    repo.text(&["archive", id, "--as", "@anna"]);
+    let archived = fs::read_to_string(&file).unwrap();
+    assert!(archived.contains("archived: true\n") && archived.contains("updated_by: \"@anna\"\n"));
+    repo.text(&["restore", id, "--as", "@coder-bot"]);
+    let restored = fs::read_to_string(file).unwrap();
+    assert!(!restored.contains("archived:") && restored.contains("updated_by: \"@coder-bot\"\n"));
+}
+
+#[test]
+fn manages_people_through_the_cli() {
+    let repo = Repo::demo();
+    assert_eq!(
+        repo.json(&[
+            "user", "add", "@sample", "--kind", "agent", "--name", "Sample"
+        ]),
+        json!({"id": "@sample"})
+    );
+    repo.text(&["user", "edit", "@sample", "--kind", "human", "--no-name"]);
+    repo.text(&["edit", "2", "--assignee", "@sample"]);
+    repo.text(&["user", "rename", "@sample", "@changed"]);
+    assert_eq!(repo.json(&["show", "2"])["assignees"], json!(["@changed"]));
+    let people = repo.json(&["user", "list"]);
+    assert!(
+        people
+            .as_array()
+            .unwrap()
+            .contains(&json!({"id": "@changed", "kind": "human", "name": null, "task_count": 1}))
+    );
+    assert_eq!(
+        repo.run(&["user", "remove", "@changed"]).status.code(),
+        Some(1)
+    );
+    repo.text(&["--as", "@anna", "user", "remove", "@changed", "--clear"]);
+    let task = repo.json(&["show", "2"]);
+    assert_eq!(task["assignees"], json!([]));
+    assert_eq!(task["updated_by"], "@anna");
+}
+
+#[test]
+fn attributed_move_rolls_back_rank_repairs_if_its_write_is_blocked() {
+    let repo = Repo::demo();
+    let todo = repo.task("TL-3-password-reset.md");
+    let other = repo.task("TL-5-dark-mode.md");
+    let moved = repo.task(TL2);
+    let task_paths = [&todo, &other, &moved];
+    let original = task_paths.map(|path| fs::read_to_string(path).unwrap());
+    let blocked = moved.with_extension("tasklode-tmp");
+    fs::write(&blocked, "simulated conflict").unwrap();
+
+    let args = ["move", "2", "--status", "todo", "--top", "--as", "@anna"];
+    assert_eq!(repo.run(&args).status.code(), Some(1));
+    assert_eq!(
+        task_paths.map(|path| fs::read_to_string(path).unwrap()),
+        original
+    );
+    fs::remove_file(blocked).unwrap();
+    repo.text(&args);
+    let updated = repo.json(&["show", "2"])["updated"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    for (path, old) in task_paths.into_iter().zip(original) {
+        let new = fs::read_to_string(path).unwrap();
+        let card = tasklode_core::TaskFile::parse(&new).unwrap();
+        let old = tasklode_core::TaskFile::parse(&old).unwrap();
+        let edit_keys = ["rank:", "updated:", "updated_by:", "task_status:"];
+        let unedited = |text: &str| {
+            text.lines()
+                .filter(|line| !edit_keys.iter().any(|key| line.starts_with(key)))
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        assert_eq!(unedited(card.frontmatter()), unedited(old.frontmatter()));
+        assert_eq!(card.body(), old.body());
+        assert!(
+            card.frontmatter()
+                .contains(&format!("updated: \"{updated}\"\nupdated_by: \"@anna\"\n"))
+        );
+    }
+}

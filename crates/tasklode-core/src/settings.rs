@@ -168,7 +168,7 @@ impl Config {
             }
         }
         changes.push((path, text, updated_config));
-        write_area_changes(&changes)?;
+        write_changes(&changes)?;
         Ok(config.areas)
     }
 
@@ -280,11 +280,11 @@ fn edit_config<T>(
     Ok(result)
 }
 
-fn settings_error(path: &Path, error: &dyn std::fmt::Display) -> WriteError {
+pub(crate) fn settings_error(path: &Path, error: &dyn std::fmt::Display) -> WriteError {
     WriteError::File(format!("{}: {error}", path.display()))
 }
 
-fn read_settings(path: &Path) -> Result<String, WriteError> {
+pub(crate) fn read_settings(path: &Path) -> Result<String, WriteError> {
     fs::read_to_string(path).map_err(|error| settings_error(path, &error))
 }
 
@@ -292,7 +292,12 @@ fn parse_settings(path: &Path, text: &str) -> Result<Config, WriteError> {
     Config::parse(text).map_err(|error| settings_error(path, &error))
 }
 
-fn replace_setting(path: &Path, text: &str, key: &str, value: &str) -> Result<String, WriteError> {
+pub(crate) fn replace_setting(
+    path: &Path,
+    text: &str,
+    key: &str,
+    value: &str,
+) -> Result<String, WriteError> {
     let eol = if text.contains("\r\n") { "\r\n" } else { "\n" };
     edit::apply(text, Edit::Set { key, value }, eol).map_err(|error| settings_error(path, &error))
 }
@@ -320,7 +325,7 @@ fn render_areas(areas: &[String]) -> String {
 
 // shortcut: rollback handles write errors, add a journal if recovery after process
 // termination between file writes is needed.
-fn write_area_changes(changes: &[(PathBuf, String, String)]) -> Result<(), WriteError> {
+pub(crate) fn write_changes(changes: &[(PathBuf, String, String)]) -> Result<(), WriteError> {
     for (index, (path, old, new)) in changes.iter().enumerate() {
         if let Err(error) = write_if_unchanged(path, old, new) {
             let failures: Vec<_> = changes[..index]
@@ -437,7 +442,15 @@ pub(crate) fn quote(s: &str) -> String {
 // shortcut: external editors can write between the final check and rename, use
 // a shared locking protocol if other writers need to coordinate with Tasklode.
 pub(crate) fn write_if_unchanged(path: &Path, expected: &str, new: &str) -> Result<(), WriteError> {
-    let file_err = |e: std::io::Error| WriteError::File(format!("{}: {e}", path.display()));
+    write_settings_file(path, Some(expected), new)
+}
+
+pub(crate) fn write_settings_file(
+    path: &Path,
+    expected: Option<&str>,
+    new: &str,
+) -> Result<(), WriteError> {
+    let file_err = |e: std::io::Error| settings_error(path, &e);
     let tmp = path.with_extension("tasklode-tmp");
     let mut f = fs::OpenOptions::new()
         .write(true)
@@ -447,6 +460,15 @@ pub(crate) fn write_if_unchanged(path: &Path, expected: &str, new: &str) -> Resu
     let write = f.write_all(new.as_bytes()).and_then(|_| f.sync_all());
     drop(f);
     let result = write.map_err(file_err).and_then(|()| {
+        let Some(expected) = expected else {
+            return fs::hard_link(&tmp, path).map_err(|e| {
+                if e.kind() == std::io::ErrorKind::AlreadyExists {
+                    WriteError::Conflict(path.into())
+                } else {
+                    file_err(e)
+                }
+            });
+        };
         match fs::read(path) {
             Ok(current) if current == expected.as_bytes() => {}
             Ok(_) => return Err(WriteError::Conflict(path.into())),
@@ -457,7 +479,7 @@ pub(crate) fn write_if_unchanged(path: &Path, expected: &str, new: &str) -> Resu
         }
         fs::rename(&tmp, path).map_err(file_err)
     });
-    if result.is_err() {
+    if result.is_err() || expected.is_none() {
         let _ = fs::remove_file(&tmp);
     }
     result

@@ -8,14 +8,16 @@ mod fingerprint;
 mod notes;
 mod settings;
 mod tasks;
+mod users;
 
-pub use board::{Board, BoardDef, COLORS, Card, Config, Invalid, Status, User};
+pub use board::{Board, BoardDef, COLORS, Card, Config, Invalid, Status, User, validate_actor};
 pub use edit::{Edit, EditError};
 pub use fingerprint::board_fingerprint;
 pub use settings::{Direction, NewStatus, StatusPatch, WriteError};
 pub use tasks::{
     CardPosition, Created, NewNote, NewTask, TaskDetails, TaskFields, TaskPatch, tag_changes,
 };
+pub use users::{NewUser, UserKind, UserPatch, UserUsage, add_user, list_users, update_user};
 
 /// A task file split into parts that are written back exactly as read.
 #[derive(Debug, Clone, PartialEq, Eq)]

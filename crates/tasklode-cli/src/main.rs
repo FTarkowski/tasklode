@@ -1,5 +1,6 @@
 mod args;
 mod output;
+mod people;
 
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -48,6 +49,7 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
         root,
         board,
         json,
+        actor,
         command,
     } = cli;
     let root = match root {
@@ -66,6 +68,25 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
             }
         }
     };
+    if actor.is_some()
+        && matches!(
+            command,
+            Command::List(_)
+                | Command::Show { .. }
+                | Command::Next { .. }
+                | Command::Validate
+                | Command::Serve { .. }
+                | Command::User(people::People::List)
+        )
+    {
+        return Err(WriteError::Invalid(
+            "--as requires a writing command".into(),
+        ));
+    }
+    if let Command::User(people) = command {
+        people::run(&root, people, json, actor.as_deref())?;
+        return Ok(ExitCode::SUCCESS);
+    }
     if let Command::Serve { port, read_only } = command {
         serve(root, port, read_only, json).map_err(|e| WriteError::File(format!("serve: {e}")))?;
         return Ok(ExitCode::SUCCESS);
@@ -73,7 +94,9 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
     if matches!(command, Command::Validate) {
         return validate(&root, json);
     }
-    let config = Config::load(&root).map_err(WriteError::File)?;
+    let config = Config::load(&root)
+        .map_err(WriteError::File)?
+        .with_actor(&root, actor.as_deref())?;
     let board = board
         .as_deref()
         .or_else(|| config.boards.first().map(|b| b.id.as_str()))
@@ -96,20 +119,86 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
                         .as_ref()
                         .is_none_or(|p| c.priority.as_ref() == Some(p))
             });
-            if json {
+            if let Some(fields) = filter.fields {
+                let fields = output::parse_fields(&fields, false)?;
+                let rows: Vec<_> = board
+                    .cards
+                    .iter()
+                    .map(|card| output::project(&json!(card), &fields))
+                    .collect();
+                if json {
+                    emit(json!(rows))?;
+                } else {
+                    emit(output::projected_table(&rows, &fields))?;
+                }
+            } else if json {
                 emit(json!(board.cards))?;
             } else {
                 emit(output::table(&board.cards))?;
             }
         }
-        Command::Show { id } => {
+        Command::Show {
+            id,
+            fields,
+            body_only,
+        } => {
+            let fields = fields
+                .as_deref()
+                .map(|value| output::parse_fields(value, true))
+                .transpose()?;
             let id = active_id(&id)?;
             let task = config.task_details(&root, board, &id)?;
-            if json {
-                emit(json!(task))?;
-            } else {
-                emit(output::details(&task))?;
+            output::show(&task, json, fields.as_deref(), body_only)?;
+        }
+        Command::Next { assignee, status } => {
+            let board_data = config
+                .load_board(&root, board)
+                .ok_or_else(|| WriteError::NotFound(format!("no board `{board}`")))?;
+            for id in &status {
+                if !config.statuses.iter().any(|column| column.id == *id) {
+                    return Err(WriteError::Invalid(format!("unknown status `{id}`")));
+                }
             }
+            let eligible: Vec<_> = if status.is_empty() {
+                config
+                    .statuses
+                    .iter()
+                    .map(|column| &column.id)
+                    .find(|id| !config.done_statuses.contains(id))
+                    .into_iter()
+                    .collect()
+            } else {
+                status
+                    .iter()
+                    .filter(|id| !config.done_statuses.contains(id))
+                    .collect()
+            };
+            let task = board_data
+                .cards
+                .iter()
+                .filter(|card| {
+                    assignee
+                        .as_ref()
+                        .is_none_or(|id| card.assignees.contains(id))
+                })
+                .filter_map(|card| {
+                    let column = eligible.iter().position(|id| **id == card.status)?;
+                    let priority = config
+                        .priorities
+                        .iter()
+                        .position(|value| Some(value) == card.priority.as_ref());
+                    Some(((column, priority.unwrap_or(usize::MAX)), card))
+                })
+                // The board already orders ties within a column by rank, then ID.
+                .min_by_key(|(key, _)| *key)
+                .map(|(_, card)| card)
+                .ok_or_else(|| WriteError::NotFound("no task".into()))?;
+            output::show(
+                &config.task_details(&root, board, &task.id)?,
+                json,
+                None,
+                false,
+            )?;
         }
         Command::New(new) => {
             let task = NewTask {
@@ -202,7 +291,7 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
                 emit(output::single_line(&format!("{id}: restored to {status}")))?;
             }
         }
-        Command::Serve { .. } | Command::Validate => unreachable!(),
+        Command::Serve { .. } | Command::Validate | Command::User(_) => unreachable!(),
     }
     Ok(ExitCode::SUCCESS)
 }
