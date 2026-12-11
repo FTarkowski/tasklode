@@ -13,7 +13,7 @@
 
 </div>
 
-> **Status:** MVP in progress. The board, the CLI and the file format work today; releases, git sync and the MCP server come next. See the [roadmap](docs/roadmap.md).
+> **Status:** MVP in progress. The board, the CLI and the file format work today. Next up: pointing Tasklode at the folder where your notes already live and working on them in place, then releases, git sync and the MCP server. See the [roadmap](docs/roadmap.md).
 
 ## Why
 
@@ -73,7 +73,7 @@ git clone https://github.com/FTarkowski/tasklode && cd tasklode
 cargo install --path crates/tasklode-cli
 ```
 
-Try it on the example board, or run it in your own repository with a `.tasklode/` folder:
+Try it on the example board. Using it on your own notes in place (`tasklode init`) is the next item on the roadmap; until then a repository needs a `.tasklode/config.yml` like the one in `examples/demo`:
 
 ```bash
 tasklode serve --root examples/demo      # open http://127.0.0.1:4280

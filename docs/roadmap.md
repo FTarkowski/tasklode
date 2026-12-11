@@ -43,6 +43,17 @@
 
 **Exit criteria:** daily use on one real board for 2 weeks without data loss; round-trip corpus green; no file changed except the edited fields.
 
+## Next — work on your existing files in place (top priority)
+
+Point Tasklode at the folder where your task notes already live (for example `docs/todo`) and work on those files where they are: nothing is copied or moved.
+
+- [ ] `tasklode init [--board <folder>]` creates `.tasklode/config.yml` pointing at an existing folder
+- [ ] Notes without `type: task` in a board folder are skipped quietly; only broken task files are reported
+- [ ] Board folders must stay inside the repository (no `..`, no absolute paths)
+- [ ] Settings → Boards: add a board, choose its folder, rename, remove (files are never deleted)
+- [ ] `tasklode adopt <folder> [--dry-run]` adds the missing fields (`type`, `id`, `created`, status) to existing notes with line edits only
+- [ ] Docs: decision record (files stay in place), README getting started with `init`, agent procedure for adopting a repository
+
 ## v1 — git sync and agents
 
 - [ ] Operation queue (move, edit, assign, note) used by every interface
@@ -70,7 +81,7 @@
 
 - UI translations (language switcher)
 - View options: alternative board column grouping, swimlanes, table grouping, multi-field sorting, numeric column totals, quick filters by field values, and saved named views
-- Adapters: adopt existing Obsidian/OKF vaults in place; import from GitHub Issues, Backlog.md, YAML/CSV
+- Field mapping for adopted notes beyond the status (`owner` → `assignees`, …); import from GitHub Issues, Backlog.md, YAML/CSV
 - Timeline / roadmap view, weekly report generation
 - Dependencies graph (`blocked_by`), critical path
 - Desktop app (Tauri) using the same core
