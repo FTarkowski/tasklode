@@ -108,6 +108,10 @@ export class RequestError extends Error {
 async function request(path: string, options: RequestInit): Promise<Response> {
   const response = await fetch(path, options)
 
+  if (response.headers.get('Content-Type')?.startsWith('text/html')) {
+    throw new RequestError(response.status, 'The API returned a web page. Rebuild and restart the Tasklode server, then reload this page.')
+  }
+
   if (!response.ok) {
     const message = (await response.text()).trim()
     throw new RequestError(response.status, message || `Request failed (HTTP ${response.status}).`)
@@ -208,9 +212,6 @@ export async function updateTask(board: string, id: string, patch: TaskPatch): P
 
 export async function copyTask(board: string, id: string, status: string): Promise<CreatedTask> {
   const response = await write(`${taskPath(board, id)}/copy`, 'POST', { status })
-  if (!response.headers.get('Content-Type')?.includes('application/json')) {
-    throw new Error('Task copying requires a matching Tasklode server. Rebuild and restart the server, then reload the page.')
-  }
   return response.json()
 }
 
