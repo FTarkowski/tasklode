@@ -55,9 +55,12 @@ function CardContent({ card, today }: { card: Card; today: string }) {
 
 type CardActivation = (id: string, element: HTMLElement, clickCount: number) => void
 
-function TaskCard({ boardId, locked, card, today, index, highlighted, selected, disabled, placeholder, shift, drop, instructionsId, onActivate }: {
+function TaskCard({ boardId, locked, columns, columnCards, onMove, card, today, index, highlighted, selected, disabled, placeholder, shift, drop, instructionsId, onActivate }: {
   boardId: string
   locked: boolean
+  columns: Column[]
+  columnCards: Card[]
+  onMove: (move: CardMove) => Promise<void>
   card: Card
   today: string
   index: number
@@ -80,6 +83,18 @@ function TaskCard({ boardId, locked, card, today, index, highlighted, selected, 
       setFeedback({ text: error instanceof Error ? error.message : 'The action failed.', error: true })
     }
   }
+
+  const first = columnCards[0]?.id
+  const last = columnCards.at(-1)?.id
+  const moveActions = locked ? [] : [
+    { label: 'Position', actions: [
+      { label: 'Move to top', disabled: disabled || first === card.id, run: () => void onMove({ id: card.id, status: card.status, before: first ?? null }) },
+      { label: 'Move to bottom', disabled: disabled || last === card.id, run: () => void onMove({ id: card.id, status: card.status, before: null }) },
+    ] },
+    { label: 'Move to column', actions: columns.filter(({ id }) => id !== card.status).map(({ id, name }) => ({
+      id, label: name, disabled, run: () => void onMove({ id: card.id, status: id, before: null }),
+    })) },
+  ].filter(({ actions }) => actions.length > 0)
 
   // Keep the source slot in place and let the board render the projected gap.
   const { ref } = useSortable({
@@ -121,6 +136,7 @@ function TaskCard({ boardId, locked, card, today, index, highlighted, selected, 
                 () => navigator.clipboard.writeText(withUrlParam(location.href, 'card', card.id).href), 'Link copied',
               ) },
             ] },
+            ...moveActions,
           ]}>
             <MoreIcon />
           </ActionMenu>
@@ -137,7 +153,7 @@ function TaskCard({ boardId, locked, card, today, index, highlighted, selected, 
 
 function BoardColumn({
   board, column, index, cards, visibleCards, today, highlightedId, selectedId, locked, dragDisabled, previewId, dropIndex,
-  instructionsId, onSaved, onHide, onActivateCard, removalFocus,
+  instructionsId, onSaved, onHide, onMove, onActivateCard, removalFocus,
 }: {
   board: Board
   column: Column
@@ -155,6 +171,7 @@ function BoardColumn({
   onSaved: (createdId?: string) => void
   onActivateCard: CardActivation
   onHide: () => void
+  onMove: (move: CardMove) => Promise<void>
   removalFocus: () => HTMLElement | null
 }) {
   const [openDialog, setDialog] = useState<{ kind: 'edit' | 'task' | 'archive' | 'delete'; trigger: HTMLButtonElement }>()
@@ -254,6 +271,9 @@ function BoardColumn({
             key={card.path}
             boardId={board.id}
             locked={locked}
+            columns={board.columns}
+            columnCards={cards}
+            onMove={onMove}
             card={card}
             today={today}
             index={cardIndex}
@@ -421,6 +441,7 @@ export default function BoardView({
             dropIndex={preview?.position?.status === column.id ? dropSlot(preview.position, preview.origin) : undefined}
             instructionsId={instructionsId}
             onSaved={onSaved}
+            onMove={onMove}
             onActivateCard={activateCard}
             onHide={() => onHide(column.id)}
             removalFocus={removalFocus}
