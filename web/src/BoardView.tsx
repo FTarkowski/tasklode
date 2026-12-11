@@ -16,6 +16,7 @@ import TaskEditor from './TaskEditor.tsx'
 import { boardPlugins, boardSensors, useBoardDrag } from './useBoardDrag.ts'
 
 function CardContent({ card, today }: { card: Card; today: string }) {
+  const number = card.id.match(/-(\d+)$/)?.[1]
   const details = [
     { key: 'assignees', content: card.assignees.join(', ') },
     { key: 'tags', content: card.tags.join(', ') },
@@ -27,8 +28,8 @@ function CardContent({ card, today }: { card: Card; today: string }) {
       <div className="card-heading">
         <span className="card-id">
           <span className="status-dot" aria-hidden="true" />
-          <span>{card.id}</span>
           {card.area && <span className="card-area" title={card.area}>{card.area}</span>}
+          <span className="card-number" title={card.id}>{number ? `#${number}` : card.id}</span>
         </span>
         {card.priority && (
           <span className="priority" data-priority={card.priority}>

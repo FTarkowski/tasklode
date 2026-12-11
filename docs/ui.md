@@ -16,7 +16,7 @@ The board should feel like a calm, dense tool, not a dashboard.
 
 ```
 ┌───────────────────────────────┐
-│ ● TL-42            ▲ high     │  ← status dot, ID, priority (small, muted)
+│ ● Platform #42     ▲ high     │  ← status dot, optional area, task number, priority
 │ Alert when the backup is old  │  ← title, the only prominent text
 │ @coder-bot · backups · Dec 20 │  ← optional line: assignees, tags, due date
 └───────────────────────────────┘
@@ -53,11 +53,11 @@ An "Add column" placeholder follows the last column.
 
 ### Areas
 
-Use **Manage areas** beside the edit lock to add, rename, or delete areas. Renaming updates assigned tasks, including archived tasks. Deleting asks for confirmation and clears the assignment from those tasks. The list is stored under `areas` in `.tasklode/config.yml`. When the list has entries, the task creation and edit forms offer an optional **Area** field. The selected area appears between the ID and the card actions.
+Use **Manage areas** beside the edit lock to add, rename, or delete areas. Renaming updates assigned tasks, including archived tasks. Deleting asks for confirmation and clears the assignment from those tasks. The list is stored under `areas` in `.tasklode/config.yml`. When the list has entries, the task creation and edit forms offer an optional **Area** field. The card shows the selected area followed by the task number, for example `Platform #42`. Without an area it shows `#42`. The full ID remains available on hover and in card details.
 
 ### Card actions and copies
 
-The board card's **⋯** button has a transparent background and a visible keyboard focus ring. It appears beside the ID and optional area on hover or keyboard focus and stays visible on touch. It offers **Open file**, **Copy file path**, **Copy link**, **Copy file**, move actions and **Archive**. Move actions place the card at either end of its column or at the bottom of another column. Archiving asks for confirmation.
+The board card's **⋯** button has a transparent background and a visible keyboard focus ring. It appears beside the task number on hover or keyboard focus and stays visible on touch. It offers **Open file**, **Copy file path**, **Copy link**, **Copy file**, move actions and **Archive**. Move actions place the card at either end of its column or at the bottom of another column. Archiving asks for confirmation.
 
 **Copy file** remembers the source card in the current Board view. **Paste file** in a column's menu creates a new Markdown file in the board folder and gives it that column's status and a fresh ID. The title ends in ` - Copy`, then ` - Copy (2)` and so on when the destination already has the previous title. Each paste copies the current source body, tags, assignees and other task data. The copy has a new creation date and no rank or update timestamp.
 

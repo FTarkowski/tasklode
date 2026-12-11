@@ -657,6 +657,10 @@ button.danger-action {
   text-overflow: ellipsis;
 }
 
+.card-number {
+  flex: none;
+}
+
 .card-id .status-dot {
   inline-size: 5px;
   block-size: 5px;
