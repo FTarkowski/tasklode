@@ -469,6 +469,9 @@ fn open_file(path: &FsPath) -> std::io::Result<()> {
 
 async fn asset(uri: Uri) -> Response {
     let path = uri.path().trim_start_matches('/');
+    if path == "api" || path.starts_with("api/") {
+        return (StatusCode::NOT_FOUND, "API endpoint not found").into_response();
+    }
     let file = Assets::get(path);
     if path == "theme.js" && file.is_none() {
         return (

@@ -200,6 +200,9 @@ export async function updateTask(board: string, id: string, patch: TaskPatch): P
 
 export async function copyTask(board: string, id: string, status: string): Promise<CreatedTask> {
   const response = await write(`${taskPath(board, id)}/copy`, 'POST', { status })
+  if (!response.headers.get('Content-Type')?.includes('application/json')) {
+    throw new Error('Task copying requires a matching Tasklode server. Rebuild and restart the server, then reload the page.')
+  }
   return response.json()
 }
 
