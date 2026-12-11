@@ -1,7 +1,9 @@
 import { useId, useMemo, useRef, useState } from 'react'
 import type { Board } from './api.ts'
-import { formatUpdated, localDate, statusStyle, syncPriorityPulse, taskNumber } from './cardDisplay.ts'
+import { formatUpdated, localDate, taskNumber } from './cardDisplay.ts'
 import { opensCard } from './cardPanel.ts'
+import PriorityMark from './PriorityMark.tsx'
+import StatusMark from './StatusMark.tsx'
 import DueDate from './DueDate.tsx'
 import { createCardFilter } from './filter.ts'
 import { SortIcon } from './icons.tsx'
@@ -115,14 +117,13 @@ export default function TableView({ board, query, sort, hiddenFields, highlighte
                 {!hiddenFields.includes('area') && <td title={card.area ?? undefined}>{card.area}</td>}
                 {!hiddenFields.includes('status') && (
                   <td title={column?.name ?? card.status}>
-                    <span className="status-dot" aria-hidden="true" style={statusStyle(column?.color ?? null)} />
-                    {column?.name ?? card.status}
+                    <StatusMark name={column?.name ?? card.status} color={column?.color} />
                   </td>
                 )}
                 {!hiddenFields.includes('priority') && (
                   <td title={card.priority ?? undefined}>
                     {card.priority && (
-                      <span className="priority" data-priority={card.priority} onAnimationStart={syncPriorityPulse}>{card.priority}</span>
+                      <PriorityMark priority={card.priority} live />
                     )}
                   </td>
                 )}

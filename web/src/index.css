@@ -519,12 +519,6 @@ button:disabled {
   font-variant-numeric: tabular-nums;
 }
 
-.task-table .status-dot {
-  display: inline-block;
-  margin-inline-end: 6px;
-  vertical-align: 1px;
-}
-
 .task-table button {
   inline-size: 100%;
   min-block-size: 31px;
@@ -821,50 +815,56 @@ button.danger-action {
   flex: none;
 }
 
-.card-id .status-dot {
-  inline-size: 5px;
-  block-size: 5px;
-}
-
 .count, .column-description, .card-heading, .card-details, .problems {
   color: var(--muted);
   font-size: 12px;
 }
 
-.priority[data-priority='critical'] {
-  --priority-marker: var(--danger);
-  --priority-pulse-duration: 1.6s;
+.status-mark, .priority-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  vertical-align: middle;
 }
 
-.priority[data-priority='high'] {
-  --priority-marker: var(--warning);
-  --priority-pulse-duration: 2.4s;
+.mark-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.priority[data-priority='critical']::before, .priority[data-priority='high']::before {
-  display: inline-block;
-  margin-inline-end: 4px;
-  border-inline: 3.5px solid transparent;
-  border-block-end: 7px solid var(--priority-marker);
-  filter: drop-shadow(0 0 2px color-mix(in srgb, var(--priority-marker) 35%, transparent));
-  content: '';
+.card-panel-header h2 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .priority[data-priority='critical']::before, .priority[data-priority='high']::before {
-    animation: priority-pulse var(--priority-pulse-duration) ease-in-out infinite;
-  }
+.mark-trigger-value {
+  display: flex;
+  min-inline-size: 0;
 }
 
-@keyframes priority-pulse {
-  0%, 100% {
-    opacity: 0.88;
-    filter: drop-shadow(0 0 1px color-mix(in srgb, var(--priority-marker) 30%, transparent));
-  }
-  50% {
-    opacity: 1;
-    filter: drop-shadow(0 0 3px color-mix(in srgb, var(--priority-marker) 55%, transparent));
-  }
+.assignee-picker.mark-options {
+  max-block-size: min(250px, 40dvh);
+}
+
+.mark-options button {
+  display: flex;
+  align-items: center;
+  min-inline-size: 0;
+  text-align: start;
+  border-color: transparent;
+}
+
+.mark-options [aria-selected='true'] {
+  background: var(--column);
+  border-color: var(--border);
+}
+
+.mark-options button:focus-visible {
+  outline-offset: -2px;
 }
 
 .overdue, .error {
@@ -1375,7 +1375,7 @@ h3.card-panel-title {
   text-align: start;
 }
 
-.assignee-trigger span {
+.assignee-trigger > span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

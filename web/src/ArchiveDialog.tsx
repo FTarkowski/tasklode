@@ -4,6 +4,8 @@ import type { Board, Card } from './api.ts'
 import { formatUpdated, localDate } from './cardDisplay.ts'
 import { createCardFilter } from './filter.ts'
 import { useBackdropDismiss } from './useBackdropDismiss.ts'
+import PriorityMark from './PriorityMark.tsx'
+import StatusMark from './StatusMark.tsx'
 import { t } from './i18n/index.ts'
 
 export default function ArchiveDialog({ board, fingerprint, locked, focusFilter, onRestored }: {
@@ -24,6 +26,7 @@ export default function ArchiveDialog({ board, fingerprint, locked, focusFilter,
   const filterRef = useRef<HTMLInputElement>(null)
   const headingId = useId()
   const boardId = board.id
+  const columns = new Map(board.columns.map((column) => [column.id, column]))
   const matches = open ? cards?.filter(createCardFilter(query, board.columns, localDate())) : undefined
 
   useLayoutEffect(() => {
@@ -120,7 +123,8 @@ export default function ArchiveDialog({ board, fingerprint, locked, focusFilter,
                     <div>
                       <div className="archive-task"><span>{card.id}</span> {card.title}</div>
                       <div className="archive-task-details">
-                        <span>{board.columns.find(({ id }) => id === card.status)?.name ?? card.status}</span>
+                        <StatusMark name={columns.get(card.status)?.name ?? card.status} color={columns.get(card.status)?.color} />
+                        {card.priority && <PriorityMark priority={card.priority} />}
                         {card.updated && (
                           <time dateTime={card.updated} title={card.updated}>{t('archive.archivedAt', { date: formatUpdated(card.updated) })}</time>
                         )}

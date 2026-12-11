@@ -3,6 +3,10 @@ import type { KeyboardEvent, ReactNode } from 'react'
 import { addNote, archiveTask, getTask, openTaskFile, RequestError, updateTask } from './api.ts'
 import type { Board, TaskDetails, TaskFields, TaskPatch } from './api.ts'
 import ActionMenu from './ActionMenu.tsx'
+import MarkPicker from './MarkPicker.tsx'
+import PriorityMark from './PriorityMark.tsx'
+import PriorityPicker from './PriorityPicker.tsx'
+import StatusMark from './StatusMark.tsx'
 import AssigneePicker from './AssigneePicker.tsx'
 import { useBackdropDismiss } from './useBackdropDismiss.ts'
 import { bodyPatch, editDraft, fieldPatch, withUrlParam } from './cardPanel.ts'
@@ -99,6 +103,7 @@ export default function CardPanel({
   const [confirmClose, setConfirmClose] = useState(false)
   const [copyStatus, setCopyStatus] = useState<{ text: string } | null>(null)
   const task = draft?.base ?? result?.task
+  const column = board.columns.find(({ id }) => id === task?.status)
   const path = result?.task?.path
   const missing = result?.missing === true
   const diskVersion = result?.task?.version
@@ -220,7 +225,7 @@ export default function CardPanel({
       onKeyDown={keepFocus}
     >
       <header className="card-panel-header">
-        <h2 id={headingId}>{id}</h2>
+        <h2 id={headingId}>{task && <StatusMark name={column?.name ?? task.status} color={column?.color} dotOnly />}{id}</h2>
         <div className="card-panel-path">
           {path && <span className="card-file-path" title={path}>{path}</span>}
           {copyStatus && <span className="card-copy-status" role="status">{copyStatus.text}</span>}
@@ -373,6 +378,8 @@ function CardDetails({ task, board, locked, disabled, body, onBodyChange, title,
     if (failure?.field === field && !stale) return <small className="card-field-feedback editor-error" role="alert">{failure.message}</small>
   }
 
+  const column = board.columns.find(({ id }) => id === task.status)
+
   function addTag() {
     const next = tag.trim()
     if (!next) return
@@ -410,10 +417,11 @@ function CardDetails({ task, board, locked, disabled, body, onBodyChange, title,
         )}
         <div className="card-properties">
           <Property label={t('field.status')}>
-            {locked ? board.columns.find(({ id }) => id === task.status)?.name ?? task.status : (
-              <select aria-label={t('field.status')} value={task.status} onChange={(event) => saveField('status', event.target.value)}>
-                {board.columns.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
-              </select>
+            {locked ? <StatusMark name={column?.name ?? task.status} color={column?.color} /> : (
+              <MarkPicker label={t('field.status')} value={task.status} onChange={(value) => saveField('status', value)}
+                options={board.columns.map(({ id, name, color }) => ({
+                  value: id, label: name, mark: <StatusMark name={name} color={color} />,
+                }))} />
             )}
             {feedback('status')}
           </Property>
@@ -430,25 +438,21 @@ function CardDetails({ task, board, locked, disabled, body, onBodyChange, title,
             </Property>
           )}
           <Property label={t('field.priority')}>
-            {locked ? task.priority ?? t('common.none') : (
-              <select aria-label={t('field.priority')} value={task.priority ?? ''} onChange={(event) => saveField('priority', event.target.value || null)}>
-                <option value="">{t('common.none')}</option>
-                {task.priority && !board.priorities.includes(task.priority) && <option value={task.priority}>{task.priority}</option>}
-                {board.priorities.map((priority) => <option key={priority} value={priority}>{priority}</option>)}
-              </select>
+            {locked ? (task.priority ? <PriorityMark priority={task.priority} /> : t('common.none')) : (
+              <PriorityPicker priorities={board.priorities} value={task.priority ?? ''} onChange={(value) => saveField('priority', value || null)} />
             )}
             {feedback('priority')}
           </Property>
           <Property label={t('field.assignees')}>
-            {locked || board.users.length === 0 ? task.assignees.join(', ') || t('common.none') : (
+            {locked ? task.assignees.join(', ') || t('common.none') : (
               <AssigneePicker value={task.assignees.join(', ') || t('common.none')}>
-                {board.users.map(({ id }) => (
+                {board.users.map(({ id, name }) => (
                   <label key={id}>
                     <input type="checkbox" checked={task.assignees.includes(id)} onChange={(event) => {
                       const assignees = event.target.checked ? [...task.assignees, id] : task.assignees.filter((user) => user !== id)
                       saveField('assignees', assignees)
                     }} />
-                    {id}
+                    {name ? t('people.nameWithId', { name, id }) : id}
                   </label>
                 ))}
               </AssigneePicker>

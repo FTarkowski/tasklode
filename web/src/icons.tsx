@@ -74,3 +74,9 @@ export function ChevronDownIcon() {
 export function CloseIcon() {
   return <Icon><path d="m4 4 8 8m0-8-8 8" /></Icon>
 }
+
+export function PersonIcon({ agent }: { agent: boolean }) {
+  return agent
+    ? <Icon><rect x="2.5" y="5" width="11" height="8" rx="2" /><path d="M8 5V2.5M5.5 9h.01m5 0h.01" /></Icon>
+    : <Icon><circle cx="8" cy="5" r="2.5" /><path d="M3 13v-1a3 3 0 0 1 3-3h4a3 3 0 0 1 3 3v1" /></Icon>
+}

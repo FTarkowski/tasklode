@@ -1,0 +1,46 @@
+.area-list.people-list li {
+  display: flex;
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+
+.people-identity {
+  display: flex;
+  flex: 1 1 12rem;
+  align-items: center;
+  gap: 6px;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.people-kind, .people-count {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.people-kind {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 3px;
+  padding-inline: 5px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
+.people-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.manage-people-link {
+  text-align: start;
+  text-decoration: underline;
+}
+
+.people-error {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}

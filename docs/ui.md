@@ -16,13 +16,19 @@ The board should feel like a calm, dense tool, not a dashboard.
 
 ```
 ┌───────────────────────────────┐
-│ ● Platform #42     ▲ high     │  ← status dot, optional area, task number, priority
+│ ● To do Platform #42  ▲ high  │  ← status, optional area, task number, priority
 │ Alert when the backup is old  │  ← title, the only prominent text
 │ @coder-bot · backups · Dec 20 │  ← optional line: assignees, tags, due date
 └───────────────────────────────┘
 ```
 
 Cards reserve two lines for the title and one line for optional details, so cards have equal height. Longer titles and details are truncated with the full text available on hover.
+
+### Visual standard
+
+Use `StatusMark` for a status. It pairs a dot in the column color with the column name. In the edit-window header the dot comes before the ID and the status name is available to assistive technology.
+
+Use `PriorityMark` for a priority. High and critical pair their names with a triangle in the priority color. Other priorities use their names alone. Reuse these components everywhere in new UI, including the selected value and the options in a field.
 
 Cards and table rows display `#42` and show the full task ID `TL-42` on hover. The edit window and **Copy ID** use the full ID.
 
@@ -34,7 +40,7 @@ From a 360 px phone to a wide desktop. Columns keep their width and snap while s
 
 Light and quick: 120–200 ms ease-out transitions on hover and focus (at most a 1 px lift), fade/slide for popovers and lists, a short staggered fade-in of cards, and smooth theme changes. The card editor fades in and moves slightly into place while the backdrop dims. Dropdowns open over the surrounding UI without changing its layout. Everything non-essential is off with `prefers-reduced-motion`.
 
-The priority triangles for `high` and `critical` use a soft yellow or red pulse on cards and in the table. With reduced motion, the triangles keep a faint static glow.
+On cards and in the table, a halo expands from steady high and critical priority triangles every 2.4 and 1.6 seconds, respectively. All marks of the same priority stay in phase. With reduced motion, and in the editor and its options, the triangle has a faint static glow.
 
 ### Controls
 
@@ -59,11 +65,15 @@ An "Add column" placeholder follows the last column.
 
 Use **Manage areas** beside the edit lock to add, rename, or delete areas. Renaming updates assigned tasks, including archived tasks. Deleting asks for confirmation and clears the assignment from those tasks. The list is stored under `areas` in `.tasklode/config.yml`. When the list has entries, the task creation and edit forms offer an optional **Area** field. The card shows the selected area followed by the task number, for example `Platform #42`. Without an area it shows `#42`. The full ID remains available on hover and in card details.
 
+### People
+
+**Manage people** sits beside **Manage areas** and is also available at the bottom of the assignee picker. The dialog lists registered IDs, optional display names, kind badges and the number of tasks assigned to each person across all boards, including archived tasks. Add a person, edit their name or kind, or change their ID after reviewing the assignment count. Removing someone with assignments asks for confirmation before clearing them. The registry lives in `.tasklode/users.yml`.
+
 ### Card actions and copies
 
 The board card's **⋯** button has a transparent background and a visible keyboard focus ring. It appears beside the task number on hover or keyboard focus and stays visible on touch. **Edit** is first and shows the Enter shortcut. It opens the same window as a double-click and opens it in view-only mode when editing is locked. The menu also offers **Open file**, **Copy file path**, **Copy link**, **Copy file**, move actions and **Archive**. Move actions place the card at either end of its column or at the bottom of another column. Archiving asks for confirmation.
 
-**Copy file** remembers the source card in the current Board view. **Paste file** in a column's menu creates a new Markdown file in the board folder and gives it that column's status and a fresh ID. The title ends in ` - Copy`, then ` - Copy (2)` and so on when the destination already has the previous title. Each paste copies the current source body, tags, assignees and other task data. The copy has a new creation date and no rank or update timestamp.
+**Copy file** remembers the source card in the current Board view. **Paste file** in a column's menu creates a new Markdown file in the board folder and gives it that column's status and a fresh ID. The title ends in ` - Copy`, then ` - Copy (2)` and so on when the destination already has the previous title. Each paste copies the current source body, tags, assignees and other task data. The copy starts with a new creation date and no rank, update timestamp or attribution.
 
 **Ctrl+C** copies the selected card. **Ctrl+V** pastes into the column under the pointer or the focused column. Text selections and text fields keep their usual clipboard shortcuts.
 
@@ -97,7 +107,7 @@ The URL uses `?view=table` for Table and omits the view parameter for Board. Wit
 
 ### Archived tasks
 
-When the board has archived tasks, **Archived** beside the view tabs shows their count. It opens a filterable dialog with task IDs, titles, statuses, and the archive date when `updated` is available. **Restore** closes the dialog and returns the task to its original column. Click the backdrop to close the archive. The restored task briefly highlights in the current view when visible. With editing locked or the server in read-only mode, the archive remains available for browsing.
+When the board has archived tasks, **Archived** beside the view tabs shows their count. It opens a filterable dialog with task IDs, titles, statuses, priorities, and the archive date when `updated` is available. **Restore** closes the dialog and returns the task to its original column. Click the backdrop to close the archive. The restored task briefly highlights in the current view when visible. With editing locked or the server in read-only mode, the archive remains available for browsing.
 
 ### Edit window
 

@@ -6,6 +6,7 @@ import ActionMenu from './ActionMenu.tsx'
 import ArchiveDialog from './ArchiveDialog.tsx'
 import BoardView from './BoardView.tsx'
 import CardPanel from './CardPanel.tsx'
+import PeopleManager from './PeopleManager.tsx'
 import AreaManager from './AreaManager.tsx'
 import GitPanel from './GitPanel.tsx'
 import { withUrlParam } from './cardPanel.ts'
@@ -15,6 +16,7 @@ import { deferReload, retryDelay } from './liveReload.ts'
 import { parseTableSort } from './tableSort.ts'
 import type { TableSort } from './tableSort.ts'
 import TableView from './TableView.tsx'
+import StatusMark from './StatusMark.tsx'
 import ViewOptions from './ViewOptions.tsx'
 import ViewTabs from './ViewTabs.tsx'
 import type { View } from './ViewTabs.tsx'
@@ -156,6 +158,7 @@ export default function App() {
   const [offline, setOffline] = useState(false)
   const [gitRefresh, setGitRefresh] = useState(0)
   const dragging = useRef(false)
+  const [peopleTrigger, setPeopleTrigger] = useState<HTMLButtonElement>()
   const [areaTrigger, setAreaTrigger] = useState<HTMLButtonElement>()
   const [editLocked, setEditLocked] = useState(storedEditLock)
   const [pendingMove, setPendingMove] = useState<{ boardId: string; move: CardMove } | null>(null)
@@ -479,6 +482,13 @@ export default function App() {
                 return { ...previous, board: { ...board, areas, cards } }
               })} />
           )}
+          <button type="button" aria-haspopup="dialog" disabled={!board || locked || offline}
+            onClick={(event) => setPeopleTrigger(event.currentTarget)}>
+            {t('people.manage')}
+          </button>
+          {peopleTrigger && board && !locked && (
+            <PeopleManager trigger={peopleTrigger} onClose={() => setPeopleTrigger(undefined)} />
+          )}
           {locked && <span className="toolbar-status">{readOnly ? t('lock.readOnly') : t('lock.locked')}</span>}
           {offline && <span className="toolbar-status" role="status">{t('app.offline')}</span>}
           {hiddenColumns.length > 0 && (
@@ -487,9 +497,10 @@ export default function App() {
               className="hidden-columns-toggle"
               groups={[{
                 label: t('column.menu.show'),
-                actions: hiddenColumns.map(({ id, name }) => ({
+                actions: hiddenColumns.map(({ id, name, color }) => ({
                   id,
                   label: name,
+                  content: <StatusMark name={name} color={color} />,
                   run: () => updateHidden(id, false),
                 })),
               }]}

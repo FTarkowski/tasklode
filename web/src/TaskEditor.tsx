@@ -1,6 +1,8 @@
+import { useState } from 'react'
 import { createTask } from './api.ts'
 import type { Board, BoardColumn } from './api.ts'
 import AssigneePicker from './AssigneePicker.tsx'
+import PriorityPicker from './PriorityPicker.tsx'
 import EditorDialog from './EditorDialog.tsx'
 import { t } from './i18n/index.ts'
 
@@ -13,11 +15,12 @@ export default function TaskEditor({
   onCreated: (id: string) => void
   onClose: () => void
 }) {
+  const [priority, setPriority] = useState('')
+
   async function save(data: FormData) {
     const title = String(data.get('title')).trim()
     if (!title) throw new Error(t('task.titleRequired'))
 
-    const priority = data.get('priority')?.toString()
     const area = data.get('area')?.toString()
     const assignees = data.getAll('assignees').map(String)
     const tags = String(data.get('tags')).split(',').map((tag) => tag.trim()).filter(Boolean)
@@ -59,24 +62,19 @@ export default function TaskEditor({
         </label>
       )}
       {board.priorities.length > 0 && (
-        <label className="editor-field">
-          {t('field.priority')}
-          <select name="priority" defaultValue="">
-            <option value="">{t('common.none')}</option>
-            {board.priorities.map((priority) => <option key={priority} value={priority}>{priority}</option>)}
-          </select>
-        </label>
-      )}
-      {board.users.length > 0 && (
         <fieldset>
-          <legend>{t('field.assignees')}</legend>
-          <AssigneePicker>
-            {board.users.map(({ id }) => (
-              <label key={id}><input type="checkbox" name="assignees" value={id} />{id}</label>
-            ))}
-          </AssigneePicker>
+          <legend>{t('field.priority')}</legend>
+          <PriorityPicker priorities={board.priorities} value={priority} onChange={setPriority} />
         </fieldset>
       )}
+      <fieldset>
+        <legend>{t('field.assignees')}</legend>
+        <AssigneePicker>
+          {board.users.map(({ id, name }) => (
+            <label key={id}><input type="checkbox" name="assignees" value={id} />{name ? t('people.nameWithId', { name, id }) : id}</label>
+          ))}
+        </AssigneePicker>
+      </fieldset>
       <label className="editor-field">
         {t('field.tags')}
         <input name="tags" placeholder={t('task.tagsHint')} />

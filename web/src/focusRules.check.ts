@@ -19,7 +19,8 @@ for (const name of readdirSync(src).filter((file) => file.endsWith('.tsx'))) {
     if (!tabindex) continue
     const after = tag.slice(tabindex.index + tabindex[0].length).split(/(?<!=)>/)[0]
     const attributes = tag.slice(0, tabindex.index) + after
-    if (/\srole=["']menuitem["']/.test(attributes)) continue
+    // Menu items and listbox options are keyboard destinations with visible focus.
+    if (/\srole=["'](?:menuitem|option)["']/.test(attributes)) continue
     const classes = /\sclassName=["']([^"']+)["']/.exec(attributes)?.[1].split(/\s+/).filter(Boolean)
     if (classes?.includes('editor-error') && /\srole=["']alert["']/.test(attributes)) continue
     if (!classes?.length) throw new Error(`${name}: tabIndex={-1} needs a className with a focus rule`)

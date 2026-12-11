@@ -4,6 +4,7 @@ import type { KeyboardEvent, ReactNode } from 'react'
 interface MenuAction {
   id?: string
   label: string
+  content?: ReactNode
   shortcut?: string
   run: (trigger: HTMLButtonElement) => void
   disabled?: boolean
@@ -132,7 +133,7 @@ export default function ActionMenu({
         {groups.map(({ label: groupLabel, actions }) => (
           <div className="menu-group" key={groupLabel ?? label} role="group" aria-label={groupLabel}>
             {groupLabel && <div className="menu-label" aria-hidden="true">{groupLabel}</div>}
-            {actions.map(({ id, label: actionLabel, shortcut, run, disabled, danger }) => (
+            {actions.map(({ id, label: actionLabel, content, shortcut, run, disabled, danger }) => (
               <button
                 key={id ?? actionLabel}
                 className={danger ? 'danger-action' : undefined}
@@ -147,7 +148,7 @@ export default function ActionMenu({
                 }}
               >
                 {shortcut && <kbd aria-hidden="true">{shortcut}</kbd>}
-                {actionLabel}
+                {content ?? actionLabel}
               </button>
             ))}
           </div>

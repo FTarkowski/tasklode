@@ -4,7 +4,7 @@ import { useBackdropDismiss } from './useBackdropDismiss.ts'
 import { t } from './i18n/index.ts'
 
 export default function EditorDialog({
-  trigger, title, submitLabel, pendingLabel, danger, description, children, onSubmit, onClose, afterSubmitFocus,
+  trigger, title, submitLabel, pendingLabel, danger, description, children, onSubmit, onClose, afterSubmitFocus, submitDisabled,
 }: {
   trigger: HTMLButtonElement
   title: string
@@ -15,6 +15,7 @@ export default function EditorDialog({
   children?: ReactNode
   onSubmit: (data: FormData) => Promise<void>
   onClose: () => void
+  submitDisabled?: boolean
   afterSubmitFocus?: () => HTMLElement | null
 }) {
   const [saving, setSaving] = useState(false)
@@ -60,7 +61,8 @@ export default function EditorDialog({
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (saving) return
+    event.stopPropagation()
+    if (saving || submitDisabled) return
 
     const data = new FormData(event.currentTarget)
     setSaving(true)
@@ -84,6 +86,7 @@ export default function EditorDialog({
       {...backdropDismiss}
       onCancel={(event) => {
         event.preventDefault()
+        event.stopPropagation()
         if (!saving) close()
       }}
     >
@@ -94,7 +97,7 @@ export default function EditorDialog({
         {error && <p ref={errorRef} className="editor-error" role="alert" tabIndex={-1}>{error}</p>}
         <div className="editor-actions">
           <button type="button" disabled={saving} data-initial-focus={!children || undefined} onClick={() => close()}>{t('common.cancel')}</button>
-          <button className={danger ? 'danger-action' : 'save-column'} type="submit" disabled={saving}>
+          <button className={danger ? 'danger-action' : 'save-column'} type="submit" disabled={saving || submitDisabled}>
             {saving ? pendingLabel : submitLabel}
           </button>
         </div>

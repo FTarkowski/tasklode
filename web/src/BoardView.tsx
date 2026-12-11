@@ -4,7 +4,7 @@ import { useSortable } from '@dnd-kit/react/sortable'
 import { archiveColumn, archiveTask, copyTask, deleteStatus, moveStatus, openTaskFile } from './api.ts'
 import type { Board, BoardColumn as Column, Card, CardMove, MoveDirection } from './api.ts'
 import ActionMenu from './ActionMenu.tsx'
-import { localDate, statusStyle, syncPriorityPulse, taskNumber } from './cardDisplay.ts'
+import { localDate, taskNumber } from './cardDisplay.ts'
 import { dropSlot, resolveCardMove } from './cardMove.ts'
 import { opensCard, withUrlParam } from './cardPanel.ts'
 import ColumnEditor from './ColumnEditor.tsx'
@@ -12,11 +12,13 @@ import DueDate from './DueDate.tsx'
 import EditorDialog from './EditorDialog.tsx'
 import { createCardFilter } from './filter.ts'
 import { MoreIcon, PlusIcon } from './icons.tsx'
+import PriorityMark from './PriorityMark.tsx'
+import StatusMark from './StatusMark.tsx'
 import TaskEditor from './TaskEditor.tsx'
 import { boardPlugins, boardSensors, useBoardDrag } from './useBoardDrag.ts'
 import { t } from './i18n/index.ts'
 
-function CardContent({ card, today, hiddenFields }: { card: Card; today: string; hiddenFields: string[] }) {
+function CardContent({ card, column, today, hiddenFields }: { card: Card; column?: Column; today: string; hiddenFields: string[] }) {
   const details = [
     { key: 'assignees', content: card.assignees.join(', ') },
     { key: 'tags', content: card.tags.join(', ') },
@@ -27,15 +29,12 @@ function CardContent({ card, today, hiddenFields }: { card: Card; today: string;
     <>
       <div className="card-heading">
         <span className="card-id">
-          <span className="status-dot" aria-hidden="true" />
+          <StatusMark name={column?.name ?? card.status} color={column?.color} />
           {card.area && !hiddenFields.includes('area') && <span className="card-area" title={card.area}>{card.area}</span>}
           <span className="card-number" title={card.id}>{taskNumber(card.id)}</span>
         </span>
         {card.priority && !hiddenFields.includes('priority') && (
-          <span className="priority" data-priority={card.priority} onAnimationStart={syncPriorityPulse}>
-            <span className="visually-hidden">{t('card.priority', { priority: card.priority })}</span>
-            <span aria-hidden="true">{card.priority}</span>
-          </span>
+          <PriorityMark priority={card.priority} live announce />
         )}
       </div>
       <h3 title={card.title}>{card.title}</h3>
@@ -112,8 +111,8 @@ function TaskCard({ boardId, locked, columns, columnCards, onMove, onArchived, o
       { label: t('card.menu.moveTop'), disabled: disabled || first === card.id, run: () => void onMove({ id: card.id, status: card.status, before: first ?? null }) },
       { label: t('card.menu.moveBottom'), disabled: disabled || last === card.id, run: () => void onMove({ id: card.id, status: card.status, before: null }) },
     ] },
-    { label: t('card.menu.moveColumn'), actions: columns.filter(({ id }) => id !== card.status).map(({ id, name }) => ({
-      id, label: name, disabled, run: () => void onMove({ id: card.id, status: id, before: null }),
+    { label: t('card.menu.moveColumn'), actions: columns.filter(({ id }) => id !== card.status).map(({ id, name, color }) => ({
+      id, label: name, content: <StatusMark name={name} color={color} />, disabled, run: () => void onMove({ id: card.id, status: id, before: null }),
     })) },
   ].filter(({ actions }) => actions.length > 0)
 
@@ -145,7 +144,7 @@ function TaskCard({ boardId, locked, columns, columnCards, onMove, onArchived, o
         data-placeholder={placeholder}
         data-selected={selected}
       >
-        <CardContent card={card} today={today} hiddenFields={hiddenFields} />
+        <CardContent card={card} column={columns.find(({ id }) => id === card.status)} today={today} hiddenFields={hiddenFields} />
       </div>
       {!placeholder && (
         <div className="card-actions">
@@ -234,11 +233,10 @@ function BoardColumn({
   }
 
   return (
-    <section className="column" data-column-id={column.id} tabIndex={-1} aria-label={name} style={statusStyle(column.color)}>
+    <section className="column" data-column-id={column.id} tabIndex={-1} aria-label={name}>
       <header className="column-heading">
         <div className="column-title">
-          <span className="status-dot" aria-hidden="true" />
-          <h2 title={name}>{name}</h2>
+          <h2><StatusMark name={name} color={column.color} /></h2>
           <span className={overLimit ? 'count over-limit' : 'count'}>
             <span aria-hidden="true">{count}{limit !== null && `/${limit}`}</span>
             <span className="visually-hidden">
@@ -563,8 +561,8 @@ export default function BoardView({
       )}
       <DragOverlay className="drag-overlay" dropAnimation={null}>
         {draggedCard && (
-          <div className="card drag-copy" aria-hidden="true" style={statusStyle(draggedColumn?.color ?? null)}>
-            <CardContent card={draggedCard} today={today} hiddenFields={hiddenFields} />
+          <div className="card drag-copy" aria-hidden="true">
+            <CardContent card={draggedCard} column={draggedColumn ?? undefined} today={today} hiddenFields={hiddenFields} />
           </div>
         )}
       </DragOverlay>

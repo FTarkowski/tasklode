@@ -73,6 +73,11 @@ export type MoveDirection = 'left' | 'right'
 export interface BoardUser {
   id: string
   kind: 'human' | 'agent'
+  name?: string | null
+}
+
+export interface PersonUsage extends BoardUser {
+  task_count: number
 }
 
 export interface NewTask {
@@ -196,6 +201,22 @@ export async function changeArea(name: string, replacement: string | null): Prom
   return response.json()
 }
 
+export function getPeople(signal: AbortSignal): Promise<PersonUsage[]> {
+  return getJson('/api/users', signal)
+}
+
+export async function addPerson(person: BoardUser): Promise<void> {
+  await write('/api/users', 'POST', person)
+}
+
+export async function changePerson(id: string, patch: { id: string } | { name: string | null; kind: BoardUser['kind'] }): Promise<void> {
+  await write(`/api/users/${encodeURIComponent(id)}`, 'PATCH', patch)
+}
+
+export async function removePerson(id: string, clear: boolean): Promise<void> {
+  await write(`/api/users/${encodeURIComponent(id)}?clear=${clear}`, 'DELETE')
+}
+
 export async function createStatus(status: NewStatus): Promise<void> {
   await write('/api/statuses', 'POST', status)
 }
@@ -230,6 +251,7 @@ export function getTask(board: string, id: string, signal?: AbortSignal): Promis
   return getJson(taskPath(board, id), signal)
 }
 
+// shortcut: the UI leaves task writes unattributed, pass the active person when the UI has an identity.
 export async function updateTask(board: string, id: string, patch: TaskPatch): Promise<TaskDetails> {
   const response = await write(taskPath(board, id), 'PATCH', patch)
   return response.json()

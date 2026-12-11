@@ -1,0 +1,43 @@
+.priority-mark[data-priority='critical'] {
+  --priority-color: var(--danger);
+  --ripple-period: 1.6s;
+}
+
+.priority-mark[data-priority='high'] {
+  --priority-color: var(--warning);
+  --ripple-period: 2.4s;
+}
+
+.priority-symbol {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  inline-size: 18px;
+  block-size: 18px;
+  overflow: clip;
+}
+
+.priority-symbol::before {
+  z-index: 1;
+  border-inline: 3.5px solid transparent;
+  border-block-end: 7px solid var(--priority-color);
+  filter: drop-shadow(0 0 2px color-mix(in srgb, var(--priority-color) 35%, transparent));
+  content: '';
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .priority-mark[data-live] .priority-symbol::after {
+    position: absolute;
+    inset: 5px;
+    border: 1px solid var(--priority-color);
+    border-radius: 50%;
+    content: '';
+    animation: priority-ripple var(--ripple-period) ease-out infinite;
+  }
+}
+
+@keyframes priority-ripple {
+  from { transform: scale(1); opacity: 0.5; }
+  to { transform: scale(2.2); opacity: 0; }
+}
