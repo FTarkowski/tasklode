@@ -54,6 +54,15 @@ pub enum Command {
     /// Edit specific fields or replace the Markdown body
     #[command(after_help = "Example: tasklode edit TL-2 --no-priority --add-tag tested")]
     Edit(Edit),
+    /// Append a dated note to an active task
+    #[command(after_help = "Example: tasklode note TL-2 'Checked the logs' --author @anna")]
+    Note {
+        id: String,
+        text: String,
+        /// Author ID from users.yml (default: first human or @me)
+        #[arg(long)]
+        author: Option<String>,
+    },
     /// Archive a task in place
     #[command(after_help = "Example: tasklode archive TL-1")]
     Archive { id: String },

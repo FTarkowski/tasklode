@@ -268,6 +268,77 @@ h1, h2, h3 {
   max-inline-size: 100%;
 }
 
+.git-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.git-trigger .status-dot {
+  --status: var(--warning);
+}
+
+.git-branch {
+  max-inline-size: 13ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.git-counts {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.git-panel {
+  position: fixed;
+  position-area: block-end span-inline-start;
+  position-try-fallbacks: flip-inline, flip-block;
+  inline-size: min(320px, calc(100vw - 24px));
+  max-block-size: min(26rem, 75dvh);
+  margin: 4px 0;
+  padding: 10px 12px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--card);
+  color: var(--text);
+  font-size: 12px;
+}
+
+.git-panel h2 { font-size: 14px; }
+.git-panel h3 { margin-block: 10px 3px; font-size: inherit; }
+.git-panel p { margin-block: 3px; }
+.git-commit-meta { color: var(--muted); }
+
+.git-files {
+  max-block-size: 9rem;
+  margin: 0;
+  padding-inline-start: 1.3em;
+  overflow: auto;
+  white-space: pre-wrap;
+}
+
+.git-commit-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 6px;
+  margin-block-start: 10px;
+}
+
+.git-commit-form label { grid-column: 1 / -1; }
+
+.git-commit-form input {
+  min-inline-size: 0;
+  padding: 4px 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--column);
+  color: var(--text);
+  font: inherit;
+}
+
 button, select {
   min-block-size: 28px;
   min-inline-size: 0;
@@ -754,20 +825,38 @@ button.danger-action {
 
 .priority[data-priority='critical'] {
   --priority-marker: var(--danger);
+  --priority-pulse-duration: 1.6s;
 }
 
 .priority[data-priority='high'] {
   --priority-marker: var(--warning);
+  --priority-pulse-duration: 2.4s;
 }
 
 .priority[data-priority='critical']::before, .priority[data-priority='high']::before {
   display: inline-block;
-  inline-size: 7px;
-  block-size: 7px;
   margin-inline-end: 4px;
-  background: var(--priority-marker);
-  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+  border-inline: 3.5px solid transparent;
+  border-block-end: 7px solid var(--priority-marker);
+  filter: drop-shadow(0 0 2px color-mix(in srgb, var(--priority-marker) 35%, transparent));
   content: '';
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .priority[data-priority='critical']::before, .priority[data-priority='high']::before {
+    animation: priority-pulse var(--priority-pulse-duration) ease-in-out infinite;
+  }
+}
+
+@keyframes priority-pulse {
+  0%, 100% {
+    opacity: 0.88;
+    filter: drop-shadow(0 0 1px color-mix(in srgb, var(--priority-marker) 30%, transparent));
+  }
+  50% {
+    opacity: 1;
+    filter: drop-shadow(0 0 3px color-mix(in srgb, var(--priority-marker) 55%, transparent));
+  }
 }
 
 .overdue, .error {
@@ -1405,6 +1494,19 @@ h3.card-panel-title {
 
 .card-body-text {
   overflow-wrap: anywhere;
+}
+
+.card-notes {
+  display: grid;
+  gap: 6px;
+  margin-block-start: 8px;
+  padding-block-start: 10px;
+  border-block-start: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+
+.card-body .card-note-form {
+  grid-template-columns: minmax(0, 1fr) auto;
 }
 
 .markdown-plain {

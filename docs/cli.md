@@ -21,6 +21,7 @@ Global options may appear before or after a command. Run `tasklode <command> --h
 | `new --title T` | Create a task in the first column by default. Set `--status S`, `--priority p`, repeatable `--assignee @x` and `--tag t`, `--due YYYY-MM-DD`, and the Markdown body. Prints the assigned ID and file path. |
 | `move ID --status S` | Put a task in column `S`. Choose `--before ID`, `--top`, or `--bottom`. The default is the bottom. If the destination has cards without usable ranks, the core assigns them ranks before moving the task. |
 | `edit ID` | Set `--title T`, `--status S`, `--priority p`, `--due YYYY-MM-DD`, repeatable `--assignee @x`, or the Markdown body. Use `--no-priority`, `--no-due`, or `--no-assignees` to clear those fields. Repeat `--remove-tag t` and `--add-tag t` to update tags, applying removals first. Omitted fields are left alone. |
+| `note ID TEXT` | Append one line to `## Notes`, creating the section if needed. Quote text with spaces. Use `--author @x` to select an ID from `users.yml`. The default is the first human user or `@me` if there is none. Text must have 1–500 characters on one line. The note uses the current UTC date. |
 | `archive ID` | Hide one active task by setting `archived: true` in its existing file. |
 | `restore ID` | Remove the archive flag, update `updated` and return the task to its previous column. Prints `TL-3: restored to todo` for a task in `todo`. Unknown and active task IDs fail. |
 | `validate` | Check every configured board, including archived tasks. Report invalid files, duplicate IDs across boards, unknown assignees and unknown priorities. Prints `ok: N tasks in M boards` on success. Validation is read-only. |
@@ -46,7 +47,7 @@ Each diagnostic is one line on stderr beginning with `error: `. It includes the 
 | Command | Value |
 |---|---|
 | `list` | Array of cards in the same shape as `GET /api/boards/{id}`'s `cards` array |
-| `show`, `edit` | Task details in the same shape as `GET /api/boards/{board}/tasks/{id}` |
+| `show`, `edit`, `note` | Task details in the same shape as `GET /api/boards/{board}/tasks/{id}` |
 | `new` | `{ "id": string, "path": string }` |
 | `move` | `{ "id": string, "status": string, "previous_status": string }` |
 | `archive` | `{ "id": string, "archived": true }` |
@@ -55,6 +56,8 @@ Each diagnostic is one line on stderr beginning with `error: `. It includes the 
 | `serve` | `{ "url": string, "read_only": boolean }` at startup |
 
 A card has string fields `id`, `path`, `title` and `status`, string arrays `assignees` and `tags`, and nullable string fields `priority`, `due`, `rank` and `updated`. Task details add the strings `created`, `body` and `version`. Paths are relative to the repository for boards configured with relative paths. `validate` counts each successfully parsed task file once, including archived tasks and tasks with duplicate IDs or unknown references. It emits its JSON report even when it finds problems.
+
+When a `## Notes` section is present, task details include `notes` with `start`, `content_start`, and `end` offsets into `body` in UTF-16 code units.
 
 ## Agent workflow
 

@@ -1,5 +1,7 @@
 //! `tasklode serve`: the board API and the embedded web UI on localhost.
 
+mod git;
+
 use std::net::SocketAddr;
 use std::path::{Path as FsPath, PathBuf};
 use std::process::{Command, Stdio};
@@ -17,8 +19,8 @@ use axum::routing::{get, patch, post};
 use rust_embed::Embed;
 use serde::Deserialize;
 use tasklode_core::{
-    BoardDef, Card, CardPosition, Config, Direction, NewStatus, NewTask, StatusPatch, TaskPatch,
-    WriteError, board_fingerprint,
+    BoardDef, Card, CardPosition, Config, Direction, NewNote, NewStatus, NewTask, StatusPatch,
+    TaskPatch, WriteError, board_fingerprint,
 };
 use tokio::sync::Mutex;
 
@@ -66,6 +68,8 @@ fn router(root: PathBuf, port: u16, read_only: bool) -> Router {
     };
     Router::new()
         .route("/api/changes", get(changes))
+        .route("/api/git", get(git_status))
+        .route("/api/git/commit", post(git_commit))
         .route("/api/boards", get(boards))
         .route("/api/boards/{id}", get(board))
         .route("/api/boards/{id}/archived", get(archived_cards))
@@ -75,6 +79,7 @@ fn router(root: PathBuf, port: u16, read_only: bool) -> Router {
             get(task_details).patch(edit_task),
         )
         .route("/api/boards/{board}/tasks/{id}/copy", post(copy_task))
+        .route("/api/boards/{board}/tasks/{id}/notes", post(add_note))
         .route("/api/boards/{board}/tasks/{id}/archive", post(archive_task))
         .route("/api/boards/{board}/tasks/{id}/restore", post(restore_task))
         .route("/api/boards/{board}/tasks/{id}/open", post(open_task))
@@ -235,6 +240,33 @@ fn written(result: Result<impl IntoResponse, WriteError>, ok: StatusCode) -> Res
     (status, e.to_string()).into_response()
 }
 
+async fn git_status(State(app): State<App>) -> Result<Response, Response> {
+    let result = tokio::task::spawn_blocking(move || git::status(&app.root))
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response())?;
+    Ok(written(result.map(Json), StatusCode::OK))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CommitMessage {
+    message: String,
+}
+
+async fn git_commit(
+    State(app): State<App>,
+    Json(commit): Json<CommitMessage>,
+) -> Result<Response, Response> {
+    let guard = app.writer.lock_owned().await;
+    let result = tokio::task::spawn_blocking(move || {
+        let _guard = guard;
+        git::commit(&app.root, &commit.message)
+    })
+    .await
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response())?;
+    Ok(written(result, StatusCode::NO_CONTENT))
+}
+
 async fn update_status(
     State(app): State<App>,
     Path(id): Path<String>,
@@ -387,6 +419,19 @@ async fn edit_task(
     })?;
     let _guard = app.writer.lock().await;
     let result = config(&app)?.edit_task(&app.root, &board, &id, &patch);
+    if matches!(result, Err(WriteError::Conflict(_))) {
+        return Ok((StatusCode::CONFLICT, "the task changed on disk; reload it").into_response());
+    }
+    Ok(written(result.map(Json), StatusCode::OK))
+}
+
+async fn add_note(
+    State(app): State<App>,
+    Path((board, id)): Path<(String, String)>,
+    Json(note): Json<NewNote>,
+) -> Result<Response, Response> {
+    let _guard = app.writer.lock().await;
+    let result = config(&app)?.add_note(&app.root, &board, &id, &note);
     if matches!(result, Err(WriteError::Conflict(_))) {
         return Ok((StatusCode::CONFLICT, "the task changed on disk; reload it").into_response());
     }
@@ -697,6 +742,26 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn read_only_server_refuses_notes_and_git_commits() {
+        let root = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/demo"));
+        let app = router(root, 4280, true);
+        for (path, body) in [
+            ("/api/git/commit", r#"{"message":"Update tasks"}"#),
+            (
+                "/api/boards/main/tasks/TL-2/notes",
+                r#"{"version":"old","text":"New note"}"#,
+            ),
+        ] {
+            let response = app
+                .clone()
+                .oneshot(write(Method::POST, path, body))
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::FORBIDDEN);
+        }
+    }
+
+    #[tokio::test]
     async fn archives_a_single_task_and_wakes_the_long_poll() {
         let dir =
             std::env::temp_dir().join(format!("tasklode-server-archive-{}", std::process::id()));
@@ -966,8 +1031,38 @@ mod tests {
         assert_eq!(after["body"], "Panel edit");
         assert_eq!(after["path"], ".tasklode/b/TL-1-first.md");
         assert_ne!(after["version"], details.version);
-        let res = app.oneshot(write(Method::GET, path, "")).await.unwrap();
+        let res = app
+            .clone()
+            .oneshot(write(Method::GET, path, ""))
+            .await
+            .unwrap();
         assert_eq!(to_bytes(res.into_body(), usize::MAX).await.unwrap(), body);
+
+        let notes_path = format!("{path}/notes");
+        let note =
+            serde_json::json!({ "version": after["version"], "text": "Test note" }).to_string();
+        let res = app
+            .clone()
+            .oneshot(write(Method::POST, &notes_path, &note))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let body = to_bytes(res.into_body(), usize::MAX).await.unwrap();
+        let noted: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_ne!(noted["version"], after["version"]);
+        assert!(
+            noted["body"]
+                .as_str()
+                .unwrap()
+                .ends_with(" @me: Test note\n")
+        );
+        let saved = std::fs::read_to_string(&file).unwrap();
+        let res = app
+            .oneshot(write(Method::POST, &notes_path, &note))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::CONFLICT);
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), saved);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

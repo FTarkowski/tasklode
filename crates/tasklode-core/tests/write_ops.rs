@@ -4,7 +4,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use tasklode_core::{
-    CardPosition, Config, Direction, NewStatus, NewTask, StatusPatch, WriteError, board_fingerprint,
+    CardPosition, Config, Direction, NewNote, NewStatus, NewTask, StatusPatch, WriteError,
+    board_fingerprint,
 };
 
 struct Repo(PathBuf);
@@ -44,6 +45,89 @@ fn copy(from: &Path, to: &Path) {
             fs::copy(e.path(), dest).unwrap();
         }
     }
+}
+
+#[test]
+fn appends_notes_without_rewriting_other_bytes() {
+    let repo = Repo::copy_of_demo("append-note");
+    let path = repo.0.join(".tasklode/boards/main/TL-7-test.md");
+    let users = repo.0.join(".tasklode/users.yml");
+    fs::write(&users, "users:\n  - {id: '@bot', kind: agent}\n  - {id: '@river', kind: human}\n  - {id: '@sky', kind: human}\n").unwrap();
+    let frontmatter = "\u{feff}---\r\ntype: task\r\n# Keep this\r\nid: TL-7\r\ncustom: { nested: true }\r\ntitle: Testing\r\ntask_status: todo\r\ncreated: 2026-12-10\r\nupdated: 2026-12-10 # Keep this too\r\n---";
+    let body = "\r\n\r\n## Description\n\n🌱\n\n<!--\n## Notes\n-->\n\n```md\n## Notes\n```\n\n## Notes\r\n\r\n- 2026-12-10 @bot: Original  \r\n\r\n## Proof of work\n\nKeep this last line";
+    let initial = format!("{frontmatter}{body}");
+    fs::write(&path, &initial).unwrap();
+    let config = repo.config();
+    let mut note = NewNote {
+        version: config
+            .task_details(&repo.0, "main", "TL-7")
+            .unwrap()
+            .version,
+        text: "One more thing".into(),
+        author: None,
+    };
+    let result = config.add_note(&repo.0, "main", "TL-7", &note).unwrap();
+    let updated = result.card.updated.as_deref().unwrap();
+    let expected = initial
+        .replace("updated: 2026-12-10", &format!("updated: \"{updated}\""))
+        .replace(
+            "Original  \r\n",
+            &format!(
+                "Original  \r\n- {} @river: One more thing\r\n",
+                &updated[..10]
+            ),
+        );
+    assert_eq!(fs::read_to_string(&path).unwrap(), expected);
+    let details = serde_json::to_value(&result).unwrap();
+    let start = details["notes"]["content_start"].as_u64().unwrap() as usize;
+    let end = details["notes"]["end"].as_u64().unwrap() as usize;
+    let utf16: Vec<_> = result.body.encode_utf16().collect();
+    assert_eq!(
+        String::from_utf16(&utf16[start..end]).unwrap(),
+        format!(
+            "\r\n- 2026-12-10 @bot: Original  \r\n- {} @river: One more thing\r\n\r\n",
+            &updated[..10]
+        )
+    );
+    assert!(matches!(
+        config.add_note(&repo.0, "main", "TL-7", &note),
+        Err(WriteError::Conflict(_))
+    ));
+    note.version = result.version;
+    for (author, text) in [
+        (Some("@unknown"), "Test".into()),
+        (None, " ".into()),
+        (None, "one\ntwo".into()),
+        (None, "a".repeat(501)),
+    ] {
+        note.author = author.map(str::to_owned);
+        note.text = text;
+        assert!(matches!(
+            config.add_note(&repo.0, "main", "TL-7", &note),
+            Err(WriteError::Invalid(_))
+        ));
+        assert_eq!(fs::read_to_string(&path).unwrap(), expected);
+    }
+
+    fs::remove_file(users).unwrap();
+    let initial = format!("{frontmatter}\r\nNo trailing newline");
+    fs::write(&path, &initial).unwrap();
+    note.version = config
+        .task_details(&repo.0, "main", "TL-7")
+        .unwrap()
+        .version;
+    note.text = "🌱".repeat(500);
+    let result = config.add_note(&repo.0, "main", "TL-7", &note).unwrap();
+    let updated = result.card.updated.as_deref().unwrap();
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        format!(
+            "{}\r\n\r\n## Notes\r\n\r\n- {} @me: {}\r\n",
+            initial.replace("updated: 2026-12-10", &format!("updated: \"{updated}\"")),
+            &updated[..10],
+            note.text
+        )
+    );
 }
 
 #[test]

@@ -87,6 +87,21 @@ fn ids(cards: &Value) -> Vec<&str> {
 }
 
 #[test]
+fn appends_a_note_as_a_configured_user() {
+    let repo = Repo::demo();
+    let data = repo.json(&["note", "TL-2", "Checked the logs", "--author", "@coder-bot"]);
+    assert_eq!(data["id"], "TL-2");
+    assert!(
+        data["body"]
+            .as_str()
+            .unwrap()
+            .ends_with(" @coder-bot: Checked the logs\n")
+    );
+    let current = fs::read_to_string(repo.task(TL2)).unwrap();
+    assert!(current.ends_with(data["body"].as_str().unwrap()));
+}
+
+#[test]
 fn lists_in_column_order_and_combines_filters() {
     let repo = Repo::demo();
     let table = repo.text(&["list"]);

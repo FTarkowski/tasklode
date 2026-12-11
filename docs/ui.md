@@ -32,6 +32,8 @@ From a 360 px phone to a wide desktop. Columns keep their width and snap while s
 
 Light and quick: 120–200 ms ease-out transitions on hover and focus (at most a 1 px lift), fade/slide for popovers and lists, a short staggered fade-in of cards, and smooth theme changes. The card editor fades in and moves slightly into place while the backdrop dims. Dropdowns open over the surrounding UI without changing its layout. Everything non-essential is off with `prefers-reduced-motion`.
 
+The priority triangles for `high` and `critical` use a soft yellow or red pulse on cards and in the table. With reduced motion, the triangles keep a faint static glow.
+
 ### Controls
 
 Top bar actions are small icon buttons with a label for screen readers and a tooltip. Invalid files collapse into a small counter in the top bar.
@@ -104,6 +106,12 @@ The menu offers **Copy ID**, **Copy link**, **Copy file path**, **Open in editor
 Close with Escape, the close button, browser Back, or a click on the backdrop. Escape, the close button, and the backdrop ask before discarding a draft. Focus stays in the window until it closes, then returns to the card or row if it is visible.
 
 Press Enter to save the title. If the new title matches another active task in the same column, a red alert appears near the top and the draft stays editable. The other fields save as they change. Edit the plain-text Markdown body with Save and Cancel. Open cards refresh in place. If there is a draft when the task changes on disk, **Reload** loads the latest version and discards the draft, while **Keep editing** preserves the draft and the original version for the next save. A stale save offers **Reload**. If the task is deleted or archived, the window reports that it no longer exists and disables editing.
+
+**Notes**, below the body, displays the `## Notes` section. **Add note** appends a dated line as the first human user in `users.yml`, or `@me` if there is none. Finish or cancel a raw body edit before appending a note. The edit lock and read-only server leave the notes visible.
+
+### Git status
+
+The toolbar shows the branch, a dot for changes under `.tasklode/`, and ahead/behind counts based on the locally known upstream. Open it to see changed paths and the last commit. **Commit** uses a message suggested from the task IDs in the changed file names. Commit controls are hidden while editing is locked or the server is read-only. Git status refreshes with live reload.
 
 ## 2. Themes
 

@@ -13,7 +13,7 @@ flowchart TB
     subgraph Binary["tasklode (single Rust binary)"]
         Core["core<br/>task model · parser · writer · rules"]
         Changes["file metadata<br/>board fingerprint"]
-        Git["git layer<br/>status · commit · fetch · pull"]
+        Git["git layer<br/>status · manual commit"]
         Ops["operation queue<br/>move · edit · assign · note"]
         HTTP["HTTP server<br/>REST + long polling"]
         CLI["CLI"]
@@ -31,10 +31,11 @@ flowchart TB
     F --> Changes --> HTTP
     Core --> HTTP
     Git <--> F
-    Git <--> Remote[("Remote<br/>GitHub / GitLab")]
 ```
 
 In the MVP, the HTTP server and the [command line](cli.md) call the same core operations directly. The core parses task files, validates the requested changes and writes through the line editor. The shared operation queue is planned for v1.
+
+`POST /api/boards/{board}/tasks/{id}/notes` takes a task version, one line of text, and an optional author from `users.yml`. The core inserts the note into the existing Markdown body, updates `updated`, and writes only if the task version still matches. The CLI uses the same operation.
 
 ## 2. Write path (one operation)
 
@@ -78,9 +79,15 @@ sequenceDiagram
     S-->>B: current board, invalid-file diagnostics, and card details
 ```
 
-The scan runs off the async executor and covers `.tasklode/` and configured board folders. It skips atomic-write temporary files. With an unchanged fingerprint, the server checks every 500 ms for up to 25 seconds. The browser polls only while visible and defers reloads during drags and writes.
+The scan runs off the async executor and covers `.tasklode/` and configured board folders. It skips atomic-write temporary files. With an unchanged fingerprint, the server checks every 500 ms for up to 25 seconds. The browser polls only while visible and defers board reloads during drags and writes. The Git indicator refreshes on each completed poll, including when only Git metadata changes.
 
-## 4. Git synchronisation (v1)
+## 4. Local Git status and manual commits
+
+`GET /api/git` runs the Git CLI from the repository root and returns the branch, ahead/behind counts from the locally known upstream, changes under `.tasklode/`, and the last commit if there is one. Missing Git and a root outside a Git working tree have their own messages.
+
+`POST /api/git/commit` takes a message, shares the server writer lock with task edits, and refuses commits when unrelated paths are staged. It stages and commits paths under `.tasklode/` only. It returns 409 when there is nothing to commit and 403 on a read-only server. Git commands run without a shell. Remote operations are reserved for v1.
+
+### Git synchronisation (v1)
 
 ```mermaid
 flowchart LR

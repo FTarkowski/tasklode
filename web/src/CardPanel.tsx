@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { KeyboardEvent, ReactNode } from 'react'
-import { archiveTask, getTask, openTaskFile, RequestError, updateTask } from './api.ts'
+import { addNote, archiveTask, getTask, openTaskFile, RequestError, updateTask } from './api.ts'
 import type { Board, TaskDetails, TaskFields, TaskPatch } from './api.ts'
 import ActionMenu from './ActionMenu.tsx'
 import AssigneePicker from './AssigneePicker.tsx'
@@ -16,7 +16,32 @@ function PlainMarkdown({ children }: { children?: string | null }) {
 // shortcut: a failed chunk leaves the preview as plain text until the page reloads, add a retry if needed.
 const Markdown = lazy(() => import('react-markdown').catch(() => ({ default: PlainMarkdown })))
 
-type Field = keyof TaskFields | 'body'
+type Field = keyof TaskFields | 'body' | 'note'
+
+function MarkdownPreview({ task, notes = false }: { task: TaskDetails; notes?: boolean }) {
+  const range = task.notes
+  const text = !range ? task.body : notes ? task.body.slice(range.content_start, range.end)
+    : task.body.slice(0, range.start) + task.body.slice(range.end)
+  const empty = notes ? 'No notes yet.' : 'No body yet.'
+  if (notes && !range) return <p>{empty}</p>
+  if (!text.trim()) return <p>{empty}</p>
+  // Task text is untrusted. Drop raw HTML, unsafe URLs and remote images.
+  return (
+    <Suspense fallback={<PlainMarkdown>{text}</PlainMarkdown>}>
+      <Markdown skipHtml disallowedElements={['img']}
+        // Parse the full body so reference links can resolve across sections.
+        allowElement={(node, _index, parent) => {
+          const offset = node.position?.start.offset
+          if (!range || parent?.type !== 'root' || offset === undefined) return true
+          return notes ? offset >= range.content_start && offset < range.end
+            : offset < range.start || offset >= range.end
+        }}
+        components={{ a: ({ node: _node, ...link }) => <a {...link} target="_blank" rel="noreferrer noopener" /> }}>
+        {task.body}
+      </Markdown>
+    </Suspense>
+  )
+}
 
 function Property({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -132,7 +157,7 @@ export default function CardPanel({
   }
 
   function requestClose() {
-    if (saving === 'body') return
+    if (saving === 'body' || saving === 'note') return
     if (draft) {
       setConfirmClose(true)
       return
@@ -212,7 +237,7 @@ export default function CardPanel({
           <MoreIcon />
         </ActionMenu>
         <button ref={closeRef} type="button" className="icon-button" aria-label="Close card details" title="Close card details"
-          disabled={saving === 'body'} onClick={requestClose}>
+          disabled={saving === 'body' || saving === 'note'} onClick={requestClose}>
           <CloseIcon />
         </button>
       </header>
@@ -275,11 +300,13 @@ function CardDetails({ task, board, locked, disabled, body, onBodyChange, title,
   onReload: () => void
 }) {
   const [tag, setTag] = useState('')
+  const [note, setNote] = useState('')
   const [failure, setFailure] = useState<{ field: Field; message: string; stale: boolean } | null>(null)
   const writing = useRef(false)
   const reloadRef = useRef<HTMLButtonElement>(null)
   const titleRef = useRef<HTMLInputElement>(null)
   const tagRef = useRef<HTMLInputElement>(null)
+  const noteRef = useRef<HTMLInputElement>(null)
   const dueRef = useRef<HTMLInputElement>(null)
   const bodyRef = useRef<HTMLTextAreaElement>(null)
   const bodyEditRef = useRef<HTMLButtonElement>(null)
@@ -287,6 +314,7 @@ function CardDetails({ task, board, locked, disabled, body, onBodyChange, title,
   const restoreFocus = useRef<{ control: HTMLElement | null; field: Field } | null>(null)
   const editingBody = body !== null
   const stale = failure?.stale === true
+  const noteTooLong = Array.from(note).length > 500
 
   useLayoutEffect(() => {
     if (stale) reloadRef.current?.focus()
@@ -306,13 +334,13 @@ function CardDetails({ task, board, locked, disabled, body, onBodyChange, title,
     const current = document.activeElement
     if (current !== document.body && !(current instanceof HTMLDialogElement) && current !== control) return
     const fallbacks: Partial<Record<Field, HTMLElement | null>> = {
-      title: titleRef.current, tags: tagRef.current, due: dueRef.current, body: bodyEditRef.current,
+      title: titleRef.current, tags: tagRef.current, due: dueRef.current, body: bodyEditRef.current, note: noteRef.current,
     }
     const target = control?.isConnected && !control.matches(':disabled') ? control : fallbacks[field]
     target?.focus({ preventScroll: true })
   }, [saving, stale, locked])
 
-  async function save(field: Field, patch: TaskPatch | undefined, afterSave?: () => void) {
+  async function save(field: Field, patch: TaskPatch | { version: string; text: string } | undefined, afterSave?: () => void) {
     if (locked || disabled || stale || writing.current) return
     if (!patch) {
       afterSave?.()
@@ -324,7 +352,7 @@ function CardDetails({ task, board, locked, disabled, body, onBodyChange, title,
     onSavingChange(field)
     setFailure(null)
     try {
-      onTaskChange(await updateTask(board.id, task.id, patch))
+      onTaskChange(await ('text' in patch ? addNote(board.id, task.id, patch) : updateTask(board.id, task.id, patch)))
       afterSave?.()
     } catch (error) {
       setFailure({ field, message: errorMessage(error), stale: error instanceof RequestError && error.status === 409 })
@@ -484,16 +512,29 @@ function CardDetails({ task, board, locked, disabled, body, onBodyChange, title,
               </div>
             </form>
           ) : (
-            // Task text is untrusted: raw HTML is not rendered, unsafe URLs are dropped, and remote images are not loaded.
             <div className="card-body-text markdown">
-              {task.body.trim() ? (
-                <Suspense fallback={<PlainMarkdown>{task.body}</PlainMarkdown>}>
-                  <Markdown skipHtml disallowedElements={['img']} components={{ a: ({ node: _node, ...link }) => <a {...link} target="_blank" rel="noreferrer noopener" /> }}>{task.body}</Markdown>
-                </Suspense>
-              ) : <p>No body yet.</p>}
+              <MarkdownPreview task={task} />
             </div>
           )}
           {feedback('body')}
+          <section className="card-notes">
+            <h3>Notes</h3>
+            <div className="markdown"><MarkdownPreview task={task} notes /></div>
+            {!locked && (
+              <form className="card-note-form" onSubmit={(event) => {
+                event.preventDefault()
+                if (editingBody || noteTooLong || !note.trim()) return
+                void save('note', { version: task.version, text: note }, () => setNote(''))
+              }}>
+                <input ref={noteRef} aria-label="Add a note" placeholder="Add a note" value={note}
+                  onChange={(event) => setNote(event.target.value)} />
+                <button type="submit" disabled={editingBody || noteTooLong || !note.trim()}>Add note</button>
+              </form>
+            )}
+            {!locked && editingBody && <small className="card-field-feedback">Save or cancel the body edit to add a note.</small>}
+            {!locked && noteTooLong && <small className="editor-error" role="status">Use at most 500 characters.</small>}
+            {feedback('note')}
+          </section>
         </section>
       </fieldset>
     </>

@@ -2,6 +2,14 @@ export interface BoardSummary {
   id: string
 }
 
+export interface GitStatus {
+  branch: string
+  ahead: number
+  behind: number
+  dirty: string[]
+  last_commit: { hash: string; subject: string; author: string; date: string } | null
+}
+
 export interface Card {
   path: string
   id: string
@@ -20,6 +28,7 @@ export interface TaskDetails extends Card {
   created: string
   body: string
   version: string
+  notes?: { start: number; content_start: number; end: number }
 }
 
 export type TaskFields = Pick<Card, 'title' | 'status' | 'area' | 'priority' | 'assignees' | 'tags' | 'due'>
@@ -129,6 +138,10 @@ export function getBoards(signal?: AbortSignal): Promise<BoardSummary[]> {
   return getJson('/api/boards', signal)
 }
 
+export function getGit(signal?: AbortSignal): Promise<GitStatus> {
+  return getJson('/api/git', signal)
+}
+
 export function getBoard(id: string, signal?: AbortSignal): Promise<Board> {
   return getJson(`/api/boards/${encodeURIComponent(id)}`, signal)
 }
@@ -160,6 +173,10 @@ async function write(path: string, method: 'PATCH' | 'POST' | 'DELETE', body?: o
   } finally {
     writes.pending--
   }
+}
+
+export async function commitTasks(message: string): Promise<void> {
+  await write('/api/git/commit', 'POST', { message })
 }
 
 export async function updateStatus(id: string, patch: StatusPatch): Promise<void> {
@@ -212,6 +229,11 @@ export function getTask(board: string, id: string, signal?: AbortSignal): Promis
 
 export async function updateTask(board: string, id: string, patch: TaskPatch): Promise<TaskDetails> {
   const response = await write(taskPath(board, id), 'PATCH', patch)
+  return response.json()
+}
+
+export async function addNote(board: string, id: string, note: { version: string; text: string }): Promise<TaskDetails> {
+  const response = await write(`${taskPath(board, id)}/notes`, 'POST', note)
   return response.json()
 }
 

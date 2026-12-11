@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use crate::board::{BoardDef, Config, load_users, validate_assignee};
 use crate::edit::{Edit, block_list_indent};
 use crate::fingerprint::version;
+use crate::notes::{NotesRange, notes_range};
 use crate::settings::{WriteError, present, quote, write_if_unchanged};
 use crate::{Card, TaskFile};
 
@@ -44,6 +45,16 @@ pub struct TaskDetails {
     pub created: String,
     pub body: String,
     pub version: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    notes: Option<NotesRange>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NewNote {
+    pub version: String,
+    pub text: String,
+    pub author: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -331,6 +342,72 @@ impl Config {
         Ok(details)
     }
 
+    pub fn add_note(
+        &self,
+        root: &Path,
+        board: &str,
+        id: &str,
+        note: &NewNote,
+    ) -> Result<TaskDetails, WriteError> {
+        let (path, text) = self.read_task(root, board, id)?;
+        let mut file = TaskFile::parse(&text).map_err(|e| WriteError::Invalid(e.to_string()))?;
+        let (card, _) = self
+            .card_with_created(path.clone(), &file)
+            .map_err(WriteError::Invalid)?;
+        if version(text.as_bytes()) != note.version || card.id != id || card.archived {
+            return Err(WriteError::Conflict(path.into()));
+        }
+        if note.text.trim().is_empty()
+            || note.text.chars().count() > 500
+            || note
+                .text
+                .contains(['\n', '\r', '\u{0085}', '\u{2028}', '\u{2029}', '\0'])
+        {
+            return Err(WriteError::Invalid(
+                "a note must be one line of 1 to 500 characters".into(),
+            ));
+        }
+        let (users, invalid) = load_users(root);
+        if let Some(problem) = invalid {
+            return Err(WriteError::Invalid(format!(
+                "{}: {}",
+                problem.path, problem.error
+            )));
+        }
+        let author = match note.author.as_deref() {
+            Some(id) => {
+                validate_assignee(&users, id)?;
+                id
+            }
+            None => users
+                .iter()
+                .find(|user| user.kind == "human")
+                .map_or("@me", |user| &user.id),
+        };
+        if !author.starts_with('@')
+            || author.len() == 1
+            || author.contains(|ch: char| ch.is_whitespace() || ch.is_control() || ch == ':')
+        {
+            return Err(WriteError::Invalid(
+                "a note author must be an @user ID".into(),
+            ));
+        }
+
+        let timestamp = now();
+        file.append_note(&format!("- {} {author}: {}", &timestamp[..10], note.text))?;
+        apply(
+            &mut file,
+            Edit::Set {
+                key: "updated",
+                value: &quote(&timestamp),
+            },
+        )?;
+        let new = file.to_text();
+        let details = self.details(path.clone(), &file, &new)?;
+        write_if_unchanged(&root.join(path), &text, &new)?;
+        Ok(details)
+    }
+
     // Use the board's duplicate and archive checks before resolving an ID to a path.
     fn read_task(
         &self,
@@ -372,6 +449,7 @@ impl Config {
             created,
             body: file.body().into(),
             version: version(text.as_bytes()),
+            notes: notes_range(file.body()),
         })
     }
 

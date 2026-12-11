@@ -7,6 +7,7 @@ import ArchiveDialog from './ArchiveDialog.tsx'
 import BoardView from './BoardView.tsx'
 import CardPanel from './CardPanel.tsx'
 import AreaManager from './AreaManager.tsx'
+import GitPanel from './GitPanel.tsx'
 import { withUrlParam } from './cardPanel.ts'
 import { applyCardMove } from './cardMove.ts'
 import { AlertIcon, ChevronDownIcon, LockIcon, SearchIcon } from './icons.tsx'
@@ -152,6 +153,7 @@ export default function App() {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null)
   const [preferredBoardId, setPreferredBoardId] = useState(() => new URLSearchParams(location.search).get('board'))
   const [offline, setOffline] = useState(false)
+  const [gitRefresh, setGitRefresh] = useState(0)
   const dragging = useRef(false)
   const [areaTrigger, setAreaTrigger] = useState<HTMLButtonElement>()
   const [editLocked, setEditLocked] = useState(storedEditLock)
@@ -209,6 +211,7 @@ export default function App() {
             setSnapshot((previous) => 'options' in next ? next : { options: [], ...previous, ...next })
             fingerprint = latest
           }
+          setGitRefresh((value) => value + 1)
           failures = 0
           setOffline(false)
         } catch {
@@ -445,6 +448,7 @@ export default function App() {
             </ToolbarSelect>
           )}
           <ThemeControls />
+          <GitPanel refresh={gitRefresh} locked={locked || !board} offline={offline} />
           <button
             className="icon-button lock-button"
             type="button"

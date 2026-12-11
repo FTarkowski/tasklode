@@ -12,29 +12,30 @@
 
 ## MVP — interactive board on local files
 
-- [ ] `tasklode serve` — opens the board for the current repository on `localhost`
-- [ ] Board view: columns from `config.yml`, cards with title, assignees, priority, tags, due date
+- [x] `tasklode serve` — opens the board for the current repository on `localhost`
+- [x] Board view: columns from `config.yml`, cards with title, assignees, priority, tags, due date
 - [x] Table view: sortable list of the same board, with Board and Table tabs
 - [x] View options for visible board and table fields and table sorting
-- [ ] Drag and drop between columns and within a column (`rank`) → file written immediately
-- [ ] Edit lock: padlock in the top bar (per browser) and `tasklode serve --read-only`
+- [x] Drag and drop between columns and within a column (`rank`) → file written immediately
+- [x] Edit lock: padlock in the top bar (per browser) and `tasklode serve --read-only`
 - [x] Card panel: linkable details, title, status, tags, priority, assignees (from `users.yml`), due date, and plain-text Markdown body editing
-- [ ] Render Markdown in the card panel and support append-only notes
+- [x] Render Markdown in the card panel
+- [x] Append-only notes in the card panel and CLI
 - [x] Create and archive tasks (`+` in a column, "Archive" on a card, "Archive all" in the column menu)
 - [x] Browse and restore archived tasks from the board or CLI
 - [x] Card actions for opening files, copying links and paths, moving cards, and archiving tasks
 - [x] Copy and paste board tasks with keyboard shortcuts and numbered copy titles
 - [x] Optional task areas, managed from the toolbar, visible on cards and selectable in task forms
 - [x] Reject duplicate titles when renaming a task within its column
-- [ ] Column menu: edit details, work-in-progress limit, hide from view, delete when empty, move left/right; add column
-- [ ] Filter bar: keywords and fields (`tag:`, `assignee:`, `priority:`, `status:`, `due:`), negation, kept in the URL
+- [x] Column menu: edit details, work-in-progress limit, hide from view, delete when empty, move left/right; add column
+- [x] Filter bar: keywords and fields (`tag:`, `assignee:`, `priority:`, `status:`, `due:`), negation, kept in the URL
 - [x] Live reload: external edits appear without refresh; invalid files shown with a diagnostic, read-only
 - [x] Card edits refuse to overwrite a newer version and offer reload
 - [x] [CLI](cli.md) for people and agents with `list`, `show`, `new`, `move`, `edit`, `archive`, `restore` and `validate`
-- [ ] Git **status** panel: branch, remote changes behind/ahead, uncommitted board files; manual **Commit** button
+- [x] Git **status** panel: branch, upstream behind/ahead, uncommitted files under `.tasklode/`; manual **Commit** button
 - [x] Local security: localhost bind, `Host`/`Origin` checks, sanitised Markdown, and Content Security Policy
 - [x] Align board cards and column headers, add responsive editor motion and overlay dropdowns
-- [ ] Compact, minimal UI with themes Tasklode (default) and GitHub, each dark and light ([ui.md](ui.md))
+- [x] Compact, minimal UI with themes Tasklode (default) and GitHub, each dark and light ([ui.md](ui.md))
 
 **Exit criteria:** daily use on one real board for 2 weeks without data loss; round-trip corpus green; no file changed except the edited fields.
 
@@ -44,7 +45,7 @@
 - [ ] Batched auto-commit with readable messages and correct author (human or agent)
 - [ ] Background fetch, fast-forward-only pull when clean, banner otherwise
 - [ ] Push modes `off | commit | auto`; re-apply operations after a rejected push
-- [ ] CLI: `assign`, append-only `note`
+- [ ] CLI: `assign`
 - [ ] MCP server (stdio) with the same operations and validation
 - [ ] Rules engine: allowed transitions, required sections (proof of work), human-only actions
 - [ ] Card history from git (who changed what, when)

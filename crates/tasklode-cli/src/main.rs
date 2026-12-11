@@ -8,7 +8,7 @@ use std::process::ExitCode;
 use clap::Parser;
 use serde_json::json;
 use tasklode_core::{
-    CardPosition, Config, NewTask, TaskFields, TaskPatch, WriteError, tag_changes,
+    CardPosition, Config, NewNote, NewTask, TaskFields, TaskPatch, WriteError, tag_changes,
 };
 
 use args::{Body, Cli, Command, Edit};
@@ -161,6 +161,24 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
             }
         }
         Command::Edit(edit) => edit_task(&config, &root, board, edit, json)?,
+        Command::Note { id, text, author } => {
+            let current = config.task_details(&root, board, &id)?;
+            let task = config.add_note(
+                &root,
+                board,
+                &id,
+                &NewNote {
+                    version: current.version,
+                    text,
+                    author,
+                },
+            )?;
+            if json {
+                emit(json!(task))?;
+            } else {
+                emit(output::single_line(&format!("{id}: note added")))?;
+            }
+        }
         Command::Archive { id } => {
             config.archive_task(&root, board, &id)?;
             if json {
