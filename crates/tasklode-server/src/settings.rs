@@ -7,7 +7,7 @@ use axum::{
     response::Response,
 };
 use serde::Deserialize;
-use tasklode_core::{BoardChange, Config};
+use tasklode_core::{BoardChange, Config, WriteError};
 
 use crate::{App, Move, written};
 
@@ -49,26 +49,33 @@ pub(super) async fn add_board(State(app): State<App>, Json(new): Json<NewBoard>)
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct RenameBoard {
+pub(super) struct UpdateBoard {
     id: String,
-    replacement: String,
+    replacement: Option<String>,
+    path: Option<PathBuf>,
     version: String,
 }
 
-pub(super) async fn rename_board(
+pub(super) async fn update_board(
     State(app): State<App>,
-    Json(change): Json<RenameBoard>,
+    Json(update): Json<UpdateBoard>,
 ) -> Response {
+    let id = &update.id;
+    let change = match (update.replacement.as_deref(), update.path.as_deref()) {
+        (Some(replacement), None) => BoardChange::Rename { id, replacement },
+        (None, Some(path)) => BoardChange::SetPath { id, path },
+        _ => {
+            return written(
+                Err::<(), _>(WriteError::Invalid(
+                    "supply a board ID or folder change".into(),
+                )),
+                StatusCode::NO_CONTENT,
+            );
+        }
+    };
     let _guard = app.writer.lock().await;
     written(
-        Config::change_board(
-            &app.root,
-            &change.version,
-            BoardChange::Rename {
-                id: &change.id,
-                replacement: &change.replacement,
-            },
-        ),
+        Config::change_board(&app.root, &update.version, change),
         StatusCode::NO_CONTENT,
     )
 }
@@ -115,15 +122,18 @@ pub(super) async fn add_priority(State(app): State<App>, Json(new): Json<NewPrio
 #[serde(deny_unknown_fields)]
 pub(super) struct PriorityChange {
     name: String,
-    #[serde(default, deserialize_with = "present_color")]
+    #[serde(default, deserialize_with = "present_value")]
     color: Option<Option<String>>,
-    animate: Option<bool>,
+    #[serde(default, deserialize_with = "present_value")]
+    animate: Option<Option<bool>>,
 }
 
-fn present_color<'de, D: serde::Deserializer<'de>>(
-    d: D,
-) -> Result<Option<Option<String>>, D::Error> {
-    Option::<String>::deserialize(d).map(Some)
+fn present_value<'de, D, T>(d: D) -> Result<Option<Option<T>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Option::<T>::deserialize(d).map(Some)
 }
 
 #[derive(Deserialize)]

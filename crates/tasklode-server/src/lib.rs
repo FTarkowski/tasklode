@@ -114,7 +114,7 @@ fn router(root: PathBuf, port: u16, read_only: bool) -> Router {
             "/api/settings/boards",
             get(settings::boards)
                 .post(settings::add_board)
-                .patch(settings::rename_board)
+                .patch(settings::update_board)
                 .delete(settings::remove_board),
         )
         .route("/api/statuses", post(add_status))
@@ -668,7 +668,10 @@ mod tests {
         let (status, body) = get("/api/boards", "127.0.0.1:4280").await;
         assert_eq!(
             (status, body.as_str()),
-            (StatusCode::OK, r#"[{"id":"main"}]"#)
+            (
+                StatusCode::OK,
+                r#"[{"id":"main","path":".tasklode/boards/main"}]"#
+            )
         );
         let (status, body) = get("/api/boards/main", "localhost:4280").await;
         assert_eq!(status, StatusCode::OK);
@@ -938,6 +941,40 @@ mod tests {
         let renamed = list().await;
         assert_eq!(renamed["boards"][1]["id"], "other");
 
+        for (folder, version, status) in [
+            ("../outside", &renamed["version"], StatusCode::BAD_REQUEST),
+            ("new/repointed", &updated["version"], StatusCode::CONFLICT),
+            ("new/repointed", &renamed["version"], StatusCode::NO_CONTENT),
+        ] {
+            let change =
+                serde_json::json!({"id":"other","path":folder,"version":version}).to_string();
+            assert_eq!(
+                app.clone()
+                    .oneshot(write(Method::PATCH, path, &change))
+                    .await
+                    .unwrap()
+                    .status(),
+                status
+            );
+            assert_eq!(std::fs::read_to_string(&task).unwrap(), content);
+        }
+        assert!(root.join("new/repointed").is_dir());
+        assert_eq!(
+            list().await["boards"][1],
+            serde_json::json!({"id":"other","path":"new/repointed","task_count":0})
+        );
+        let response = app
+            .clone()
+            .oneshot(write(Method::GET, "/api/boards", ""))
+            .await
+            .unwrap();
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let options: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(
+            options[1],
+            serde_json::json!({"id":"other","path":"new/repointed"})
+        );
+
         for id in ["other", "main"] {
             let current = list().await;
             let remove = serde_json::json!({"id":id,"version":current["version"]}).to_string();
@@ -1171,6 +1208,18 @@ mod tests {
                 r#"{"name":"high","animate":false}"#,
                 StatusCode::NO_CONTENT,
             ),
+            (
+                Method::PATCH,
+                "/api/priorities?id=high",
+                r#"{"name":"high","color":"blue"}"#,
+                StatusCode::NO_CONTENT,
+            ),
+            (
+                Method::PATCH,
+                "/api/priorities?id=urgent",
+                r#"{"name":"urgent","animate":null}"#,
+                StatusCode::NO_CONTENT,
+            ),
         ] {
             assert_eq!(
                 app.clone()
@@ -1191,7 +1240,7 @@ mod tests {
         assert_eq!(board["id_prefix"], "NOTE");
         assert_eq!(board["priorities"], serde_json::json!(["urgent", "high"]));
         assert_eq!(board["priority_colors"]["urgent"], "#abcdef");
-        assert_eq!(board["priority_animations"]["urgent"], true);
+        assert!(board["priority_animations"].get("urgent").is_none());
         assert_eq!(board["priority_animations"]["high"], false);
         assert_eq!(
             board["priority_defaults"]["high"],

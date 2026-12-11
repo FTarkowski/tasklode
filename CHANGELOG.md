@@ -9,12 +9,16 @@ All notable changes to this project are documented here. The format follows [Kee
 - `tasklode adopt` previews and adds missing task fields to Markdown files in place, preserving their paths and content.
 - **Settings → Board → Boards** lists board folders and task counts, and lets you add, rename, and remove boards while keeping their files.
 - Customize each priority's color and animation in **Settings → Board → Priorities**, in `config.yml`, or through the CLI.
+- Change an existing board's folder in **Settings → Board → Boards** while keeping its files in place.
+- Set or clear a task's area and a member's email from the CLI.
+- Use `tasklode config` to change the task ID prefix or the columns skipped by `next`.
 
 ### Changed
 - Suggested Git commit messages use the task ID from frontmatter, including for adopted files.
 - Board scans skip ordinary Markdown notes. Broken files declared as tasks still appear in diagnostics.
 - Board folders must be inside the repository. Absolute paths and paths with `..` are rejected.
 - Every priority uses a triangle. Critical is red, high is yellow, medium is blue, and low is gray. By default, only critical and high animate.
+- Restore a priority's default animation in Settings or with `tasklode priority rename NAME NAME --clear-animation`.
 
 ## [0.0.1] — first preview
 

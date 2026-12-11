@@ -174,7 +174,9 @@ export default function App() {
   }, [preferredBoardId, boardRevision])
 
   const options = snapshot?.options ?? []
-  const boardId = (options.find(({ id }) => id === preferredBoardId) ?? options[0])?.id
+  const chosenBoard = options.find(({ id }) => id === preferredBoardId) ?? options[0]
+  const boardId = chosenBoard?.id
+  const boardContentKey = JSON.stringify([boardId, chosenBoard?.path])
   const loadedBoard = snapshot?.board?.id === boardId ? snapshot?.board : undefined
   const board = useMemo(() => {
     if (!loadedBoard || pendingMove?.boardId !== loadedBoard.id) return loadedBoard
@@ -470,7 +472,7 @@ export default function App() {
           <ViewTabs id={viewsId} view={view} onChange={updateView} />
           {board && (
             <ArchiveDialog
-              key={board.id}
+              key={boardContentKey}
               board={board}
               fingerprint={snapshot?.fingerprint}
               locked={locked}
@@ -532,7 +534,7 @@ export default function App() {
             aria-labelledby={`${viewsId}-board-tab`} hidden={view !== 'board'}>
             {board && view === 'board' && (
               <BoardView
-                key={board.id}
+                key={boardContentKey}
                 board={board}
                 locked={locked}
                 dragDisabled={pendingMove !== null}
@@ -555,7 +557,7 @@ export default function App() {
             aria-labelledby={`${viewsId}-table-tab`} hidden={view !== 'table'}>
             {board && view === 'table' && (
               <TableView
-                key={board.id}
+                key={boardContentKey}
                 board={board}
                 query={query}
                 sort={sort}

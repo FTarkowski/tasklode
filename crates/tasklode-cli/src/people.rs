@@ -17,16 +17,24 @@ pub enum People {
         id: String,
         #[arg(long)]
         name: Option<String>,
+        /// Email used to match the member to Git's user.email
+        #[arg(long)]
+        email: Option<String>,
         #[arg(long, value_parser = parse_kind)]
         kind: UserKind,
     },
-    /// Edit a person's name or kind
+    /// Edit a person's name, email or kind
     Edit {
         id: String,
         #[arg(long, conflicts_with = "no_name")]
         name: Option<String>,
         #[arg(long)]
         no_name: bool,
+        #[arg(long, conflicts_with = "no_email")]
+        email: Option<String>,
+        /// Remove the email address
+        #[arg(long)]
+        no_email: bool,
         #[arg(long, value_parser = parse_kind)]
         kind: Option<UserKind>,
     },
@@ -78,11 +86,16 @@ pub fn run(
                 emit(lines.join("\n"))
             };
         }
-        People::Add { id, name, kind } => {
+        People::Add {
+            id,
+            name,
+            kind,
+            email,
+        } => {
             add_user(
                 root,
                 &NewUser {
-                    email: None,
+                    email,
                     id: id.clone(),
                     name,
                     kind,
@@ -94,10 +107,12 @@ pub fn run(
             id,
             name,
             no_name,
+            email,
+            no_email,
             kind,
         } => {
             let patch = UserPatch {
-                email: None,
+                email: email.map(Some).or_else(|| no_email.then_some(None)),
                 name: name.map(Some).or_else(|| no_name.then_some(None)),
                 kind,
             };

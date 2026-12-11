@@ -30,6 +30,7 @@ pub struct BoardUsage {
 pub enum BoardChange<'a> {
     Add { id: &'a str, path: &'a Path },
     Rename { id: &'a str, replacement: &'a str },
+    SetPath { id: &'a str, path: &'a Path },
     Remove { id: &'a str },
 }
 
@@ -104,6 +105,27 @@ impl Config {
                 board.insert(
                     yaml_key("id"),
                     Yaml::Value(Scalar::String(replacement.into())),
+                );
+            }
+            BoardChange::SetPath {
+                id,
+                path: board_path,
+            } => {
+                let index = config.board_index(id)?;
+                if config.boards[index].path == board_path {
+                    return Ok(());
+                }
+                folder = Some(resolve_new_board_folder(root, id, board_path)?);
+                let Yaml::Mapping(board) = &mut boards[index] else {
+                    return Err(WriteError::File("expected a board mapping".into()));
+                };
+                board.insert(
+                    yaml_key("path"),
+                    yaml_key(
+                        board_path.to_str().ok_or_else(|| {
+                            WriteError::Invalid("board folder must be UTF-8".into())
+                        })?,
+                    ),
                 );
             }
             BoardChange::Remove { id } => {

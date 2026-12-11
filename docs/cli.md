@@ -26,22 +26,24 @@ Every `ID` argument, including `move --before`, accepts `3`, `'#3'`, or the full
 | `list` | Show active cards in column and rank order. Repeat `--status S` to match any of those statuses. Combine with exact `--assignee @x`, `--tag t` and `--priority p` filters. Use `--archived` to see only archived cards. Use `--fields id,title,status` for just those columns. The table limits titles to the available terminal width, or 60 characters when redirected. |
 | `show ID` | Show an active task's fields and plain Markdown body. Use the JSON `version` to make a later edit conditional. `--fields id,title,status` selects specific fields. `--body-only` prints the Markdown body exactly when redirected. |
 | `next` | Show one active task. With no flags, use the first configured column outside `done_statuses`. Pass `--status todo review` (or repeat `--status`) to try those columns in the supplied order, skipping done columns. In the first column with a match, choose by configured priority order, then rank and task number. Unlisted or missing priorities sort after configured values. `--assignee @x` filters by an exact ID. Use `--fields id,title,status` to select output fields as with `show`. With no match, print `error: no task` to stderr and exit 1. |
-| `new --title T` | Create a task in the first column by default. Set `--status S`, `--priority p`, repeatable `--assignee @x` and `--tag t`, `--due YYYY-MM-DD`, and the Markdown body. Prints the assigned ID and file path. |
+| `new --title T` | Create a task in the first column by default. Set `--status S`, `--area AREA`, `--priority p`, repeatable `--assignee @x` and `--tag t`, `--due YYYY-MM-DD`, and the Markdown body. Prints the assigned ID and file path. |
 | `move ID --status S` | Put a task in column `S`. Choose `--before ID`, `--top`, or `--bottom`. The default is the bottom. If the destination has cards without usable ranks, the core assigns them ranks before moving the task. |
-| `edit ID` | Set `--title T`, `--status S`, `--priority p`, `--due YYYY-MM-DD`, repeatable `--assignee @x`, or the Markdown body. Use `--no-priority`, `--no-due`, or `--no-assignees` to clear those fields. Repeat `--remove-tag t` and `--add-tag t` to update tags, applying removals first. Omitted fields are left alone. |
+| `edit ID` | Set `--title T`, `--status S`, `--area AREA`, `--priority p`, `--due YYYY-MM-DD`, repeatable `--assignee @x`, or the Markdown body. Use `--no-area`, `--no-priority`, `--no-due`, or `--no-assignees` to clear those fields. Repeat `--remove-tag t` and `--add-tag t` to update tags, applying removals first. Omitted fields are left alone. |
 | `note ID TEXT` | Append one line to `## Notes`, creating the section if needed. Quote text with spaces. Use `--as @x` to select the author and attribute the update. `--author @x` selects only the note author. When both are set, they must match. The default is the first human user or `@me` if there is none. Text must have 1–500 characters on one line. The note uses the current UTC date. |
 | `archive ID` | Hide one active task by setting `archived: true` in its existing file. |
 | `restore ID` | Remove the archive flag, update `updated` and return the task to its previous column. Prints `TL-3: restored to todo` for a task in `todo`. Unknown and active task IDs fail. |
 | `user list` | List registered people, their kind, display name and task count across all boards, including archived tasks. |
-| `user add @name --kind human\|agent` | Register a new ID with an optional `--name TEXT`. |
-| `user edit @name` | Change `--name TEXT` or `--kind human\|agent`. Use `--no-name` to clear the display name. |
+| `user add @name --kind human\|agent` | Register a new ID with an optional `--name TEXT` and `--email ADDRESS`. |
+| `user edit @name` | Change `--name TEXT`, `--email ADDRESS`, or `--kind human\|agent`. Use `--no-name` and `--no-email` to clear the name and email. |
 | `user rename @old @new` | Change an ID and update its assignments across all boards, including archived tasks. |
 | `user remove @name` | Remove an unused ID. Pass `--clear` to remove its assignments as well. |
 | `priority list` | List configured priorities in order, with any color and animation overrides. |
 | `priority add NAME` | Add a priority at the end. Use `--color COLOR` for a palette name or a quoted hex color and `--animate true` or `--animate false` for animation. |
-| `priority rename OLD NEW` | Rename a priority and its assignments across all boards, including archived tasks. Use `--color COLOR`, `--clear-color`, or `--animate true\|false` to change its appearance. Use the same name twice to change appearance alone. |
+| `priority rename OLD NEW` | Rename a priority and its assignments across all boards, including archived tasks. Set `--color COLOR` or `--animate true\|false`. Use `--clear-color` or `--clear-animation` to restore the default for that ID. Use the same name twice to change appearance alone. |
 | `priority move NAME up\|down` | Move a priority one place in the list. |
 | `priority remove NAME` | Remove an unused priority. Pass `--clear` to clear its assignments as well. |
+| `config id-prefix PREFIX` | Set the prefix for new task IDs on all boards. Existing IDs and file names stay the same. |
+| `config done-statuses [STATUS...]` | Replace the list of columns skipped by `next`. Supply configured status IDs, for example `tasklode config done-statuses done cancelled`. Pass no IDs to clear the list. |
 | `validate` | Check every configured board, including archived tasks. Skip ordinary notes. Report invalid tasks, duplicate IDs across boards, unknown assignees and unknown priorities. Prints `ok: N tasks in M boards` on success. Validation is read-only. |
 | `serve` | Open the local board at `http://127.0.0.1:4280/`. Set `--port N` to change the port, `--port 0` for a free port, or `--read-only` to refuse edits through the server. With no repository discovered, the server uses the current directory. |
 
@@ -84,10 +86,11 @@ Each diagnostic is one line on stderr beginning with `error: `. It includes the 
 | `user add\|edit\|rename\|remove` | `{ "id": string }` with the resulting ID for a rename |
 | `priority list` | Array of `{ "name": string, "color": string or null, "animate": boolean or null }` objects. Null means the priority uses its default for that field. |
 | `priority add\|rename\|move\|remove` | No output on success |
+| `config id-prefix\|done-statuses` | No output on success |
 | `validate` | `{ "ok": boolean, "tasks": number, "problems": [{ "path": string, "error": string }] }` |
 | `serve` | `{ "url": string, "read_only": boolean }` at startup |
 
-A card has string fields `id`, `path`, `title` and `status`, string arrays `assignees` and `tags`, and nullable string fields `priority`, `due`, `rank` and `updated`. Task details add the strings `created`, `body` and `version`. Paths are relative to the repository. `validate` counts each successfully parsed task file once, including archived tasks and tasks with duplicate IDs or unknown references. It emits its JSON report even when it finds problems.
+A card has string fields `id`, `path`, `title` and `status`, string arrays `assignees` and `tags`, nullable string fields `priority`, `due`, `rank` and `updated`, and optional strings `area` and `updated_by`. Task details add the strings `created`, `body` and `version`. Paths are relative to the repository. `validate` counts each successfully parsed task file once, including archived tasks and tasks with duplicate IDs or unknown references. It emits its JSON report even when it finds problems.
 
 When a `## Notes` section is present, task details include `notes` with `start`, `content_start`, and `end` offsets into `body` in UTF-16 code units.
 

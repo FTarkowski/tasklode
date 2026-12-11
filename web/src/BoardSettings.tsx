@@ -9,7 +9,6 @@ import ColumnEditor, { ColorOptions } from './ColumnEditor.tsx'
 import type { Color } from './ColumnEditor.tsx'
 import EditorDialog from './EditorDialog.tsx'
 import { MoreIcon } from './icons.tsx'
-import { priorityAppearance } from './priorityColors.ts'
 import PriorityMark from './PriorityMark.tsx'
 import SettingsForm from './SettingsForm.tsx'
 import StatusMark from './StatusMark.tsx'
@@ -143,11 +142,11 @@ function PriorityEditor({ action, board, disabled, onClose, onSaved }: {
   action: PriorityAction; board: Board; disabled: boolean; onClose: () => void; onSaved: () => void
 }) {
   const name = 'name' in action ? action.name : undefined
-  const [draftName, setDraftName] = useState(name ?? '')
   const [color, setColor] = useState<Color>()
-  const [animate, setAnimate] = useState<boolean>()
+  const [animate, setAnimate] = useState<boolean | null>()
   const savedColor = name && Object.hasOwn(board.priority_colors, name) ? board.priority_colors[name] : null
   const savedAnimation = name && Object.hasOwn(board.priority_animations, name) ? board.priority_animations[name] : undefined
+  const animation = animate === undefined ? savedAnimation : animate
   const removing = action.kind === 'remove'
   return (
     <SettingsForm disabled={disabled} danger={removing} onClose={onClose}
@@ -158,19 +157,25 @@ function PriorityEditor({ action, board, disabled, onClose, onSaved }: {
         const replacement = String(data.get('name') ?? '').trim()
         if (action.kind === 'remove') await removePriority(action.name)
         else if (action.kind === 'edit') await renamePriority(action.name, replacement, color, animate)
-        else await addPriority(replacement, color, animate)
+        else await addPriority(replacement, color, animate ?? undefined)
         onSaved()
       }}>
       {!removing && <>
         <label className="editor-field">
           {t('column.name')}
-          <input required name="name" maxLength={60} value={draftName} onChange={(event) => setDraftName(event.target.value)} />
+          <input required name="name" maxLength={60} defaultValue={name} />
         </label>
         <ColorOptions color={color === undefined ? savedColor : color} onChange={setColor} defaultLabel={t('settings.defaultColor')} />
         <label className="settings-option">
           {t('settings.priorityAnimation')}
-          <input type="checkbox" checked={animate ?? savedAnimation ?? priorityAppearance(draftName.trim(), board).animate}
-            onChange={(event) => setAnimate(event.target.checked)} />
+          <select value={animation == null ? 'default' : String(animation)} onChange={(event) => {
+            const value = event.target.value
+            setAnimate(value === 'default' ? null : value === 'true')
+          }}>
+            <option value="default">{t('settings.defaultAnimation')}</option>
+            <option value="true">{t('settings.animationOn')}</option>
+            <option value="false">{t('settings.animationOff')}</option>
+          </select>
         </label>
       </>}
     </SettingsForm>

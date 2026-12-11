@@ -64,7 +64,7 @@ impl Config {
         id: &str,
         name: &str,
         color: Option<Option<&str>>,
-        animate: Option<bool>,
+        animate: Option<Option<bool>>,
     ) -> Result<(), WriteError> {
         if id != name {
             valid_name(name)?;
@@ -108,7 +108,7 @@ fn change(
     id: &str,
     next: Option<&str>,
     color: Option<Option<&str>>,
-    animate: Option<bool>,
+    animate: Option<Option<bool>>,
     clear: bool,
 ) -> Result<(), WriteError> {
     let path = root.join(".tasklode/config.yml");
@@ -126,7 +126,7 @@ fn change(
         if let Some(color) = color.unwrap_or(previous_color.as_deref()) {
             config.priority_colors.insert(name.into(), color.into());
         }
-        if let Some(animate) = animate.or(previous_animation) {
+        if let Some(animate) = animate.unwrap_or(previous_animation) {
             config.priority_animations.insert(name.into(), animate);
         }
     } else {
@@ -273,14 +273,26 @@ mod tests {
         let blocker = path.with_extension("tasklode-tmp");
         fs::write(&blocker, "").unwrap();
         assert!(
-            Config::rename_priority(root, "high", "urgent", Some(Some("#ff0000")), Some(false))
-                .is_err()
+            Config::rename_priority(
+                root,
+                "high",
+                "urgent",
+                Some(Some("#ff0000")),
+                Some(Some(false))
+            )
+            .is_err()
         );
         assert_eq!(fs::read_to_string(&task_path).unwrap(), task);
         fs::remove_file(blocker).unwrap();
 
-        Config::rename_priority(root, "high", "urgent", Some(Some("#ff0000")), Some(false))
-            .unwrap();
+        Config::rename_priority(
+            root,
+            "high",
+            "urgent",
+            Some(Some("#ff0000")),
+            Some(Some(false)),
+        )
+        .unwrap();
         assert_eq!(
             fs::read_to_string(&path).unwrap(),
             before.replace(

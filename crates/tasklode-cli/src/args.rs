@@ -79,6 +79,9 @@ pub enum Command {
     /// Manage the people in users.yml
     #[command(subcommand)]
     User(People),
+    /// Edit repository-wide board settings in config.yml
+    #[command(subcommand)]
+    Config(BoardConfig),
     /// Create a task
     #[command(after_help = "Example: tasklode new --title 'Check backups' --tag ops")]
     New(New),
@@ -154,8 +157,11 @@ pub enum Priority {
         #[arg(long)]
         clear_color: bool,
         /// Override the default animation for this priority
-        #[arg(long)]
+        #[arg(long, conflicts_with = "clear_animation")]
         animate: Option<bool>,
+        /// Restore the default animation for this priority
+        #[arg(long)]
+        clear_animation: bool,
     },
     /// Move a priority one place up or down
     Move {
@@ -169,6 +175,14 @@ pub enum Priority {
         #[arg(long)]
         clear: bool,
     },
+}
+
+#[derive(Subcommand)]
+pub enum BoardConfig {
+    /// Set the prefix for newly created task IDs
+    IdPrefix { prefix: String },
+    /// Set the columns skipped by next (no arguments clears the list)
+    DoneStatuses { statuses: Vec<String> },
 }
 
 #[derive(Clone, clap::ValueEnum)]
@@ -208,6 +222,9 @@ pub struct New {
     pub status: Option<String>,
     #[arg(long)]
     pub priority: Option<String>,
+    /// Assign a configured area
+    #[arg(long)]
+    pub area: Option<String>,
     #[arg(long)]
     pub assignee: Vec<String>,
     #[arg(long)]
@@ -225,6 +242,12 @@ pub struct Edit {
     pub title: Option<String>,
     #[arg(long)]
     pub status: Option<String>,
+    /// Assign a configured area
+    #[arg(long, conflicts_with = "no_area")]
+    pub area: Option<String>,
+    /// Clear the area assignment
+    #[arg(long)]
+    pub no_area: bool,
     #[arg(long, conflicts_with = "no_priority")]
     pub priority: Option<String>,
     /// Remove the priority

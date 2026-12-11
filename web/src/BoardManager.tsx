@@ -8,6 +8,7 @@ import { t } from './i18n/index.ts'
 
 type BoardAction = { trigger: HTMLButtonElement; version: string } & (
   { kind: 'add' } | { kind: 'rename' | 'remove'; id: string }
+  | { kind: 'folder'; id: string; path: string }
 )
 
 export default function BoardManager({ refresh, disabled, onChanged }: {
@@ -37,7 +38,9 @@ export default function BoardManager({ refresh, disabled, onChanged }: {
   const canEdit = settings !== undefined && !readOnly
   const removing = action?.kind === 'remove'
   const adding = action?.kind === 'add'
-  const label = t(removing ? 'boardSettings.remove' : adding ? 'boardSettings.add' : 'boardSettings.rename')
+  const changingFolder = action?.kind === 'folder'
+  const label = t(removing ? 'boardSettings.remove' : adding ? 'boardSettings.add'
+    : changingFolder ? 'boardSettings.changeFolder' : 'boardSettings.rename')
 
   async function submit(data: FormData) {
     if (!action) return
@@ -50,6 +53,9 @@ export default function BoardManager({ refresh, disabled, onChanged }: {
       } else if (action.kind === 'rename') {
         await changeBoard('PATCH', { version, id: action.id, replacement: id })
         onChanged(action.id, id)
+      } else if (action.kind === 'folder') {
+        await changeBoard('PATCH', { version, id: action.id, path: String(data.get('path')) })
+        onChanged()
       } else {
         await changeBoard('DELETE', { version, id: action.id })
         onChanged(action.id)
@@ -61,7 +67,7 @@ export default function BoardManager({ refresh, disabled, onChanged }: {
         throw new Error(t('boardSettings.conflict'))
       }
       if (error instanceof RequestError && error.status === 400) {
-        throw new Error(t(adding ? 'boardSettings.invalidAdd' : 'boardSettings.invalidId'))
+        throw new Error(t(adding ? 'boardSettings.invalidAdd' : changingFolder ? 'boardSettings.invalidFolder' : 'boardSettings.invalidId'))
       }
       throw new Error(t('boardSettings.saveError'))
     }
@@ -90,6 +96,7 @@ export default function BoardManager({ refresh, disabled, onChanged }: {
               {canEdit && <ActionMenu className="icon-button" label={t('boardSettings.actions', { id })}
                 groups={[{ actions: [
                   { label: t('boardSettings.rename'), run: (trigger) => setAction({ kind: 'rename', id, trigger, version: settings.version }) },
+                  { label: t('boardSettings.changeFolder'), run: (trigger) => setAction({ kind: 'folder', id, path, trigger, version: settings.version }) },
                   { label: t('boardSettings.remove'), danger: true, run: (trigger) => setAction({ kind: 'remove', id, trigger, version: settings.version }) },
                 ] }]}>
                 <MoreIcon />
@@ -100,22 +107,24 @@ export default function BoardManager({ refresh, disabled, onChanged }: {
       ) : <p>{t('boardSettings.empty')}</p>)}
       {action && <EditorDialog trigger={action.trigger} title={label} submitLabel={label} danger={removing}
         pendingLabel={t(removing ? 'common.deleting' : 'common.saving')}
-        description={action.kind === 'remove' ? t('boardSettings.confirmRemove', { id: action.id }) : undefined}
+        description={action.kind === 'remove' ? t('boardSettings.confirmRemove', { id: action.id })
+          : changingFolder ? t('boardSettings.changeFolderHelp') : undefined}
         submitDisabled={!canEdit}
-        afterSubmitFocus={action.kind !== 'add' ? () => addButton.current : undefined}
+        afterSubmitFocus={action.kind === 'rename' || removing ? () => addButton.current : undefined}
         onSubmit={submit} onClose={() => setAction(undefined)}>
-        {!removing && <>
+        {!removing && !changingFolder && (
           <label className="editor-field">
             {t('boardSettings.id')}
             <input name="id" required spellCheck={false} autoComplete="off" maxLength={60}
               pattern={'[A-Za-z0-9][A-Za-z0-9_\\-]*'} title={t('boardSettings.idFormat')}
               defaultValue={action.kind === 'rename' ? action.id : undefined} data-initial-focus />
           </label>
-          {adding && <label className="editor-field">
-            {t('boardSettings.folder')}
-            <input name="path" required spellCheck={false} autoComplete="off" />
-          </label>}
-        </>}
+        )}
+        {(adding || changingFolder) && <label className="editor-field">
+          {t('boardSettings.folder')}
+          <input name="path" required spellCheck={false} autoComplete="off"
+            defaultValue={action.kind === 'folder' ? action.path : undefined} data-initial-focus={changingFolder || undefined} />
+        </label>}
       </EditorDialog>}
     </section>
   )

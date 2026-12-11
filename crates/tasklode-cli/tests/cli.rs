@@ -966,6 +966,117 @@ fn next_uses_eligible_column_order_then_configured_priority_and_rank() {
 }
 
 #[test]
+fn edits_board_settings_without_rewriting_unrelated_yaml() {
+    let repo = Repo::empty();
+    repo.text(&["init"]);
+    let path = repo.0.join(".tasklode/config.yml");
+    let before = format!(
+        "{}extra: 'keep' # comment\n",
+        fs::read_to_string(&path).unwrap()
+    );
+    fs::write(&path, &before).unwrap();
+    let original = repo.json(&["new", "--title", "Example in todo"]);
+    let original_path = repo.0.join(original["path"].as_str().unwrap());
+    let task = fs::read(&original_path).unwrap();
+
+    for statuses in [&["unknown"][..], &["todo", "todo"][..]] {
+        let args = ["config", "done-statuses"]
+            .into_iter()
+            .chain(statuses.iter().copied())
+            .collect::<Vec<_>>();
+        assert_eq!(repo.run(&args).status.code(), Some(1));
+        assert_eq!(fs::read_to_string(&path).unwrap(), before);
+    }
+
+    repo.text(&["config", "id-prefix", "NOTE"]);
+    repo.text(&["config", "done-statuses", "todo", "done"]);
+    let expected = before
+        .replace("id_prefix: TL", "id_prefix: NOTE")
+        .replace("done_statuses: [done]", "done_statuses: [todo, done]");
+    assert_eq!(fs::read_to_string(&path).unwrap(), expected);
+    assert_eq!(fs::read(&original_path).unwrap(), task);
+    assert_eq!(
+        repo.json(&[
+            "new",
+            "--title",
+            "Example in progress",
+            "--status",
+            "in-progress"
+        ])["id"],
+        "NOTE-2"
+    );
+    assert_eq!(repo.json(&["next"])["id"], "NOTE-2");
+
+    repo.text(&["config", "done-statuses"]);
+    assert_eq!(repo.json(&["next"])["id"], "TL-1");
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        expected.replace("[todo, done]", "[]")
+    );
+}
+
+#[test]
+fn creates_and_edits_area_assignments_through_the_cli() {
+    let repo = Repo::empty();
+    repo.text(&["init"]);
+    let config = repo.0.join(".tasklode/config.yml");
+    let settings = fs::read_to_string(&config).unwrap();
+    fs::write(&config, format!("{settings}areas: [Platform, Website]\n")).unwrap();
+    let body = "\nExample body with trailing spaces  ";
+    let created = repo.json(&[
+        "new", "--title", "Example", "--area", "Platform", "--body", body,
+    ]);
+    let path = repo.0.join(created["path"].as_str().unwrap());
+    assert_eq!(repo.json(&["show", "1"])["area"], "Platform");
+    let before = fs::read_to_string(&path)
+        .unwrap()
+        .replace("\ntask_area:", "\ncustom: [yes, no] # keep\ntask_area:");
+    fs::write(&path, &before).unwrap();
+    assert_eq!(
+        repo.run(&["edit", "1", "--area", "Missing"]).status.code(),
+        Some(1)
+    );
+    assert_eq!(
+        repo.run(&["edit", "1", "--area", "Platform", "--no-area"])
+            .status
+            .code(),
+        Some(2)
+    );
+    assert_eq!(fs::read_to_string(&path).unwrap(), before);
+
+    assert_eq!(
+        repo.text(&["edit", "1", "--area", "Website"]),
+        "TL-1: updated area\n"
+    );
+    let edited = repo.json(&["show", "1"]);
+    assert_eq!(edited["area"], "Website");
+    let expected = before.replace("task_area: Platform", "task_area: Website");
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        expected.replace(
+            "\n---\n",
+            &format!(
+                "\nupdated: \"{}\"\n---\n",
+                edited["updated"].as_str().unwrap()
+            )
+        )
+    );
+
+    let cleared = repo.json(&["edit", "1", "--no-area"]);
+    assert_eq!(cleared["area"], Value::Null);
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        expected.replace("task_area: Website\n", "").replace(
+            "\n---\n",
+            &format!(
+                "\nupdated: \"{}\"\n---\n",
+                cleared["updated"].as_str().unwrap()
+            )
+        )
+    );
+}
+
+#[test]
 fn manages_ordered_priorities_through_the_cli() {
     let repo = Repo::demo();
     repo.text(&[
@@ -1001,6 +1112,20 @@ fn manages_ordered_priorities_through_the_cli() {
         "false",
     ]);
     assert_eq!(repo.json(&["priority", "list"])[3]["animate"], false);
+    let path = repo.0.join(new["path"].as_str().unwrap());
+    let before = fs::read(&path).unwrap();
+    repo.text(&[
+        "priority",
+        "rename",
+        "important",
+        "important",
+        "--clear-animation",
+    ]);
+    assert_eq!(
+        repo.json(&["priority", "list"])[3],
+        json!({"name":"important","color":"#aabbcc","animate":null})
+    );
+    assert_eq!(fs::read(&path).unwrap(), before);
     assert_eq!(
         repo.run(&["priority", "remove", "important"]).status.code(),
         Some(1)
@@ -1092,11 +1217,40 @@ fn manages_people_through_the_cli() {
     let repo = Repo::demo();
     assert_eq!(
         repo.json(&[
-            "user", "add", "@sample", "--kind", "agent", "--name", "Sample"
+            "user",
+            "add",
+            "@sample",
+            "--kind",
+            "agent",
+            "--name",
+            "Sample",
+            "--email",
+            "sample@example.invalid"
         ]),
         json!({"id": "@sample"})
     );
-    repo.text(&["user", "edit", "@sample", "--kind", "human", "--no-name"]);
+    let users_path = repo.0.join(".tasklode/users.yml");
+    let before = fs::read_to_string(&users_path).unwrap();
+    repo.text(&[
+        "user",
+        "edit",
+        "@sample",
+        "--email",
+        "other@example.invalid",
+    ]);
+    assert_eq!(
+        fs::read_to_string(&users_path).unwrap(),
+        before.replace("sample@example.invalid", "other@example.invalid")
+    );
+    repo.text(&[
+        "user",
+        "edit",
+        "@sample",
+        "--kind",
+        "human",
+        "--no-name",
+        "--no-email",
+    ]);
     repo.text(&["edit", "2", "--assignee", "@sample"]);
     repo.text(&["user", "rename", "@sample", "@changed"]);
     assert_eq!(repo.json(&["show", "2"])["assignees"], json!(["@changed"]));

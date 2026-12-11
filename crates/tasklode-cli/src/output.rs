@@ -252,6 +252,7 @@ pub fn details(task: &TaskDetails) -> String {
         ("Path", &card.path),
         ("Title", &card.title),
         ("Status", &card.status),
+        ("Area", card.area.as_deref().unwrap_or("-")),
         ("Priority", card.priority.as_deref().unwrap_or("-")),
         ("Assignees", &list(&card.assignees)),
         ("Tags", &list(&card.tags)),
@@ -280,6 +281,7 @@ pub fn edit_summary(current: &TaskDetails, updated: &TaskDetails) -> String {
     let fields = [
         (a.title != b.title, "title"),
         (a.status != b.status, "status"),
+        (a.area != b.area, "area"),
         (a.priority != b.priority, "priority"),
         (a.assignees != b.assignees, "assignees"),
         (a.tags != b.tags, "tags"),

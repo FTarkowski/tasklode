@@ -13,7 +13,7 @@ use tasklode_core::{
     WriteError, tag_changes,
 };
 
-use args::{Body, Cli, Command, Edit, Priority, PriorityDirection};
+use args::{BoardConfig, Body, Cli, Command, Edit, Priority, PriorityDirection};
 use output::{emit, report_error};
 
 fn main() -> ExitCode {
@@ -105,6 +105,7 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
                 | Command::Serve { .. }
                 | Command::User(people::People::List)
                 | Command::Priority(_)
+                | Command::Config(_)
         )
     {
         return Err(WriteError::Invalid(
@@ -113,6 +114,13 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
     }
     if let Command::User(people) = command {
         people::run(&root, people, json, actor.as_deref())?;
+        return Ok(ExitCode::SUCCESS);
+    }
+    if let Command::Config(settings) = command {
+        match settings {
+            BoardConfig::IdPrefix { prefix } => Config::set_id_prefix(&root, &prefix)?,
+            BoardConfig::DoneStatuses { statuses } => Config::set_done_statuses(&root, &statuses)?,
+        }
         return Ok(ExitCode::SUCCESS);
     }
     if let Command::Serve { port, read_only } = command {
@@ -171,12 +179,16 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
                 color,
                 clear_color,
                 animate,
+                clear_animation,
             } => {
                 let color = if clear_color {
                     Some(None)
                 } else {
                     color.as_deref().map(Some)
                 };
+                let animate = animate
+                    .map(Some)
+                    .or_else(|| clear_animation.then_some(None));
                 Config::rename_priority(&root, &name, &new_name, color, animate)?;
             }
             Priority::Move { name, direction } => Config::move_priority(
@@ -307,7 +319,7 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
                 title: new.title,
                 status: new.status.unwrap_or_else(|| config.statuses[0].id.clone()),
                 priority: new.priority,
-                area: None,
+                area: new.area,
                 assignees: new.assignee,
                 tags: new.tag,
                 due: new.due,
@@ -398,6 +410,7 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
         | Command::Serve { .. }
         | Command::Validate
         | Command::User(_)
+        | Command::Config(_)
         | Command::Priority(_) => {
             unreachable!()
         }
@@ -427,7 +440,7 @@ fn edit_task(
         version: edit.version.unwrap_or_else(|| current.version.clone()),
         fields: Some(TaskFields {
             title: edit.title,
-            area: None,
+            area: edit.area.map(Some).or_else(|| edit.no_area.then_some(None)),
             status: edit.status,
             priority: edit
                 .priority

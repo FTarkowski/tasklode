@@ -107,7 +107,6 @@ const PRIORITY_DEFAULTS: [(&str, PriorityAppearance); 4] = [
 pub struct BoardDef {
     pub id: String,
     /// Folder of task files, relative to the repository root.
-    #[serde(skip)]
     pub path: PathBuf,
 }
 

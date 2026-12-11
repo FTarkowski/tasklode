@@ -2,12 +2,13 @@ import { t } from './i18n/index.ts'
 
 export interface BoardSummary {
   id: string
+  path: string
 }
 
 export interface BoardSettingsData {
   version: string
   read_only: boolean
-  boards: (BoardSummary & { path: string; task_count: number })[]
+  boards: (BoardSummary & { task_count: number })[]
 }
 
 export interface GitStatus {
@@ -285,7 +286,7 @@ export async function addPriority(name: string, color?: string | null, animate?:
   await write('/api/priorities', 'POST', { name, color, animate })
 }
 
-export async function renamePriority(id: string, name: string, color?: string | null, animate?: boolean): Promise<void> {
+export async function renamePriority(id: string, name: string, color?: string | null, animate?: boolean | null): Promise<void> {
   await write(`/api/priorities?id=${encodeURIComponent(id)}`, 'PATCH', { name, color, animate })
 }
 

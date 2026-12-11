@@ -97,6 +97,20 @@ impl Config {
         edit_config(root, "id_prefix", |_| Ok((quote(prefix), ())))
     }
 
+    pub fn set_done_statuses(root: &Path, statuses: &[String]) -> Result<(), WriteError> {
+        edit_config(root, "done_statuses", |config| {
+            for (index, id) in statuses.iter().enumerate() {
+                config.validate_status(id)?;
+                if statuses[..index].contains(id) {
+                    return Err(WriteError::Invalid(format!(
+                        "status `{id}` is listed twice"
+                    )));
+                }
+            }
+            Ok((render_string_list(statuses), ()))
+        })
+    }
+
     pub fn add_area(root: &Path, name: &str) -> Result<Vec<String>, WriteError> {
         let name = valid_area_name(name)?;
         edit_config(root, "areas", |mut config| {
@@ -109,7 +123,7 @@ impl Config {
                 return Err(WriteError::Invalid(format!("area `{name}` already exists")));
             }
             config.areas.push(name.to_owned());
-            Ok((render_areas(&config.areas), config.areas))
+            Ok((render_string_list(&config.areas), config.areas))
         })
     }
 
@@ -141,7 +155,8 @@ impl Config {
                 config.areas.remove(index);
             }
         }
-        let updated_config = replace_setting(&path, &text, "areas", &render_areas(&config.areas))?;
+        let updated_config =
+            replace_setting(&path, &text, "areas", &render_string_list(&config.areas))?;
         let replacement = replacement.map(quote);
         let mut seen = HashSet::new();
         let mut changes = Vec::new();
@@ -330,12 +345,12 @@ fn valid_area_name(name: &str) -> Result<&str, WriteError> {
     Ok(name)
 }
 
-fn render_areas(areas: &[String]) -> String {
+fn render_string_list(values: &[String]) -> String {
     format!(
         "[{}]",
-        areas
+        values
             .iter()
-            .map(|area| quote(area))
+            .map(|value| quote(value))
             .collect::<Vec<_>>()
             .join(", ")
     )

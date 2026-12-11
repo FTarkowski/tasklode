@@ -16,9 +16,9 @@
       TL-2-another-task.md
 ```
 
-- A **board** is a folder of task files (default) or a filter defined in `config.yml` (e.g. "all tasks with tag `infra` under `notes/`").
+- A **board** reads task files from a folder defined in `config.yml`.
 - A board path in `config.yml` is relative to the repository root. It may point outside `.tasklode/` and must resolve inside the repository. Absolute paths and paths with a `..` component are rejected. Tasklode reads and edits the files where they are. [Decision 0011](decisions/0011-files-stay-in-place.md)
-- File name: `<ID>-<slug>.md`. The **ID in frontmatter is authoritative**; the file name is only a convenience. Renaming a task title does not have to rename the file (configurable).
+- File name: `<ID>-<slug>.md`. The **ID in frontmatter is authoritative**. Editing the title leaves the file name as it is.
 
 ## 2. A task file
 
@@ -66,11 +66,11 @@ Command output, test results, links to commits — required by some rules before
 | `task_area` | no | yes | optional area name from `areas` in `config.yml` |
 | `assignees` | no | yes | user ids from `users.yml` (`@name`) |
 | `priority` | no | yes | one of the priorities in `config.yml` |
-| `tags` | no | yes | free labels; optional allow-list in `config.yml` |
+| `tags` | no | yes | free labels |
 | `due` | no | yes | ISO date |
 | `rank` | no | yes | order inside a column: base-36 text (`0-9a-z`) compared as text; moving a card changes only its own rank, unless cards in the target column have no usable rank — then they get evenly spaced ranks once |
-| `related` | no | yes | links to docs, ADRs, other tasks (repository-relative paths or IDs) |
-| `blocked_by` | no | yes | task IDs this task waits for |
+| `related` | no | preserved | links to docs, ADRs, other tasks (repository-relative paths or IDs) |
+| `blocked_by` | no | preserved | task IDs this task waits for |
 | `archived` | no | yes | `true` hides the task from the board; the file stays where it is |
 | `created`, `updated` | yes / no | yes | ISO date / ISO datetime |
 | `updated_by` | no | with `--as` | registered ID of the last explicitly attributed update |
@@ -83,7 +83,8 @@ The canonical form uses the repository's `id_prefix` from `config.yml` and a dec
 ### Field notes
 
 - The task status field is **`task_status`, not `status`**. In OKF-style knowledge bases `status` usually describes the document lifecycle (draft/stable/deprecated); keeping them apart lets tasks live inside such vaults. The field name is configurable.
-- Field names are mapped in `config.yml`, so existing notes with different names (`state`, `owner`, …) can be adopted.
+- Set `fields.status` in `config.yml` to read status from a different key such as `state`. Existing task files must contain the selected key.
+- Use the **Area** field or `tasklode new --area AREA` and `tasklode edit ID --area AREA` to set `task_area`. Clear it in the card editor or with `tasklode edit ID --no-area`.
 
 ## 4. Body sections
 
@@ -148,9 +149,13 @@ git:
   batch_window: 15s
 ```
 
-A column can only be deleted when no task file uses it (archived ones included). New tasks created from the board get the next free number after the highest ID on any board and a file name `<ID>-<slug>.md` made from the title. The prefix starts with A–Z and has up to ten uppercase letters or digits. Changing it only affects newly created IDs. Numbering continues across prefixes.
+The `version`, `rules`, and `git` keys in the sketch describe the planned format.
 
-The CLI skips `done_statuses` when choosing work with `next`. When the key is absent, it skips `done` and `cancelled`.
+A column can only be deleted when no task file uses it (archived ones included). New tasks get the next free number after the highest ID on any board and a file name `<ID>-<slug>.md` made from the title. The prefix starts with A–Z and has up to ten uppercase letters or digits. Change it in **Settings → Board** or with `tasklode config id-prefix PREFIX`. Changing it only affects newly created IDs. Numbering continues across prefixes.
+
+The CLI skips `done_statuses` when choosing work with `next`. When the key is absent, it skips `done` and `cancelled`. Set the list with `tasklode config done-statuses [STATUS...]`. With no status IDs, the command stores an empty list.
+
+Use **Settings → Board → Boards → Change folder** to update a board's `path`. Tasklode starts reading the new folder and creates it if needed. The old folder and its files stay on disk.
 
 Area names are stored as text. Renaming or deleting an area in **Settings → Board** updates its assignments on every board, including archived tasks. Editing the configuration file directly changes the list. Existing assignments keep their stored name until changed or cleared.
 
@@ -158,7 +163,7 @@ Status ids are what task files store, so renaming a column (`name`) never touche
 
 Priorities are listed in descending order. When adding the first configured priority, Tasklode keeps existing task priorities in the list. Rename updates matching task files across all boards, including archived tasks. Removing an in-use priority requires explicitly clearing its assignments. Status and priority changes preserve unrelated config keys. A priority edit is refused if the list contains a comment that would be lost or if an invalid task might still use a priority being renamed or removed.
 
-Short and long entries can appear in the same list. Each omitted appearance field uses the default for its ID. `critical` is red and animated, `high` is yellow and animated, `medium` is blue and still, and `low` is gray and still. Custom IDs default to gray and still. Task files store the ID as a string. See the [priority standard](decisions/0012-priority-standard.md).
+Short and long entries can appear in the same list. Each omitted appearance field uses the default for its ID. To clear an animation override, select **Default** in Settings or use `tasklode priority rename NAME NAME --clear-animation`. `critical` is red and animated, `high` is yellow and animated, `medium` is blue and still, and `low` is gray and still. Custom IDs default to gray and still. Task files store the ID as a string. See the [priority standard](decisions/0012-priority-standard.md).
 
 ## 7. `users.yml`
 
@@ -177,7 +182,7 @@ users:
     role: contributor
 ```
 
-Each entry has an `id` and a `kind` (`human` or `agent`). The display `name` and `email` are optional. Email is compared with `git config user.email` ignoring ASCII case to identify the current member. A matching email must identify a single member. A browser can remember a fallback member if Git provides no match. New IDs start with `@`, then an ASCII letter or digit followed by up to 59 ASCII letters, digits, hyphens, underscores or periods. A supplied display name is a single line of up to 60 characters. An empty registry is `users: []`. The first add creates a missing registry.
+Each entry has an `id` and a `kind` (`human` or `agent`). The display `name` and `email` are optional. Email is compared with `git config user.email` ignoring ASCII case to identify the current member. A matching email must identify a single member. Use `tasklode user add` or `tasklode user edit` with `--email ADDRESS` to set the address, or `tasklode user edit @ID --no-email` to clear it. A browser can remember a fallback member if Git provides no match. New IDs start with `@`, then an ASCII letter or digit followed by up to 59 ASCII letters, digits, hyphens, underscores or periods. A supplied display name is a single line of up to 60 characters. An empty registry is `users: []`. The first add creates a missing registry.
 
 **Settings → Members** and `tasklode user` edit this list. Renaming an ID updates its current assignments across all boards, including archived tasks. Removing an assigned user requires explicitly clearing its assignments. Historical notes and attribution retain the IDs they recorded. A member ID change also moves its preferences file, and refuses to replace an existing file for the new ID. Removing a member keeps the preferences file for possible reuse. The line editor preserves unedited keys and comments, including custom user fields such as `role`. It refuses changes it cannot preserve safely, such as deleting a user with comments inside its entry or editing a nonempty flow-style registry. A reference in an invalid task must be fixed before the ID can be changed or removed. Changes to assignments and the registry roll back on a failed write.
 
