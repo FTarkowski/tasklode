@@ -52,7 +52,7 @@ pub(crate) fn apply(yaml: &str, edit: Edit<'_>, eol: &str) -> Result<String, Edi
     let original = read_mapping(yaml)?;
     let snippet = value.map(|value| entry(key, value));
     let replacement = snippet.as_deref().map(read_mapping).transpose()?;
-    let key_node = Yaml::Value(Scalar::String(key.into()));
+    let key_node = yaml_key(key);
     let wanted = match &replacement {
         Some(mapping) if mapping.len() == 1 && mapping.contains_key(&key_node) => {
             mapping.get(&key_node)
@@ -82,6 +82,10 @@ pub(crate) fn apply(yaml: &str, edit: Edit<'_>, eol: &str) -> Result<String, Edi
     Ok(output)
 }
 
+pub(crate) fn yaml_key(key: &str) -> Yaml<'_> {
+    Yaml::Value(Scalar::String(key.into()))
+}
+
 pub(crate) fn read_mapping(yaml: &str) -> Result<Mapping<'_>, EditError> {
     if only_trivia(yaml) {
         return Ok(Mapping::default());
@@ -93,6 +97,52 @@ pub(crate) fn read_mapping(yaml: &str) -> Result<Mapping<'_>, EditError> {
         [Yaml::Mapping(mapping)] => Ok(std::mem::take(mapping)),
         _ => err("expected a single YAML mapping"),
     }
+}
+
+/// Insert missing fields while retaining every byte of the original mapping.
+pub(crate) fn insert_fields(
+    yaml: &str,
+    fields: &[(String, String)],
+    eol: &str,
+) -> Result<String, EditError> {
+    let original = read_mapping(yaml)?;
+    let mut offset = 0;
+    for line in yaml.split_inclusive('\n') {
+        if !is_trivia(line.trim()) {
+            break;
+        }
+        offset += line.len();
+    }
+
+    let indent = indentation(&yaml[offset..]);
+    let mut output = yaml.to_owned();
+    if yaml[offset + indent..].starts_with('{') {
+        let pairs = fields
+            .iter()
+            .map(|(key, value)| format!("{key}: {value}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let suffix = if original.is_empty() { "" } else { ", " };
+        output.insert_str(offset + indent + 1, &format!("{pairs}{suffix}"));
+    } else {
+        let indent = " ".repeat(indent);
+        let lines: String = fields
+            .iter()
+            .map(|(key, value)| format!("{indent}{key}: {value}{eol}"))
+            .collect();
+        output.insert_str(offset, &lines);
+    }
+
+    let edited = read_mapping(&output)?;
+    if edited.len() != original.len() + fields.len()
+        || original
+            .iter()
+            .any(|(key, value)| edited.get(key) != Some(value))
+    {
+        return err("insertion would change existing frontmatter");
+    }
+    drop(edited);
+    Ok(output)
 }
 
 fn only_trivia(yaml: &str) -> bool {

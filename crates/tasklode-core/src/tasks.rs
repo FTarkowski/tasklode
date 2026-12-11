@@ -541,7 +541,7 @@ impl Config {
         Ok(())
     }
 
-    fn validate_status(&self, status: &str) -> Result<(), WriteError> {
+    pub(crate) fn validate_status(&self, status: &str) -> Result<(), WriteError> {
         if self.statuses.iter().any(|s| s.id == status) {
             Ok(())
         } else {
@@ -748,8 +748,12 @@ impl Config {
             .ok_or_else(|| WriteError::Invalid(format!("no board `{id}`")))
     }
 
-    /// Highest task number across prefixes, including archived tasks and invalid filenames.
     fn next_number(&self, root: &Path) -> Result<u64, WriteError> {
+        next_after(self.task_numbers(root).0)
+    }
+
+    /// Reserve numbers for archived and invalid tasks as well as visible cards.
+    pub(crate) fn task_numbers(&self, root: &Path) -> (u64, Vec<(String, String)>) {
         let prefix = format!("{}-", self.id_prefix);
         let file_number = |name: &str| -> Option<u64> {
             let rest = name.strip_prefix(&prefix).or_else(|| {
@@ -759,25 +763,43 @@ impl Config {
             let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
             digits.parse().ok()
         };
-        self.boards
-            .iter()
-            .flat_map(|b| {
-                let (cards, invalid) = self.read_board(root, b);
-                let ids = cards
-                    .into_iter()
-                    .filter_map(|c| c.id.rsplit_once('-')?.1.parse().ok());
-                let names = invalid.into_iter().filter_map(move |i| {
-                    file_number(i.path.rsplit('/').next().unwrap_or_default())
-                });
-                ids.chain(names).collect::<Vec<_>>()
-            })
-            .max()
-            .unwrap_or(0)
-            .checked_add(1)
-            .ok_or_else(|| {
-                WriteError::Refused("task number is too large to allocate another ID".into())
-            })
+        let mut ids = Vec::new();
+        let mut highest = 0;
+        for board in &self.boards {
+            let (cards, invalid) = self.read_board(root, board);
+            ids.extend(cards.into_iter().map(|card| (card.id, card.path)));
+            for entry in invalid {
+                if let Some(number) = entry.path.rsplit('/').next().and_then(file_number) {
+                    highest = highest.max(number);
+                }
+                if let Ok(text) = fs::read_to_string(root.join(&entry.path))
+                    && let Ok(file) = TaskFile::parse(&text)
+                    && let Ok(yaml) = crate::edit::read_mapping(file.frontmatter())
+                    && let Some(id) = yaml
+                        .get(&crate::edit::yaml_key("id"))
+                        .and_then(crate::board::scalar)
+                {
+                    ids.push((id, entry.path));
+                }
+            }
+        }
+        for (id, _) in &ids {
+            if let Some(number) = task_number(id) {
+                highest = highest.max(number);
+            }
+        }
+        (highest, ids)
     }
+}
+
+pub(crate) fn task_number(id: &str) -> Option<u64> {
+    id.rsplit_once('-')?.1.parse().ok()
+}
+
+pub(crate) fn next_after(number: u64) -> Result<u64, WriteError> {
+    number.checked_add(1).ok_or_else(|| {
+        WriteError::Refused("task number is too large to allocate another ID".into())
+    })
 }
 
 pub(crate) fn stamp_update(
@@ -1038,7 +1060,7 @@ pub(crate) fn now() -> String {
 
 /// Today's date in UTC as YYYY-MM-DD.
 // shortcut: UTC, not the local date; switch to the local zone if users near midnight notice.
-fn today() -> String {
+pub(crate) fn today() -> String {
     let secs = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs());

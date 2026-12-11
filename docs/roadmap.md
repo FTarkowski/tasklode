@@ -50,8 +50,8 @@ Point Tasklode at the folder where your task notes already live (for example `do
 - [x] `tasklode init [--board <folder>] [--prefix <prefix>]` sets up a board for an existing folder
 - [x] Notes without `type: task` in a board folder are skipped quietly
 - [x] Board folders must stay inside the repository (no `..`, no absolute paths)
-- [ ] Settings → Boards: add a board, choose its folder, rename, remove (files are never deleted)
-- [ ] `tasklode adopt <folder> [--dry-run]` adds the missing fields (`type`, `id`, `created`, status) to existing notes with line edits only
+- [x] Settings → Board → Boards: add a board, choose its folder, rename the ID, and remove a board while keeping its files
+- [x] `tasklode adopt <folder> [--dry-run]` adds missing task fields to existing notes with line edits only
 - [x] Document the in-place file rule, setup with `init`, and how agents can adopt a repository
 
 ## v1 — git sync and agents

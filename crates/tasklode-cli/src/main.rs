@@ -9,8 +9,8 @@ use std::process::ExitCode;
 use clap::Parser;
 use serde_json::json;
 use tasklode_core::{
-    CardPosition, Config, Direction, NewNote, NewTask, TaskFields, TaskPatch, WriteError,
-    tag_changes,
+    AdoptReport, CardPosition, Config, Direction, NewNote, NewTask, TaskFields, TaskPatch,
+    WriteError, tag_changes,
 };
 
 use args::{Body, Cli, Command, Edit, Priority, PriorityDirection};
@@ -79,6 +79,21 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
         }
         let board = board.as_deref().unwrap_or(".tasklode/boards/main");
         return init(&root, board, &prefix, json);
+    }
+    if let Command::Adopt {
+        folder,
+        dry_run,
+        status,
+    } = command
+    {
+        if actor.is_some() {
+            return Err(WriteError::Invalid("adopt does not accept --as".into()));
+        }
+        let config = Config::load(&root).map_err(WriteError::File)?;
+        return report_adoption(
+            config.adopt(&root, &folder, status.as_deref(), dry_run)?,
+            json,
+        );
     }
     if actor.is_some()
         && matches!(
@@ -362,6 +377,7 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
             }
         }
         Command::Init { .. }
+        | Command::Adopt { .. }
         | Command::Serve { .. }
         | Command::Validate
         | Command::User(_)
@@ -475,6 +491,41 @@ fn validate(root: &Path, json: bool) -> Result<ExitCode, WriteError> {
         emit(format!("ok: {tasks} tasks in {boards} boards"))?;
     }
     Ok(ExitCode::from(u8::from(!ok)))
+}
+
+fn report_adoption(report: AdoptReport, json: bool) -> Result<ExitCode, WriteError> {
+    for problem in &report.problems {
+        report_error(&format!("{}: {}", problem.path, problem.error));
+    }
+    let code = if report.conflict {
+        3
+    } else {
+        u8::from(!report.problems.is_empty())
+    };
+    if json {
+        emit(json!(report))?;
+    } else {
+        let verb = if report.dry_run { "would add" } else { "added" };
+        for change in report.changes {
+            let fields: Vec<_> = change
+                .added
+                .iter()
+                .map(|(key, value)| format!("{key}: {value}"))
+                .collect();
+            emit(output::single_line(&format!(
+                "{}: {verb} {}",
+                change.path,
+                fields.join(", ")
+            )))?;
+        }
+        for skipped in report.skipped {
+            emit(output::single_line(&format!(
+                "{}: skipped ({})",
+                skipped.path, skipped.error
+            )))?;
+        }
+    }
+    Ok(ExitCode::from(code))
 }
 
 #[tokio::main]

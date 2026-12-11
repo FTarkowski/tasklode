@@ -7,7 +7,7 @@ Run `tasklode` in a Tasklode repository or pass `--root`. The CLI reads and writ
 | Option | Default and behavior |
 |---|---|
 | `--root <dir>` | Walk up from the current directory and use the first directory containing `.tasklode/`. `init` defaults to the current directory. |
-| `--board <id>` | Use the first board listed in `config.yml`. With `init`, pass a folder instead. `validate` and `serve` use all boards. |
+| `--board <id>` | Use the first board listed in `config.yml`. With `init`, pass a folder instead. `adopt` selects its board by the folder argument. `validate` and `serve` use all boards. |
 | `--json` | Print one JSON value to stdout. Diagnostics go to stderr. |
 | `--as @user` | Attribute a writing command to an ID from `users.yml`. When a task changes, the CLI records `updated_by` alongside `updated`. It also uses the ID as the note author. |
 
@@ -22,6 +22,7 @@ Every `ID` argument, including `move --before`, accepts `3`, `'#3'`, or the full
 | Command | Options and behavior |
 |---|---|
 | `init [--board FOLDER] [--prefix PREFIX]` | Run from the repository root or pass `--root`. Create `.tasklode/config.yml` with one board called `main` and an empty `.tasklode/users.yml` if missing. The folder defaults to `.tasklode/boards/main` and is created if needed. Existing notes and tasks stay in place. The prefix defaults to `TL`. An existing config causes exit 2. |
+| `adopt FOLDER [--dry-run] [--status S]` | Add missing task fields to Markdown files directly in a configured board folder. Preview the additions per file with `--dry-run`. Set the column for files missing a status with `--status S`. |
 | `list` | Show active cards in column and rank order. Repeat `--status S` to match any of those statuses. Combine with exact `--assignee @x`, `--tag t` and `--priority p` filters. Use `--archived` to see only archived cards. Use `--fields id,title,status` for just those columns. The table limits titles to the available terminal width, or 60 characters when redirected. |
 | `show ID` | Show an active task's fields and plain Markdown body. Use the JSON `version` to make a later edit conditional. `--fields id,title,status` selects specific fields. `--body-only` prints the Markdown body exactly when redirected. |
 | `next` | Show one active task. With no flags, use the first configured column outside `done_statuses`. Pass `--status todo review` (or repeat `--status`) to try those columns in the supplied order, skipping done columns. In the first column with a match, choose by configured priority order, then rank and task number. Unlisted or missing priorities sort after configured values. `--assignee @x` filters by an exact ID. Use `--fields id,title,status` to select output fields as with `show`. With no match, print `error: no task` to stderr and exit 1. |
@@ -48,6 +49,12 @@ For `new` and `edit`, pass `--body TEXT` for inline Markdown or `--body-file PAT
 
 `init` creates the columns `todo`, `in-progress`, `review`, and `done`, with `done` as the only completed status. The default priorities are `critical`, `high`, `medium`, and `low` in descending order. Board paths must be relative to and resolve inside the repository and cannot contain `..` components. After setup, run `tasklode validate` and `tasklode serve`.
 
+Run `tasklode adopt docs/todo --dry-run` before adopting a folder. If the folder is missing from configuration, add it in **Settings → Board → Boards** or under `boards` in `.tasklode/config.yml`. Adoption adds a frontmatter block where needed and fills missing `type`, `id`, `title`, the configured status field, and `created`. It keeps existing frontmatter, the Markdown body, and the file path. The default title comes from the first `# ` heading or the filename stem. The default status is the first column and the creation date comes from the first Git commit for the file, with today's UTC date as a fallback.
+
+Adoption leaves complete tasks alone and lists skipped files with a different type or a symbolic link. Files with broken YAML, invalid existing values, or conflicting IDs are reported and left in place. Other eligible files are processed. Review the report and run `tasklode validate` after adoption. Adoption does not use `--as`.
+
+The line editor can add fields to a flow-style YAML mapping during adoption. To edit those fields later through Tasklode, first convert that mapping to block style.
+
 Without `--version V`, `edit` reads the current task and uses that version in the write. Pass an earlier version to check that the task still matches what you reviewed. After a conflict, read the task again and review the change before retrying.
 
 ## Exit codes
@@ -66,6 +73,7 @@ Each diagnostic is one line on stderr beginning with `error: `. It includes the 
 | Command | Value |
 |---|---|
 | `init` | `{ "board": string, "created": [string], "next": [string] }` with the board folder, created repository-relative paths, and suggested commands |
+| `adopt` | `{ "dry_run": boolean, "changes": [{ "path": string, "added": [[key, value]] }], "skipped": [{ "path": string, "error": string }], "problems": [{ "path": string, "error": string }] }`. Each added field is a pair of strings. Paths are relative to the repository. |
 | `list` | Array of cards in the same shape as `GET /api/boards/{id}`'s `cards` array |
 | `show`, `next`, `edit`, `note` | Task details in the same shape as `GET /api/boards/{board}/tasks/{id}` |
 | `new` | `{ "id": string, "path": string }` |

@@ -13,4 +13,8 @@ Run `tasklode` from the project. Use `--root` and `--board` when the repository 
 
 Pass `--as @your-id` on task writes. It must be registered in `users.yml` and also serves as the note author. IDs accept `3`, `'#3'` or `TL-3` with the default prefix. JSON goes to stdout and errors go to stderr. Exit codes are `0` for success, `1` for a refused operation or no next task, `2` for invalid syntax or an existing config during `init`, and `3` for a file conflict. Re-read and review before retrying a conflict.
 
-To set up an existing repository, run `tasklode init --board <folder>` from its root, then `tasklode validate`. Use the folder where the notes already live. Add missing required fields to the notes you want to turn into tasks, then validate again. Ordinary notes are skipped.
+To set up an existing repository, run `tasklode init --board <folder>` from its root. If Tasklode is already set up, configure the folder as a board. Use the folder where the notes already live.
+
+1. Run `tasklode adopt <folder> --dry-run`.
+2. Show the human the proposed additions, skipped files, and problems. Wait for their approval.
+3. Run `tasklode adopt <folder>` with the same status option, if any, then run `tasklode validate`.

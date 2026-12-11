@@ -18,7 +18,7 @@ type ColumnAction = { trigger: HTMLButtonElement; column?: BoardColumn; remove?:
 type PriorityAction = { kind: 'add' } | { kind: 'edit' | 'remove'; name: string }
 
 export default function BoardSettings({ board, disabled, onSaved }: {
-  board?: Board
+  board: Board
   disabled: boolean
   onSaved: () => void
 }) {
@@ -41,8 +41,6 @@ export default function BoardSettings({ board, disabled, onSaved }: {
       setBusy(false)
     }
   }
-
-  if (!board) return <p role="status">{t('settings.boardUnavailable')}</p>
 
   const sharedDisabled = disabled || busy
   return (

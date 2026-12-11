@@ -104,6 +104,8 @@ tasklode serve
 
 Use the folder where your notes already live. Files stay in place, and the board picks up files marked with `type: task`. Run `tasklode init` without `--board` to use `.tasklode/boards/main`.
 
+To turn existing notes into tasks in place, preview with `tasklode adopt docs/todo --dry-run`, then run `tasklode adopt docs/todo` and `tasklode validate`.
+
 ```bash
 tasklode list                            # the board as a table
 tasklode new --title "Write the docs" --priority medium

@@ -408,6 +408,32 @@ impl Config {
         (cards.len(), problems)
     }
 
+    /// Look up a changed file by path, using its frontmatter as the ID source.
+    pub fn task_id_at(&self, root: &Path, path: &Path) -> Option<String> {
+        let parent = path.parent()?;
+        if path.extension().is_none_or(|ext| ext != "md")
+            || !self
+                .boards
+                .iter()
+                .any(|board| board.path.components().eq(parent.components()))
+        {
+            return None;
+        }
+        let root = root.canonicalize().ok()?;
+        let file = root.join(path).canonicalize().ok()?;
+        if !file.starts_with(root) || !file.is_file() {
+            return None;
+        }
+        let text = fs::read_to_string(file).ok()?;
+        let id = self.card(path.to_str()?.into(), &text).ok()?.id;
+        let (prefix, number) = id.rsplit_once('-')?;
+        ((crate::settings::valid_id_prefix(prefix) || prefix == self.id_prefix)
+            && !id.chars().any(char::is_control)
+            && !number.is_empty()
+            && number.bytes().all(|byte| byte.is_ascii_digit()))
+        .then_some(id)
+    }
+
     pub(crate) fn card(&self, path: String, text: &str) -> Result<Card, String> {
         let file = TaskFile::parse(text).map_err(|e| e.to_string())?;
         self.card_with_created(path, &file).map(|(card, _)| card)
@@ -680,7 +706,7 @@ fn status(v: &Yaml) -> Result<Status, String> {
     })
 }
 
-fn get<'a, 'b>(doc: &'a Yaml<'b>, key: &str) -> Option<&'a Yaml<'b>> {
+pub(crate) fn get<'a, 'b>(doc: &'a Yaml<'b>, key: &str) -> Option<&'a Yaml<'b>> {
     doc.as_mapping_get(key).filter(|v| !v.is_null())
 }
 
@@ -689,7 +715,7 @@ fn text_of(doc: &Yaml, key: &str) -> Option<String> {
     scalar(get(doc, key)?)
 }
 
-fn scalar(v: &Yaml) -> Option<String> {
+pub(crate) fn scalar(v: &Yaml) -> Option<String> {
     match v {
         Yaml::Value(Scalar::String(s)) => Some(s.to_string()),
         Yaml::Value(Scalar::Integer(n)) => Some(n.to_string()),

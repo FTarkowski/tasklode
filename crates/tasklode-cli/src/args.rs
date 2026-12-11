@@ -37,6 +37,17 @@ pub enum Command {
         #[arg(long, default_value = "TL")]
         prefix: String,
     },
+    /// Add missing task fields to Markdown files in a configured board folder
+    #[command(after_help = "Example: tasklode adopt docs/todo --dry-run")]
+    Adopt {
+        folder: PathBuf,
+        /// Preview additions without writing any files
+        #[arg(long)]
+        dry_run: bool,
+        /// Column for files missing a status (default: first column)
+        #[arg(long)]
+        status: Option<String>,
+    },
     /// List cards in board order
     #[command(after_help = "Example: tasklode list --assignee @anna --json")]
     List(List),

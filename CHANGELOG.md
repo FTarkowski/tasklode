@@ -6,8 +6,11 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 - `tasklode init` sets up a board in a new or existing notes folder, with options for the board folder and task ID prefix.
+- `tasklode adopt` previews and adds missing task fields to Markdown files in place, preserving their paths and content.
+- **Settings → Board → Boards** lists board folders and task counts, and lets you add, rename, and remove boards while keeping their files.
 
 ### Changed
+- Suggested Git commit messages use the task ID from frontmatter, including for adopted files.
 - Board scans skip ordinary Markdown notes. Broken files declared as tasks still appear in diagnostics.
 - Board folders must be inside the repository. Absolute paths and paths with `..` are rejected.
 

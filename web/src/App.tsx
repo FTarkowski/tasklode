@@ -8,6 +8,7 @@ import BoardView from './BoardView.tsx'
 import CardPanel from './CardPanel.tsx'
 import PeopleManager from './PeopleManager.tsx'
 import BoardSettings from './BoardSettings.tsx'
+import BoardManager from './BoardManager.tsx'
 import GitPanel, { GitIndicator } from './GitPanel.tsx'
 import { useGitStatus } from './useGitStatus.ts'
 import { PriorityColors } from './priorityColors.ts'
@@ -608,7 +609,21 @@ export default function App() {
               else profile.reload()
               refreshBoard()
             }} />}
-          {settings === 'board' && <BoardSettings board={board} disabled={sharedDisabled} onSaved={refreshBoard} />}
+          {settings === 'board' && <>
+            <BoardManager refresh={snapshot?.fingerprint} disabled={locked || offline} onChanged={(id, replacement) => {
+              if (id !== undefined && id === boardId) {
+                const url = withUrlParam(location.href, 'board', replacement ?? null)
+                if (!replacement) {
+                  url.searchParams.delete('card')
+                  setCardId(null)
+                }
+                history.replaceState(history.state, '', url)
+                setPreferredBoardId(replacement ?? null)
+              }
+              refreshBoard()
+            }} />
+            {board && <BoardSettings board={board} disabled={sharedDisabled} onSaved={refreshBoard} />}
+          </>}
           {settings === 'git' && <GitPanel git={git} locked={locked || !board} offline={offline} />}
           {settings === 'about' && <AboutSettings />}
       </SettingsWindow>}

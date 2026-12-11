@@ -15,10 +15,10 @@ Use your registered `@user` from `users.yml` with `--as` for writes. Tasklode re
 ## Adopt an existing repository
 
 1. Run `tasklode init --board <folder>` from the repository root. Use the repository-relative folder where the notes already live.
-2. Run `tasklode validate` to check files that already declare `type: task`.
-3. Add missing [required fields](task-format.md#3-fields) by hand to the existing notes you want to use as tasks. Keep the files in their folders and preserve the rest of their content. Run `tasklode validate` again, then `tasklode serve` to open the board.
+2. Run `tasklode adopt <folder> --dry-run`. Show the human which files would change, which fields would be added, and any skipped files or problems. Wait for their approval.
+3. Run `tasklode adopt <folder>` with the same status option, if any. Run `tasklode validate` to check the result, then `tasklode serve` to open the board.
 
-`tasklode adopt` is planned to add the missing fields in place.
+If Tasklode is already initialized, use an existing board folder or add the desired folder in **Settings → Board → Boards** before the preview.
 
 ## Add to a project
 

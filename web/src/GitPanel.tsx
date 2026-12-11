@@ -41,7 +41,7 @@ export default function GitPanel({ git, locked, offline }: {
   const [draft, setDraft] = useState<string>()
   const [committing, setCommitting] = useState(false)
   const dirty = Boolean(status?.dirty.length)
-  const message = draft ?? taskCommitMessage(status?.dirty ?? [], status?.id_prefix ?? null)
+  const message = draft ?? taskCommitMessage(status?.dirty ?? [], status?.id_prefix ?? null, status?.task_ids)
 
   async function commit() {
     if (locked || offline || committing || !dirty || !message.trim()) return

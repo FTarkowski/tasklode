@@ -74,7 +74,8 @@ The URL records the open section in `?settings=profile|appearance|members|board|
 - **Profile** shows the current member and whether Git email or the browser selection provided it. Pick a browser fallback, set a member's Git email, or add yourself to the registry.
 - **Appearance** controls theme, light/dark mode, English, and reduced motion. The reduced-motion preference disables the priority ripple and non-essential animations even when the OS permits motion.
 - **Members** shows the ID, name, email, kind, and task count across all boards, including archived tasks. Search by ID, name or email and filter humans or agents. Add or edit a member in the side form. Change ID updates assignments. Remove asks before clearing them. The task-count link closes settings and filters the current board with `assignee:@id`. **Manage members…** at the bottom of the assignee picker opens this section.
-- **Board** edits shared columns, priorities, areas, and the ID prefix. Priority rename and removal update task assignments. Deleting a column requires that no task uses it.
+- **Board** edits shared boards, columns, priorities, areas, and the ID prefix. Priority rename and removal update task assignments. Deleting a column requires that no task uses it.
+  - **Boards** shows each board's ID, repository-relative folder, and task count, including archived tasks. **Add board** takes an ID and a folder and creates the folder if needed. Use the row menu to rename the ID or remove the board. The removal dialog confirms that the folder and files stay on disk. A comment inside the boards list can block a change that would drop it.
 - **Git** shows changed files and the last commit and provides the manual commit form.
 - **About** shows the version, repository path, access mode, and documentation links.
 
@@ -136,7 +137,7 @@ Press Enter to save the title. If the new title matches another active task in t
 
 ### Git status
 
-The toolbar shows the branch, a dot for changes under `.tasklode/`, and ahead/behind counts based on the locally known upstream. Open it to go to the Git section of Settings. When the folder is outside a Git working tree, both the indicator tooltip and the Git section explain how to initialize a repository. **Commit** suggests a message with full task IDs found in changed file names, including tasks made with an earlier prefix. Commit controls are hidden while editing is locked or the server is read-only. Git status refreshes with live reload.
+The toolbar shows the branch, a dot for changes under `.tasklode/`, and ahead/behind counts based on the locally known upstream. Open it to go to the Git section of Settings. When the folder is outside a Git working tree, both the indicator tooltip and the Git section explain how to initialize a repository. **Commit** suggests a message with full task IDs from the changed files' frontmatter, falling back to conventional filenames when frontmatter is unavailable. Commit controls are hidden while editing is locked or the server is read-only. Git status refreshes with live reload.
 
 ## 2. Themes
 

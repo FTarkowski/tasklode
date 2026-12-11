@@ -4,11 +4,18 @@ export interface BoardSummary {
   id: string
 }
 
+export interface BoardSettingsData {
+  version: string
+  read_only: boolean
+  boards: (BoardSummary & { path: string; task_count: number })[]
+}
+
 export interface GitStatus {
   branch: string
   ahead: number
   behind: number
   dirty: string[]
+  task_ids: Record<string, string>
   id_prefix: string | null
   last_commit: { hash: string; subject: string; author: string; date: string } | null
 }
@@ -290,6 +297,19 @@ export async function removePriority(id: string): Promise<void> {
 
 export async function updateIdPrefix(id_prefix: string): Promise<void> {
   await write('/api/settings/id-prefix', 'PATCH', { id_prefix })
+}
+
+export function getBoardSettings(signal: AbortSignal): Promise<BoardSettingsData> {
+  return getJson('/api/settings/boards', signal)
+}
+
+export async function changeBoard(method: 'POST' | 'PATCH' | 'DELETE', change: {
+  version: string
+  id: string
+  path?: string
+  replacement?: string
+}): Promise<void> {
+  await write('/api/settings/boards', method, change)
 }
 
 let actor: string | null = null

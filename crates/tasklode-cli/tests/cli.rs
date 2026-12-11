@@ -91,6 +91,150 @@ fn ids(cards: &Value) -> Vec<&str> {
 }
 
 #[test]
+fn adoption_previews_and_preserves_existing_bytes_and_ids() {
+    let repo = Repo::empty();
+    repo.text(&["init", "--board", "notes", "--prefix", "NOTE"]);
+    let folder = repo.0.join("notes");
+    let config = repo.0.join(".tasklode/config.yml");
+    let settings = fs::read_to_string(&config).unwrap();
+    fs::write(&config, format!("{settings}fields:\n  status: column\n")).unwrap();
+    let files = [
+        (
+            "a-note.md",
+            "\u{feff}# Draft: version 2\r\n\r\nKeep this.  \nNo final newline",
+        ),
+        (
+            "b-existing.md",
+            "---\r\n# Keep this comment\r\nstatus: draft\r\ncustom: { nested: [a, b] }\r\nid: NOTE-8\r\n---\r\nAn existing body.",
+        ),
+        (
+            "c-other.md",
+            "---\ntype: article\ntitle: Leave alone\n---\n# A note\n",
+        ),
+        (
+            "d-flow.md",
+            "---\n{custom: [1, 2], title: Already named} # keep\n---\nBody\n",
+        ),
+        (
+            "e-task.md",
+            "---\ntype: task\nid: NOTE-12\ntitle: A valid task\ncolumn: todo\ncreated: 2000-01-01\n---\nExisting task\n",
+        ),
+    ];
+    for (name, text) in files {
+        fs::write(folder.join(name), text).unwrap();
+    }
+    fs::create_dir(folder.join("nested")).unwrap();
+    fs::write(folder.join("nested/child.md"), "A nested note").unwrap();
+
+    let dry = repo.json(&["adopt", "./notes", "--dry-run", "--status", "review"]);
+    assert_eq!(dry["dry_run"], true);
+    assert_eq!(dry["changes"].as_array().unwrap().len(), 3);
+    assert_eq!(dry["changes"][0]["added"][1], json!(["id", "NOTE-13"]));
+    assert_eq!(
+        dry["changes"][0]["added"][2],
+        json!(["title", "Draft: version 2"])
+    );
+    assert_eq!(dry["skipped"][0]["path"], "notes/c-other.md");
+    for (name, text) in files {
+        assert_eq!(fs::read_to_string(folder.join(name)).unwrap(), text);
+    }
+
+    let run = repo.json(&["adopt", "notes", "--status", "review"]);
+    assert_eq!(run["changes"], dry["changes"]);
+    let note = fs::read_to_string(folder.join("a-note.md")).unwrap();
+    assert!(note.starts_with("\u{feff}---\r\n"));
+    assert!(note.ends_with(files[0].1.trim_start_matches('\u{feff}')));
+    let edited = fs::read_to_string(folder.join("b-existing.md")).unwrap();
+    let inserted = [
+        "type: task\r\n",
+        "title: b-existing\r\n",
+        "column: review\r\n",
+        &format!(
+            "created: {}\r\n",
+            dry["changes"][1]["added"][3][1].as_str().unwrap()
+        ),
+    ]
+    .concat();
+    assert_eq!(edited.replacen(&inserted, "", 1), files[1].1);
+    assert_eq!(
+        fs::read_to_string(folder.join("c-other.md")).unwrap(),
+        files[2].1
+    );
+    assert!(
+        fs::read_to_string(folder.join("d-flow.md"))
+            .unwrap()
+            .ends_with("custom: [1, 2], title: Already named} # keep\n---\nBody\n")
+    );
+    assert_eq!(
+        fs::read_to_string(folder.join("e-task.md")).unwrap(),
+        files[4].1
+    );
+    assert_eq!(
+        fs::read_to_string(folder.join("nested/child.md")).unwrap(),
+        "A nested note"
+    );
+    assert_eq!(repo.json(&["adopt", "notes"])["changes"], json!([]));
+    assert_eq!(
+        fs::read_to_string(folder.join("b-existing.md")).unwrap(),
+        edited
+    );
+    assert_eq!(repo.json(&["show", "#13"])["path"], "notes/a-note.md");
+    assert_eq!(
+        repo.json(&["edit", "13", "--status", "done"])["status"],
+        "done"
+    );
+    assert_eq!(
+        repo.json(&["new", "--title", "A later task"])["id"],
+        "NOTE-15"
+    );
+    assert_eq!(repo.text(&["validate"]).trim(), "ok: 5 tasks in 1 boards");
+}
+
+#[test]
+fn adoption_reports_broken_yaml_and_keeps_existing_invalid_values() {
+    let repo = Repo::empty();
+    repo.text(&["init"]);
+    let broken = "---\ntags: [broken\n---\nLeave this alone\n";
+    let invalid = "---\ntype: task\nid: TL-20\ntask_status: missing\n---\nUnchanged\n";
+    fs::write(repo.task("broken.md"), broken).unwrap();
+    fs::write(repo.task("existing-id.md"), invalid).unwrap();
+    fs::write(repo.task("plain.md"), "Another note").unwrap();
+    let output = repo.run(&["adopt", MAIN, "--json"]);
+    assert_eq!(output.status.code(), Some(1));
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["problems"].as_array().unwrap().len(), 2);
+    assert_eq!(report["changes"][0]["added"][1], json!(["id", "TL-21"]));
+    assert_eq!(fs::read_to_string(repo.task("broken.md")).unwrap(), broken);
+    assert_eq!(
+        fs::read_to_string(repo.task("existing-id.md")).unwrap(),
+        invalid
+    );
+    let missing = repo.run(&["adopt", "other"]);
+    assert_eq!(missing.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&missing.stderr).contains("Settings → Board → Boards"));
+}
+
+#[test]
+fn adoption_leaves_a_valid_task_alone_when_a_note_uses_its_id() {
+    let repo = Repo::empty();
+    repo.text(&["init"]);
+    repo.text(&["new", "--title", "An existing task"]);
+    let note = "---\nid: TL-1\n---\nA conflicting note\n";
+    fs::write(repo.task("note.md"), note).unwrap();
+    let output = repo.run(&["adopt", MAIN, "--json"]);
+    assert_eq!(output.status.code(), Some(1));
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(
+        report["problems"],
+        json!([{
+            "path": format!("{MAIN}/note.md"),
+            "error": "duplicate ID TL-1",
+        }])
+    );
+    assert_eq!(fs::read_to_string(repo.task("note.md")).unwrap(), note);
+}
+
+#[test]
 fn initializes_defaults_and_refuses_to_replace_existing_config() {
     let repo = Repo::empty();
     let text = repo.text(&["init"]);

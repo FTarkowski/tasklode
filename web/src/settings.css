@@ -145,6 +145,7 @@
 .settings-list > li:last-child { border-block-end: 0; }
 .settings-list > li > :first-child { flex: 1; min-inline-size: 0; }
 .settings-list p, .settings-meta, .settings-option small { color: var(--muted); font-size: 12px; }
+.board-settings-list > li > :first-child { overflow-wrap: anywhere; }
 
 .settings-tools {
   flex-wrap: wrap;

@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::io::ErrorKind;
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
@@ -13,6 +14,7 @@ pub(super) struct GitStatus {
     ahead: u64,
     behind: u64,
     dirty: Vec<String>,
+    task_ids: BTreeMap<String, String>,
     last_commit: Option<Commit>,
     id_prefix: Option<String>,
     #[serde(skip)]
@@ -156,13 +158,25 @@ pub(super) fn status(root: &Path) -> Result<GitStatus, WriteError> {
             date: next(),
         })
     };
+    let config = Config::load(root).ok();
+    let task_ids = config.as_ref().map_or_else(BTreeMap::new, |config| {
+        dirty
+            .iter()
+            .filter_map(|path| {
+                config
+                    .task_id_at(root, Path::new(path))
+                    .map(|id| (path.clone(), id))
+            })
+            .collect()
+    });
     Ok(GitStatus {
         branch,
         ahead,
         behind,
         dirty,
+        task_ids,
         last_commit,
-        id_prefix: Config::load(root).ok().map(|config| config.id_prefix),
+        id_prefix: config.map(|config| config.id_prefix),
         unmerged,
     })
 }
@@ -291,6 +305,25 @@ mod tests {
         assert!(
             matches!(commit(dir, "Nothing"), Err(WriteError::Refused(message)) if message.contains("No changes"))
         );
+
+        let adopted = ".tasklode/boards/main/written-before-tasklode.md";
+        let config_path = dir.join(".tasklode/config.yml");
+        fs::write(
+            &config_path,
+            "statuses: [todo]\nboards: [{ id: main, path: .tasklode/boards/main }]\n",
+        )
+        .unwrap();
+        fs::write(dir.join(adopted), "---\ntype: task\nid: TL-8\ntitle: Existing note\ntask_status: todo\ncreated: 2000-01-01\n---\n").unwrap();
+        assert_eq!(
+            status(dir)
+                .unwrap()
+                .task_ids
+                .get(adopted)
+                .map(String::as_str),
+            Some("TL-8")
+        );
+        fs::remove_file(dir.join(adopted)).unwrap();
+        fs::remove_file(config_path).unwrap();
 
         run(&[
             "config",

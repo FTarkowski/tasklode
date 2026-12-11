@@ -110,6 +110,13 @@ fn router(root: PathBuf, port: u16, read_only: bool) -> Router {
         )
         .route("/api/priorities/move", post(settings::move_priority))
         .route("/api/settings/id-prefix", patch(settings::set_id_prefix))
+        .route(
+            "/api/settings/boards",
+            get(settings::boards)
+                .post(settings::add_board)
+                .patch(settings::rename_board)
+                .delete(settings::remove_board),
+        )
         .route("/api/statuses", post(add_status))
         .route(
             "/api/statuses/{id}",
@@ -824,6 +831,134 @@ mod tests {
             .header(header::CONTENT_TYPE, "application/json")
             .body(Body::from(body.to_owned()))
             .unwrap()
+    }
+
+    #[tokio::test]
+    async fn manages_board_folders_with_version_and_http_checks() {
+        let root =
+            std::env::temp_dir().join(format!("tasklode-board-folders-{}", std::process::id()));
+        std::fs::create_dir_all(root.join(".tasklode")).unwrap();
+        let config_path = root.join(".tasklode/config.yml");
+        let before = "# Settings\nstatuses: [todo]\nboards: [{ id: main, path: notes, custom: keep }]\nextra: 'untouched' # comment\n";
+        std::fs::write(&config_path, before).unwrap();
+        let app = router(root.clone(), 4280, false);
+        let path = "/api/settings/boards";
+        let list = || async {
+            let result = app
+                .clone()
+                .oneshot(write(Method::GET, path, ""))
+                .await
+                .unwrap();
+            assert_eq!(result.status(), StatusCode::OK);
+            serde_json::from_slice::<serde_json::Value>(
+                &to_bytes(result.into_body(), usize::MAX).await.unwrap(),
+            )
+            .unwrap()
+        };
+        let initial = list().await;
+        assert_eq!(
+            initial["boards"],
+            serde_json::json!([{"id":"main","path":"notes","task_count":0}])
+        );
+        let add = |folder| {
+            serde_json::json!({"id":"work","path":folder,"version":initial["version"]}).to_string()
+        };
+        for (header, value, status) in [
+            (header::HOST, "other.test:4280", StatusCode::FORBIDDEN),
+            (header::ORIGIN, "http://other.test", StatusCode::FORBIDDEN),
+            (
+                header::CONTENT_TYPE,
+                "text/plain",
+                StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            ),
+        ] {
+            let mut request = write(Method::POST, path, &add("work"));
+            request
+                .headers_mut()
+                .insert(header, HeaderValue::from_static(value));
+            assert_eq!(app.clone().oneshot(request).await.unwrap().status(), status);
+        }
+        for folder in [
+            "../elsewhere",
+            "/elsewhere",
+            ".tasklode/config.tasklode-tmp",
+        ] {
+            let request = write(Method::POST, path, &add(folder));
+            assert_eq!(
+                app.clone().oneshot(request).await.unwrap().status(),
+                StatusCode::BAD_REQUEST
+            );
+        }
+        #[cfg(unix)]
+        {
+            let outside = root.parent().unwrap();
+            std::os::unix::fs::symlink(outside, root.join("outside")).unwrap();
+            let request = write(Method::POST, path, &add("outside"));
+            assert_eq!(
+                app.clone().oneshot(request).await.unwrap().status(),
+                StatusCode::BAD_REQUEST
+            );
+        }
+        assert_eq!(std::fs::read_to_string(&config_path).unwrap(), before);
+        assert_eq!(
+            app.clone()
+                .oneshot(write(Method::POST, path, &add("new/work")))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::CREATED
+        );
+        let task = root.join("new/work/existing.md");
+        let content = "---\ntype: task\nid: TL-1\ntitle: Example\ntask_status: todo\ncreated: 2000-01-01\narchived: true\n---\nBody\n";
+        std::fs::write(&task, content).unwrap();
+        let updated = list().await;
+        assert_eq!(
+            updated["boards"][1],
+            serde_json::json!({"id":"work","path":"new/work","task_count":1})
+        );
+        let rename = |version| {
+            serde_json::json!({"id":"work","replacement":"other","version":version}).to_string()
+        };
+        assert_eq!(
+            app.clone()
+                .oneshot(write(Method::PATCH, path, &rename(&initial["version"])))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::CONFLICT
+        );
+        assert_eq!(
+            app.clone()
+                .oneshot(write(Method::PATCH, path, &rename(&updated["version"])))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::NO_CONTENT
+        );
+        let renamed = list().await;
+        assert_eq!(renamed["boards"][1]["id"], "other");
+
+        for id in ["other", "main"] {
+            let current = list().await;
+            let remove = serde_json::json!({"id":id,"version":current["version"]}).to_string();
+            assert_eq!(
+                app.clone()
+                    .oneshot(write(Method::DELETE, path, &remove))
+                    .await
+                    .unwrap()
+                    .status(),
+                StatusCode::NO_CONTENT
+            );
+            assert_eq!(std::fs::read_to_string(&task).unwrap(), content);
+            let config = std::fs::read_to_string(&config_path).unwrap();
+            assert!(config.starts_with("# Settings\nstatuses: [todo]\n"));
+            assert!(config.ends_with("extra: 'untouched' # comment\n"));
+            if id == "other" {
+                assert!(config.contains("custom: keep"));
+            }
+        }
+        assert_eq!(list().await["boards"], serde_json::json!([]));
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[tokio::test]

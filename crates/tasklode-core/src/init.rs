@@ -27,19 +27,8 @@ impl Config {
             ));
         }
 
-        let resolve = |path| resolve_board_path(root, "main", path).map_err(WriteError::Invalid);
         let board_path = Path::new(board);
-        let resolved = resolve(board_path)?;
-        let metadata = resolve(Path::new(".tasklode"))?;
-        if [metadata.join("config.yml"), metadata.join("users.yml")]
-            .iter()
-            .flat_map(|file| [file.clone(), file.with_extension("tasklode-tmp")])
-            .any(|file| overlaps_file(&resolved, &file))
-        {
-            return Err(WriteError::Invalid(format!(
-                "board `main` path `{board}` overlaps a Tasklode settings file"
-            )));
-        }
+        resolve_new_board_folder(root, "main", board_path)?;
         let text = format!(
             "version: 1\nid_prefix: {prefix}\nstatuses: [todo, in-progress, review, done]\n\
              done_statuses: [done]\npriorities: [critical, high, medium, low]\n\
@@ -72,6 +61,27 @@ impl Config {
         }
         Ok(Some(created))
     }
+}
+
+pub(crate) fn resolve_new_board_folder(
+    root: &Path,
+    id: &str,
+    path: &Path,
+) -> Result<PathBuf, WriteError> {
+    let resolve = |path| resolve_board_path(root, id, path).map_err(WriteError::Invalid);
+    let resolved = resolve(path)?;
+    let metadata = resolve(Path::new(".tasklode"))?;
+    if [metadata.join("config.yml"), metadata.join("users.yml")]
+        .iter()
+        .flat_map(|file| [file.clone(), file.with_extension("tasklode-tmp")])
+        .any(|file| overlaps_file(&resolved, &file))
+    {
+        return Err(WriteError::Invalid(format!(
+            "board `{id}` path `{}` overlaps a Tasklode settings file",
+            path.display()
+        )));
+    }
+    Ok(resolved)
 }
 
 fn overlaps_file(folder: &Path, file: &Path) -> bool {
