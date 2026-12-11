@@ -1,7 +1,7 @@
-import { Fragment, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { DragDropProvider, DragOverlay, useDroppable } from '@dnd-kit/react'
 import { useSortable } from '@dnd-kit/react/sortable'
-import { archiveColumn, archiveTask, deleteStatus, moveStatus, openTaskFile } from './api.ts'
+import { archiveColumn, archiveTask, copyTask, deleteStatus, moveStatus, openTaskFile } from './api.ts'
 import type { Board, BoardColumn as Column, Card, CardMove, MoveDirection } from './api.ts'
 import ActionMenu from './ActionMenu.tsx'
 import { localDate, statusStyle } from './cardDisplay.ts'
@@ -55,12 +55,13 @@ function CardContent({ card, today }: { card: Card; today: string }) {
 
 type CardActivation = (id: string, element: HTMLElement, clickCount: number) => void
 
-function TaskCard({ boardId, locked, columns, columnCards, onMove, onArchived, card, today, index, highlighted, selected, disabled, placeholder, shift, drop, instructionsId, onActivate }: {
+function TaskCard({ boardId, locked, columns, columnCards, onMove, onArchived, onCopy, card, today, index, highlighted, selected, disabled, placeholder, shift, drop, instructionsId, onActivate }: {
   boardId: string
   locked: boolean
   columns: Column[]
   columnCards: Card[]
   onArchived: () => void
+  onCopy: (id: string) => void
   onMove: (move: CardMove) => Promise<void>
   card: Card
   today: string
@@ -146,6 +147,7 @@ function TaskCard({ boardId, locked, columns, columnCards, onMove, onArchived, c
           <ActionMenu label={`Actions for ${card.id}`} className="icon-button" groups={[
             { actions: [
               ...(!locked ? [{ label: 'Open file', run: () => void fileAction(() => openTaskFile(boardId, card.id)) }] : []),
+              { label: 'Copy file', run: () => onCopy(card.id) },
               { label: 'Copy file path', run: () => void fileAction(() => navigator.clipboard.writeText(card.path), 'File path copied') },
               { label: 'Copy link', run: () => void fileAction(
                 () => navigator.clipboard.writeText(withUrlParam(location.href, 'card', card.id).href), 'Link copied',
@@ -169,7 +171,7 @@ function TaskCard({ boardId, locked, columns, columnCards, onMove, onArchived, c
 
 function BoardColumn({
   board, column, index, cards, visibleCards, today, highlightedId, selectedId, locked, dragDisabled, previewId, dropIndex,
-  instructionsId, onSaved, onHide, onMove, onActivateCard, removalFocus,
+  instructionsId, onSaved, onHide, onMove, onCopy, onPaste, onActivateCard, removalFocus,
 }: {
   board: Board
   column: Column
@@ -187,6 +189,8 @@ function BoardColumn({
   onSaved: (createdId?: string) => void
   onActivateCard: CardActivation
   onHide: () => void
+  onCopy: (id: string) => void
+  onPaste?: () => void
   onMove: (move: CardMove) => Promise<void>
   removalFocus: () => HTMLElement | null
 }) {
@@ -250,6 +254,7 @@ function BoardColumn({
                   { label: 'Delete', danger: true, run: (trigger) => setDialog({ kind: 'delete', trigger }) },
                 ] },
                 { label: 'Items', actions: [
+                  ...(onPaste ? [{ label: 'Paste file', run: onPaste }] : []),
                   { label: 'Archive all', disabled: cards.length === 0, run: (trigger) => setDialog({ kind: 'archive', trigger }) },
                 ] },
                 { label: 'Position', actions: [
@@ -290,6 +295,7 @@ function BoardColumn({
             columns={board.columns}
             columnCards={cards}
             onMove={onMove}
+            onCopy={onCopy}
             onArchived={() => {
               onSaved()
               removalFocus()?.focus({ preventScroll: true })
@@ -375,6 +381,35 @@ export default function BoardView({
 }) {
   const [addTrigger, setAddTrigger] = useState<HTMLButtonElement>()
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [copiedId, setCopiedId] = useState<string>()
+  const [clipboardMessage, setClipboardMessage] = useState<{ text: string; error?: boolean }>()
+  const pasting = useRef(false)
+
+  useEffect(() => {
+    if (!clipboardMessage) return
+    const timer = window.setTimeout(() => setClipboardMessage(undefined), 4500)
+    return () => window.clearTimeout(timer)
+  }, [clipboardMessage])
+
+  function copyFile(id: string) {
+    setCopiedId(id)
+    setClipboardMessage({ text: `${id} ready to paste` })
+  }
+
+  async function pasteFile(status: string) {
+    if (!copiedId || locked || dragDisabled || pasting.current) return
+    pasting.current = true
+    try {
+      const task = await copyTask(board.id, copiedId, status)
+      onSaved(task.id)
+      setClipboardMessage({ text: `Created ${task.id}` })
+    } catch (error) {
+      setClipboardMessage({ text: error instanceof Error ? error.message : 'Could not paste task.', error: true })
+    } finally {
+      pasting.current = false
+    }
+  }
+
   const pointerType = useRef('')
   const firstClick = useRef<string | null>(null)
   const instructionsId = useId()
@@ -462,6 +497,8 @@ export default function BoardView({
             instructionsId={instructionsId}
             onSaved={onSaved}
             onMove={onMove}
+            onCopy={copyFile}
+            onPaste={copiedId ? () => void pasteFile(column.id) : undefined}
             onActivateCard={activateCard}
             onHide={() => onHide(column.id)}
             removalFocus={removalFocus}
@@ -474,6 +511,11 @@ export default function BoardView({
         )}
         {!locked && addTrigger && <ColumnEditor trigger={addTrigger} onSaved={onSaved} onClose={() => setAddTrigger(undefined)} />}
       </div>
+      {clipboardMessage && (
+        <p className={`move-toast${clipboardMessage.error ? '' : ' clipboard-toast'}`} role={clipboardMessage.error ? 'alert' : 'status'}>
+          {clipboardMessage.text}
+        </p>
+      )}
       <DragOverlay className="drag-overlay" dropAnimation={null}>
         {draggedCard && (
           <div className="card drag-copy" aria-hidden="true" style={statusStyle(draggedColumn?.color ?? null)}>

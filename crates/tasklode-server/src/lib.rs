@@ -74,6 +74,7 @@ fn router(root: PathBuf, port: u16, read_only: bool) -> Router {
             "/api/boards/{board}/tasks/{id}",
             get(task_details).patch(edit_task),
         )
+        .route("/api/boards/{board}/tasks/{id}/copy", post(copy_task))
         .route("/api/boards/{board}/tasks/{id}/archive", post(archive_task))
         .route("/api/boards/{board}/tasks/{id}/restore", post(restore_task))
         .route("/api/boards/{board}/tasks/{id}/open", post(open_task))
@@ -312,6 +313,22 @@ async fn create_task(
         .and_then(|c| c.create_task(&app.root, &board, &task))
         .map(Json);
     written(result, StatusCode::CREATED)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CopyTask {
+    status: String,
+}
+
+async fn copy_task(
+    State(app): State<App>,
+    Path((board, id)): Path<(String, String)>,
+    Json(task): Json<CopyTask>,
+) -> Result<Response, Response> {
+    let _guard = app.writer.lock().await;
+    let result = config(&app)?.copy_task(&app.root, &board, &id, &task.status);
+    Ok(written(result.map(Json), StatusCode::CREATED))
 }
 
 async fn task_details(

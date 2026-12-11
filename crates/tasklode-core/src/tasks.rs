@@ -169,6 +169,83 @@ impl Config {
         })
     }
 
+    pub fn copy_task(
+        &self,
+        root: &Path,
+        board: &str,
+        source: &str,
+        status: &str,
+    ) -> Result<Created, WriteError> {
+        let def = self.board(board)?;
+        self.validate_status(status)?;
+        let (path, text) = self.read_task(root, board, source)?;
+        let mut file = TaskFile::parse(&text).map_err(|e| WriteError::Invalid(e.to_string()))?;
+        let original = self.details(path, &file, &text)?.card;
+        if original.id != source || original.archived {
+            return Err(WriteError::NotFound(format!("no task `{source}`")));
+        }
+        let (cards, _) = self.read_board(root, def);
+        let titles: std::collections::HashSet<_> = cards
+            .iter()
+            .filter(|card| !card.archived && card.status == status)
+            .map(|card| card.title.as_str())
+            .collect();
+        let title = (1..)
+            .map(|number| {
+                let suffix = if number == 1 {
+                    " - Copy".to_owned()
+                } else {
+                    format!(" - Copy ({number})")
+                };
+                let base: String = original
+                    .title
+                    .chars()
+                    .take(TITLE_MAX - suffix.len())
+                    .collect();
+                format!("{}{suffix}", base.trim_end())
+            })
+            .find(|candidate| !titles.contains(candidate.as_str()))
+            .expect("a finite set of titles has a free suffix");
+        let id = format!("{}-{}", self.id_prefix, self.next_number(root));
+        for (key, value) in [
+            ("id", quote(&id)),
+            ("title", quote(&title)),
+            (self.status_field.as_str(), quote(status)),
+            ("created", quote(&today())),
+        ] {
+            apply(&mut file, Edit::Set { key, value: &value })?;
+        }
+        for key in ["rank", "updated"] {
+            apply(&mut file, Edit::Remove { key })?;
+        }
+        let new = file.to_text();
+        self.card(String::new(), &new)
+            .map_err(WriteError::Invalid)?;
+
+        let rel = def.path.join(format!("{id}-{}.md", slug(&title)));
+        let destination = root.join(&rel);
+        let tmp = destination.with_extension("tasklode-tmp");
+        let file_err =
+            |e: std::io::Error| WriteError::File(format!("{}: {e}", destination.display()));
+        let mut output = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp)
+            .map_err(file_err)?;
+        let write = output
+            .write_all(new.as_bytes())
+            .and_then(|_| output.sync_all());
+        drop(output);
+        // Publish the complete file without replacing an existing path.
+        let result = write.and_then(|()| fs::hard_link(&tmp, &destination));
+        let _ = fs::remove_file(&tmp);
+        result.map_err(file_err)?;
+        Ok(Created {
+            id,
+            path: rel.to_string_lossy().replace('\\', "/"),
+        })
+    }
+
     pub fn task_details(
         &self,
         root: &Path,

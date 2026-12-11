@@ -198,6 +198,11 @@ export async function updateTask(board: string, id: string, patch: TaskPatch): P
   return response.json()
 }
 
+export async function copyTask(board: string, id: string, status: string): Promise<CreatedTask> {
+  const response = await write(`${taskPath(board, id)}/copy`, 'POST', { status })
+  return response.json()
+}
+
 export async function archiveTask(board: string, id: string): Promise<void> {
   await write(`${taskPath(board, id)}/archive`, 'POST')
 }

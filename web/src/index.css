@@ -1508,3 +1508,8 @@ button:enabled:focus-visible, select:focus-visible {
     opacity: 0;
   }
 }
+
+.move-toast.clipboard-toast {
+  border-color: var(--border);
+  color: var(--text);
+}

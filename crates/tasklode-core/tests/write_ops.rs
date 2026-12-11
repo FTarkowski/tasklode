@@ -507,3 +507,47 @@ fn body_replacement_preserves_frontmatter_and_line_endings() {
     );
     assert_eq!(fs::read_to_string(&path).unwrap(), expected + &edited.body);
 }
+
+#[test]
+fn copies_tasks_with_unique_titles_and_preserves_markdown_bytes() {
+    let repo = Repo::copy_of_demo("copy");
+    let source = repo.0.join(".tasklode/boards/main/TL-7-original.md");
+    let body = "\r\n## Notes\r\n\r\nText with trailing spaces  \r\n```\r\n---\r\n```";
+    let original = format!(
+        "\u{feff}---\r\ntype: task\r\nid: TL-7\r\ntitle: Original\r\ncustom: [one, two] # keep\r\ntask_status: todo\r\ntags: [demo]\r\nrank: f\r\ncreated: 2026-01-01\r\nupdated: 2026-01-02\r\n---\r\n{body}"
+    );
+    fs::write(&source, &original).unwrap();
+    let config = repo.config();
+
+    for (status, title) in [
+        ("todo", "Original - Copy"),
+        ("todo", "Original - Copy (2)"),
+        ("todo", "Original - Copy (3)"),
+        ("done", "Original - Copy"),
+    ] {
+        let copy = config.copy_task(&repo.0, "main", "TL-7", status).unwrap();
+        let text = fs::read_to_string(repo.0.join(&copy.path)).unwrap();
+        let details = config.task_details(&repo.0, "main", &copy.id).unwrap();
+        assert_eq!(details.card.title, title);
+        assert_eq!(details.card.status, status);
+        assert_eq!(details.body, body);
+        let yaml_title = if title.contains('(') {
+            format!("{title:?}")
+        } else {
+            title.into()
+        };
+        assert_eq!(
+            text,
+            format!(
+                "\u{feff}---\r\ntype: task\r\nid: {}\r\ntitle: {}\r\ncustom: [one, two] # keep\r\ntask_status: {status}\r\ntags: [demo]\r\ncreated: {}\r\n---\r\n{body}",
+                copy.id, yaml_title, details.created
+            )
+        );
+    }
+    assert_eq!(fs::read_to_string(source).unwrap(), original);
+    assert!(
+        config
+            .copy_task(&repo.0, "main", "TL-7", "missing")
+            .is_err()
+    );
+}
