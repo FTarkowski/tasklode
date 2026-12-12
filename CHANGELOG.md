@@ -4,6 +4,12 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+- Show the project and current board in the toolbar and the project name in the browser tab.
+
+### Fixed
+- Git status and quick commits include every configured board folder alongside `.tasklode/`.
+
 ## [0.0.2] — work on existing notes
 
 ### Added

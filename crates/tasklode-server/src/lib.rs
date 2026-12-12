@@ -20,7 +20,7 @@ use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, patch, post};
 use rust_embed::Embed;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use tasklode_core::{
     BoardDef, Card, CardPosition, Config, Direction, NewNote, NewStatus, NewTask, StatusPatch,
     TaskPatch, WriteError, board_fingerprint,
@@ -182,8 +182,22 @@ fn config(app: &App) -> Result<Config, Response> {
     Config::load(&app.root).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e).into_response())
 }
 
-async fn boards(State(app): State<App>) -> Result<Json<Vec<BoardDef>>, Response> {
-    Ok(Json(config(&app)?.boards))
+#[derive(Serialize)]
+struct BoardList {
+    project_name: Option<String>,
+    boards: Vec<BoardDef>,
+}
+
+async fn boards(State(app): State<App>) -> Result<Json<BoardList>, Response> {
+    let config = config(&app)?;
+    let project_name =
+        tokio::task::spawn_blocking(move || git::project_name(&app.root, config.name))
+            .await
+            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response())?;
+    Ok(Json(BoardList {
+        project_name,
+        boards: config.boards,
+    }))
 }
 
 #[derive(Deserialize)]
@@ -668,12 +682,13 @@ mod tests {
     #[tokio::test]
     async fn serves_boards_as_json() {
         let (status, body) = get("/api/boards", "127.0.0.1:4280").await;
+        assert_eq!(status, StatusCode::OK);
         assert_eq!(
-            (status, body.as_str()),
-            (
-                StatusCode::OK,
-                r#"[{"id":"main","path":".tasklode/boards/main"}]"#
-            )
+            serde_json::from_str::<serde_json::Value>(&body).unwrap(),
+            serde_json::json!({
+                "project_name": "demo",
+                "boards": [{ "id": "main", "path": ".tasklode/boards/main" }]
+            })
         );
         let (status, body) = get("/api/boards/main", "localhost:4280").await;
         assert_eq!(status, StatusCode::OK);
@@ -973,7 +988,7 @@ mod tests {
         let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
         let options: serde_json::Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(
-            options[1],
+            options["boards"][1],
             serde_json::json!({"id":"other","path":"new/repointed"})
         );
 

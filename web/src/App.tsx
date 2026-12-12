@@ -1,5 +1,4 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { SelectHTMLAttributes } from 'react'
 import { getBoard, getBoards, getChanges, moveCard, RequestError, takeLocalCardChanges, taskActor, writeActivity } from './api.ts'
 import type { Board, BoardSummary, CardMove, Preferences } from './api.ts'
 import ActionMenu from './ActionMenu.tsx'
@@ -31,6 +30,7 @@ import type { View } from './ViewTabs.tsx'
 import { t } from './i18n/index.ts'
 
 type Snapshot = {
+  projectName?: string | null
   options: BoardSummary[]
   board?: Board
   activity?: ReadonlyMap<string, CardActivity>
@@ -70,15 +70,6 @@ function pause(ms: number, signal: AbortSignal): Promise<void> {
     const timer = window.setTimeout(finish, ms)
     signal.addEventListener('abort', finish, { once: true })
   })
-}
-
-function ToolbarSelect(props: SelectHTMLAttributes<HTMLSelectElement>) {
-  return (
-    <div className="select-control">
-      <select {...props} />
-      <ChevronDownIcon />
-    </div>
-  )
 }
 
 export default function App() {
@@ -131,10 +122,10 @@ export default function App() {
             const { revision } = writeActivity()
             let next: Snapshot | { error: string }
             try {
-              const options = await getBoards(signal)
+              const { boards: options, project_name: projectName } = await getBoards(signal)
               const chosen = options.find(({ id }) => id === preferredBoardId) ?? options[0]
               const board = chosen && { ...await getBoard(chosen.id, signal), path: chosen.path }
-              next = { options, board, fingerprint: latest }
+              next = { options, board, projectName, fingerprint: latest }
             } catch (error) {
               if (!(error instanceof RequestError)) throw error
               next = { error: error.message }
@@ -184,6 +175,11 @@ export default function App() {
       document.removeEventListener('visibilitychange', visibilityChanged)
     }
   }, [preferredBoardId, boardRevision])
+
+  const projectName = snapshot?.projectName
+  useEffect(() => {
+    document.title = projectName ? t('app.projectTitle', { project: projectName }) : 'Tasklode'
+  }, [projectName])
 
   const options = snapshot?.options ?? []
   const chosenBoard = options.find(({ id }) => id === preferredBoardId) ?? options[0]
@@ -416,27 +412,40 @@ export default function App() {
     <main>
       <header className="toolbar">
         <div className="controls">
-          <h1>Tasklode</h1>
-          {options.length > 1 && (
-            <ToolbarSelect
-              aria-label={t('view.board')}
-              value={boardId}
-              onChange={(event) => {
-                const id = event.target.value
-                const url = withUrlParam(location.href, 'board', id === options[0]?.id ? null : id)
-                url.searchParams.delete('view')
-                history.replaceState(history.state, '', url)
-                setPreferredBoardId(id)
-                setViewParam(null)
-              }}
-            >
-              {options.map(({ id }) => <option key={id} value={id}>{id}</option>)}
-            </ToolbarSelect>
-          )}
+          <div className="project-header">
+            <h1>Tasklode</h1>
+            {projectName && <>
+              <span className="project-separator" aria-hidden="true">/</span>
+              <span className="project-name" title={projectName}>{projectName}</span>
+            </>}
+            {boardId !== undefined && <>
+              <span className="project-separator" aria-hidden="true">/</span>
+              {options.length > 1 ? (
+                <div className="board-picker">
+                  <select
+                    aria-label={t('board.switch')}
+                    title={boardId}
+                    value={boardId}
+                    onChange={(event) => {
+                      const id = event.target.value
+                      const url = withUrlParam(location.href, 'board', id === options[0]?.id ? null : id)
+                      url.searchParams.delete('view')
+                      history.replaceState(history.state, '', url)
+                      setPreferredBoardId(id)
+                      setViewParam(null)
+                    }}
+                  >
+                    {options.map(({ id }) => <option key={id} value={id}>{id}</option>)}
+                  </select>
+                  <ChevronDownIcon />
+                </div>
+              ) : <span className="project-board" title={boardId}>{boardId}</span>}
+            </>}
+          </div>
           {(editLocked || readOnly) && <span className="toolbar-status">{readOnly ? t('lock.readOnly') : t('lock.locked')}</span>}
           {offline && <span className="toolbar-status" role="status">{t('app.offline')}</span>}
         </div>
-        <div className="controls">
+        <div className="controls toolbar-actions">
           <GitQuickCommit git={git} state={gitCommit} onSettings={(trigger) => showSettings('git', trigger)} />
           <button
             className="icon-button lock-button"

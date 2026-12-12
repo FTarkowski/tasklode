@@ -13,6 +13,8 @@ use crate::{ParseError, TaskFile, edit::key_colon, fingerprint::version};
 /// The parts of `.tasklode/config.yml` the board needs.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Config {
+    /// Optional project label shown in the web UI.
+    pub name: Option<String>,
     /// Columns in board order.
     pub statuses: Vec<Status>,
     pub boards: Vec<BoardDef>,
@@ -190,6 +192,9 @@ pub struct BoardDef {
     pub id: String,
     /// Folder of task files, relative to the repository root.
     pub path: PathBuf,
+    /// Validated absolute folder, with symbolic links resolved.
+    #[serde(skip)]
+    pub resolved_path: PathBuf,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -294,8 +299,12 @@ impl Config {
             .map(|b| match (text_of(b, "id"), text_of(b, "path")) {
                 (Some(id), Some(path)) => {
                     let path = PathBuf::from(path);
-                    resolve_board_path(root, &id, &path)?;
-                    Ok(BoardDef { id, path })
+                    let resolved_path = resolve_board_path(root, &id, &path)?;
+                    Ok(BoardDef {
+                        id,
+                        path,
+                        resolved_path,
+                    })
                 }
                 _ => Err("each board needs `id` and `path`".to_string()),
             })
@@ -353,6 +362,11 @@ impl Config {
             return Err("`areas` must contain distinct, non-empty names without leading or trailing whitespace".into());
         }
         Ok(Self {
+            name: get(doc, "name")
+                .and_then(Yaml::as_str)
+                .map(str::trim)
+                .filter(|name| !name.is_empty())
+                .map(str::to_owned),
             statuses,
             boards,
             fields,
@@ -547,12 +561,12 @@ impl Config {
 
     /// Look up a changed file by path, using its frontmatter as the ID source.
     pub fn task_id_at(&self, root: &Path, path: &Path) -> Option<String> {
-        let parent = path.parent()?;
+        let parent = root.join(path.parent()?).canonicalize().ok()?;
         if path.extension().is_none_or(|ext| ext != "md")
             || !self
                 .boards
                 .iter()
-                .any(|board| board.path.components().eq(parent.components()))
+                .any(|board| board.resolved_path == parent)
         {
             return None;
         }

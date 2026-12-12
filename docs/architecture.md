@@ -89,11 +89,13 @@ sequenceDiagram
 
 The scan runs off the async executor and covers `.tasklode/` and configured board folders. It skips atomic-write temporary files. With an unchanged fingerprint, the server checks every 500 ms for up to 25 seconds. The browser polls only while visible and defers board reloads during drags and writes. The Git indicator refreshes on each completed poll, including when only Git metadata changes.
 
+`GET /api/boards` returns the project label as `project_name` and the list of board IDs and paths as `boards`.
+
 ## 4. Local Git status and manual commits
 
-`GET /api/git` runs the Git CLI from the repository root and returns the branch, ahead/behind counts from the locally known upstream, changes under `.tasklode/`, and the last commit if there is one. Missing Git and a root outside a Git working tree have their own messages.
+`GET /api/git` runs the Git CLI from the repository root and returns the branch, ahead/behind counts from the locally known upstream, changes under `.tasklode/` and all configured board folders, and the last commit if there is one. Missing Git and a root outside a Git working tree have their own messages.
 
-`POST /api/git/commit` takes a message, shares the server writer lock with task edits, and refuses commits when unrelated paths are staged. It stages and commits paths under `.tasklode/` only. It returns 409 when there is nothing to commit and 403 on a read-only server. Git commands run without a shell. Remote operations are reserved for v1.
+`POST /api/git/commit` takes a message, shares the server writer lock with task edits, and refuses commits when paths outside that scope are staged. It stages and commits changes in scope using literal paths and Git's `--only` option. It returns 409 when there is nothing to commit and 403 on a read-only server. Git commands run without a shell. Remote operations are reserved for v1.
 
 ### Git synchronisation (v1)
 
