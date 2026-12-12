@@ -6,6 +6,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 - Show the project and current board in the toolbar and the project name in the browser tab.
+- Release archives for Linux, Windows, and macOS with SHA-256 checksums.
 
 ### Fixed
 - Git status and quick commits include every configured board folder alongside `.tasklode/`.

@@ -1,0 +1,129 @@
+name: Release binaries
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
+          if-no-files-found: error
+          overwrite: true
+
+  build:
+    needs: web
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+          - os: macos-15-intel
+            target: x86_64-apple-darwin
+          - os: macos-15
+            target: aarch64-apple-darwin
+    runs-on: ${{ matrix.os }}
+    env:
+      TARGET: ${{ matrix.target }}
+      ARCHIVE: tasklode-${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v5
+        with:
+          name: web-dist
+          path: web/dist
+      - name: Build Tasklode
+        shell: bash
+        run: |
+          test -f web/dist/index.html
+          rustup update stable
+          rustup target add --toolchain stable "$TARGET"
+          cargo +stable build --locked --release --target "$TARGET" --package tasklode-cli
+      - name: Create tar.gz
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          mkdir "$ARCHIVE"
+          cp "target/$TARGET/release/tasklode" README.md LICENSE "$ARCHIVE/"
+          tar -czf "$ARCHIVE.tar.gz" "$ARCHIVE"
+      - name: Create zip
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path $env:ARCHIVE
+          Copy-Item -Path "target/$env:TARGET/release/tasklode.exe", README.md, LICENSE -Destination $env:ARCHIVE
+          Compress-Archive -Path $env:ARCHIVE -DestinationPath "${env:ARCHIVE}.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.ARCHIVE }}
+          path: |
+            ${{ env.ARCHIVE }}.tar.gz
+            ${{ env.ARCHIVE }}.zip
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v5
+        with:
+          pattern: tasklode-*
+          path: release-assets
+          merge-multiple: true
+      - name: Publish binaries and checksums
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          (cd release-assets && sha256sum tasklode-*.tar.gz tasklode-*.zip > SHA256SUMS)
+          assets=(release-assets/tasklode-*.tar.gz release-assets/tasklode-*.zip release-assets/SHA256SUMS)
+          if gh release view "$TAG" > /dev/null; then
+            gh release upload "$TAG" "${assets[@]}" --clobber
+          else
+            awk -v version="${TAG#v}" '
+              index($0, "## [" version "]") == 1 { found = 1; next }
+              found && (/^## / || /^\[[^]]+\]: /) { exit }
+              found { print }
+            ' CHANGELOG.md > release-notes.md
+            if ! grep -q '[^[:space:]]' release-notes.md; then
+              echo "No CHANGELOG.md section with release notes for $TAG" >&2
+              exit 1
+            fi
+            gh release create --verify-tag --prerelease --title "$TAG" --notes-file release-notes.md "$TAG" "${assets[@]}"
+          fi

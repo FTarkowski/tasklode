@@ -10,11 +10,23 @@ permissions:
 
 jobs:
   rust:
-    runs-on: ubuntu-latest
+    needs: web
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
-      - run: rustup update stable && rustup default stable && rustup component add rustfmt clippy
-      - run: cargo fmt --all --check
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v5
+        with:
+          name: web-dist
+          path: web/dist
+      - run: rustup update stable && rustup default stable && rustup component add clippy rustfmt
+      - if: runner.os == 'Linux'
+        run: cargo fmt --all --check
       - run: cargo clippy --all-targets --locked -- -D warnings
       - run: cargo test --all --locked
 
@@ -25,6 +37,8 @@ jobs:
         working-directory: web
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version: 22
@@ -32,9 +46,14 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - run: npm ci
       - run: npm run lint
-      - run: node --experimental-strip-types src/filter.check.ts && node --experimental-strip-types src/cardMove.check.ts && node --experimental-strip-types src/cardPanel.check.ts && node --experimental-strip-types src/liveReload.check.ts
-      - run: node --experimental-strip-types src/tableSort.check.ts
-      - run: node --experimental-strip-types src/focusRules.check.ts
-      - run: node --experimental-strip-types src/gitStatus.check.ts
-      - run: node --experimental-strip-types src/priorityColors.check.ts
+      - run: |
+          for check in src/*.check.ts; do
+            node --experimental-strip-types "$check"
+          done
       - run: npm run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
+          if-no-files-found: error
+          overwrite: true

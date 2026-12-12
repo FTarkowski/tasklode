@@ -80,7 +80,13 @@ Send a one-time link that expires after 30 minutes.
 
 ## Getting started
 
-Releases with ready binaries come with version 0.1. Until then, build from source (Rust and Node.js required):
+### Download a binary from Releases
+
+Choose the archive for your system from [Releases](https://github.com/FTarkowski/tasklode/releases), extract it, and put `tasklode` (or `tasklode.exe`) on your PATH. Binaries are available for Linux and Windows on x86-64, and macOS on Intel and Apple silicon. Each release with binaries includes a `SHA256SUMS` file for checking the downloads.
+
+### Build from source
+
+Rust and Node.js are required:
 
 ```bash
 git clone https://github.com/FTarkowski/tasklode && cd tasklode
@@ -88,7 +94,9 @@ git clone https://github.com/FTarkowski/tasklode && cd tasklode
 cargo install --path crates/tasklode-cli
 ```
 
-Try it on the example board:
+### Try Tasklode
+
+From a source checkout, try it on the example board:
 
 ```bash
 tasklode serve --root examples/demo      # open http://127.0.0.1:4280
