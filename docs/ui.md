@@ -44,6 +44,8 @@ On cards and in the table, a halo expands from the triangle when animation is en
 
 ### Controls
 
+The left side of the top bar shows **Tasklode / project / board**. With multiple boards, the board name opens a keyboard-accessible selector and the selection is reflected in the `board` URL parameter. A single board appears as text. Long names are shortened visually when space is limited. The browser tab is titled **project — Tasklode**.
+
 The right side of the top bar holds the Git indicator, edit padlock, invalid-file counter when needed, and the settings gear. Icon buttons have a screen-reader label and tooltip.
 
 ### Live updates
@@ -146,7 +148,7 @@ The task editor shows `## Handoff` as a highlighted block below the body preview
 
 ### Git status
 
-The toolbar shows the branch, a dot for changes under `.tasklode/`, and ahead/behind counts based on the locally known upstream. Hover or focus the button for a summary with the count and up to three changed paths. Open it for the full list and an editable commit message. **Commit** stages and commits changes within the same `.tasklode/` scope. The suggested message uses full task IDs from frontmatter, falling back to conventional filenames when frontmatter is unavailable.
+The toolbar shows the branch, a dot for changes in `.tasklode/` or any configured board folder, and ahead/behind counts based on the locally known upstream. Hover or focus the button for a summary with the count and up to three changed paths. Open it for the full list and an editable commit message. **Commit** stages and commits changes in those folders. The suggested message uses full task IDs from frontmatter, falling back to conventional filenames or **Update board files** when it finds no IDs.
 
 **More in Settings** opens the Git section, which also shows the last commit. **Commit** explains why it is disabled when the folder is outside a Git working tree, there are no board changes, editing is locked, or the server is offline. Escape or a click outside closes the quick panel and returns focus to the branch button. Git status refreshes with live reload.
 

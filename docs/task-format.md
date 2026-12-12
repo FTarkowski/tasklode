@@ -111,6 +111,7 @@ A Handoff is an exact level-two ATX heading outside code fences and comments. Ea
 
 ```yaml
 version: 1
+name: North Garden             # optional project label
 id_prefix: TL
 statuses:                      # columns, in board order
   - todo                       # short form: the id only
@@ -156,6 +157,8 @@ git:
 ```
 
 The `version`, `rules`, and `git` keys in the sketch describe the planned format.
+
+Set `name` to a non-empty text label for the top bar and browser tab. When the label is unset, Tasklode uses the repository name from the Git remote `origin` with the trailing `.git` removed, or the repository folder name when there is no usable remote name.
 
 A column can only be deleted when no task file uses it (archived ones included). New tasks get the next free number after the highest ID on any board and a file name `<ID>-<slug>.md` made from the title. The prefix starts with A–Z and has up to ten uppercase letters or digits. Change it in **Settings → Board** or with `tasklode config id-prefix PREFIX`. Changing it only affects newly created IDs. Numbering continues across prefixes.
 

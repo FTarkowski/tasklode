@@ -443,21 +443,59 @@ button:disabled {
   border-color: var(--danger);
 }
 
-.select-control {
-  position: relative;
+.toolbar-actions {
+  margin-inline-start: auto;
+}
+
+.project-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   min-inline-size: 0;
-  max-inline-size: min(100%, 12rem);
+  max-inline-size: 100%;
+}
+
+.project-header h1 {
+  flex: none;
+}
+
+.project-separator {
   color: var(--muted);
 }
 
-.select-control select {
+.project-name, .project-board {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.project-name {
+  max-inline-size: 24ch;
+  font-weight: 600;
+}
+
+.project-board, .board-picker {
+  max-inline-size: 16ch;
+}
+
+.board-picker {
+  position: relative;
+  min-inline-size: 0;
+  color: var(--muted);
+}
+
+.board-picker select {
   appearance: none;
-  padding-inline-end: 22px;
+  overflow: hidden;
+  padding-inline-end: 24px;
+  background: var(--column);
+  color: var(--text);
+  font-size: inherit;
   text-overflow: ellipsis;
   cursor: pointer;
 }
 
-.select-control svg {
+.board-picker svg {
   position: absolute;
   inset-block-start: 6px;
   inset-inline-end: 4px;
@@ -1519,15 +1557,6 @@ h3.card-panel-title {
 @supports (appearance: base-select) and selector(::picker(select)) {
   select, select::picker(select) {
     appearance: base-select;
-  }
-
-  .select-control select {
-    appearance: base-select;
-    padding-inline-end: 8px;
-  }
-
-  .select-control > svg {
-    display: none;
   }
 
   select::picker(select) {

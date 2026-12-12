@@ -63,6 +63,7 @@ function inspect(file: string, source: string) {
 }
 
 assert.equal(t('card.menu.edit'), 'Edit')
+assert.equal(t('app.projectTitle', { project: 'Ogród {project}' }), 'Ogród {project} — Tasklode')
 assert.equal(t('archive.confirm.one', { count: 1, name: 'Inbox {count}' }), 'Archive 1 task in Inbox {count}?')
 assert.equal(t('archive.confirm.other', { count: 0, name: 'Inbox' }), 'Archive 0 tasks in Inbox?')
 

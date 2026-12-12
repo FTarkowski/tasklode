@@ -7,6 +7,11 @@ export interface BoardSummary {
   path: string
 }
 
+export interface BoardList {
+  project_name: string | null
+  boards: BoardSummary[]
+}
+
 export interface BoardSettingsData {
   version: string
   read_only: boolean
@@ -161,7 +166,7 @@ async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
   return response.json()
 }
 
-export function getBoards(signal?: AbortSignal): Promise<BoardSummary[]> {
+export function getBoards(signal?: AbortSignal): Promise<BoardList> {
   return getJson('/api/boards', signal)
 }
 

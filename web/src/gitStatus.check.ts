@@ -5,18 +5,18 @@ const paths = [
   '.tasklode/boards/main/TL-7-sunrise.md',
   '.tasklode/boards/main/TL-3-west.md',
   '.tasklode/boards/other/TL-7-east.md',
-  '.tasklode/boards/other/TL-10-north.md',
+  'docs/todo/TL-10-north.md',
   '.tasklode/config.yml',
 ]
 if (taskCommitMessage(paths, 'TL') !== 'Update tasks: TL-3, TL-7, TL-10') throw new Error('Expected sorted unique task IDs')
-if (taskCommitMessage(['.tasklode/users.yml'], 'TL') !== 'Update tasks') throw new Error('Expected the settings-only message')
+if (taskCommitMessage(['.tasklode/users.yml'], 'TL') !== 'Update board files') throw new Error('Expected the settings-only message')
 if (taskCommitMessage([...paths, '.tasklode/boards/main/TEAM-2-3-sunrise.md'], 'TEAM-2') !== 'Update tasks: TEAM-2-3') {
   throw new Error('Expected the full configured prefix before the task number')
 }
 if (taskCommitMessage([...paths, '.tasklode/boards/main/OPS-20-new.md'], 'OPS') !== 'Update tasks: OPS-20, TL-3, TL-7, TL-10') {
   throw new Error('Expected old and new task IDs after changing the prefix')
 }
-const adopted = '.tasklode/boards/main/old-note.md'
+const adopted = 'docs/todo/old-note.md'
 if (taskCommitMessage([adopted, paths[0]], 'TL', { [adopted]: 'TL-8', [paths[0]]: 'TL-9' }) !== 'Update tasks: TL-8, TL-9') {
   throw new Error('Expected frontmatter IDs to take precedence over names')
 }
@@ -32,7 +32,7 @@ if (!gitStatusPreview({ ...status, dirty: [adopted] }).summary.endsWith('1 chang
   throw new Error('Expected singular changed file count')
 }
 if (gitCommitUnavailable(status, '', false, false) !== ''
-  || gitCommitUnavailable({ ...status, dirty: [] }, '', false, false) !== 'No changes under .tasklode/.'
+  || gitCommitUnavailable({ ...status, dirty: [] }, '', false, false) !== 'No board or Tasklode changes.'
   || gitCommitUnavailable(undefined, 'No Git repository.', false, false) !== 'No Git repository.'
   || !gitCommitUnavailable(status, '', true, false)
   || gitCommitUnavailable(status, '', false, true) !== 'Server offline.') {
