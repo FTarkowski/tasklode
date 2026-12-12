@@ -705,7 +705,7 @@ checksum = "38e2e59f9899319b8392d162b49e5c1aa92bea310f46378de43eba6e47f5aebb"
 
 [[package]]
 name = "tasklode-cli"
-version = "0.0.2"
+version = "0.0.3"
 dependencies = [
  "clap",
  "libc",
@@ -717,7 +717,7 @@ dependencies = [
 
 [[package]]
 name = "tasklode-core"
-version = "0.0.2"
+version = "0.0.3"
 dependencies = [
  "saphyr",
  "serde",
@@ -726,7 +726,7 @@ dependencies = [
 
 [[package]]
 name = "tasklode-server"
-version = "0.0.2"
+version = "0.0.3"
 dependencies = [
  "axum",
  "rust-embed",
