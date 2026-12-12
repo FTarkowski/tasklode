@@ -1121,7 +1121,9 @@ mod tests {
         assert_eq!(board["archived_count"], 0);
         let mut restored = board["cards"][0].clone();
         assert!(restored["updated"].as_str().is_some());
+        assert_ne!(restored["version"], cards[0]["version"]);
         restored["updated"] = cards[0]["updated"].clone();
+        restored["version"] = cards[0]["version"].clone();
         assert_eq!(restored, cards[0]);
         std::fs::remove_dir_all(dir).unwrap();
     }
@@ -1397,7 +1399,7 @@ mod tests {
             .task_details(&dir, "main", "TL-1")
             .unwrap();
         let payload = serde_json::json!({
-            "version": details.version,
+            "version": details.card.version,
             "fields": { "title": "Renamed", "priority": "high" },
             "body": "Panel edit"
         })
@@ -1414,7 +1416,7 @@ mod tests {
         assert_eq!(after["priority"], "high");
         assert_eq!(after["body"], "Panel edit");
         assert_eq!(after["path"], ".tasklode/b/TL-1-first.md");
-        assert_ne!(after["version"], details.version);
+        assert_ne!(after["version"], details.card.version);
         let res = app
             .clone()
             .oneshot(write(Method::GET, path, ""))

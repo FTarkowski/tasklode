@@ -387,12 +387,14 @@ fn lists_in_column_order_and_combines_filters() {
     assert!(table.contains("Password reset by email"));
     let list = repo.json(&["list"]);
     assert_eq!(ids(&list), ["TL-3", "TL-5", "TL-2", "TL-4", "TL-1"]);
+    let details = repo.json(&["show", "TL-2"]);
     assert_eq!(
         list[2],
         json!({
             "id": "TL-2", "title": "Login form", "status": "in-progress",
             "path": format!("{MAIN}/{TL2}"), "assignees": ["@coder-bot"], "tags": ["ui", "auth"],
-            "priority": "high", "due": "2026-12-18", "rank": "0|i00000", "updated": null
+            "priority": "high", "due": "2026-12-18", "rank": "0|i00000", "updated": null,
+            "version": details["version"]
         })
     );
     assert_eq!(

@@ -8,7 +8,7 @@ use std::path::{Component, Path, PathBuf};
 use saphyr::{LoadableYamlNode, Scalar, Yaml};
 use serde::Serialize;
 
-use crate::{ParseError, TaskFile, edit::key_colon};
+use crate::{ParseError, TaskFile, edit::key_colon, fingerprint::version};
 
 /// The parts of `.tasklode/config.yml` the board needs.
 #[derive(Debug, Clone, PartialEq)]
@@ -144,6 +144,8 @@ pub struct Card {
     pub updated: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub updated_by: Option<String>,
+    /// Content hash of the complete task file.
+    pub version: String,
     #[serde(skip)]
     pub archived: bool,
 }
@@ -503,7 +505,7 @@ impl Config {
         if !is_task(doc) {
             return Err("`type` must be `task`".into());
         }
-        self.card_from_yaml(path, doc)
+        self.card_from_yaml(path, doc, &file.to_text())
     }
 
     fn scan_card(&self, path: String, text: &str) -> Result<Option<Card>, String> {
@@ -527,7 +529,7 @@ impl Config {
             Ok(docs) => docs
                 .first()
                 .filter(|doc| is_task(doc))
-                .map(|doc| self.card_from_yaml(path, doc).map(|(card, _)| card))
+                .map(|doc| self.card_from_yaml(path, doc, text).map(|(card, _)| card))
                 .transpose(),
             Err(error) if declares_task_in_broken_yaml(file.frontmatter()) => {
                 Err(error.to_string())
@@ -536,7 +538,12 @@ impl Config {
         }
     }
 
-    fn card_from_yaml(&self, path: String, doc: &Yaml) -> Result<(Card, String), String> {
+    fn card_from_yaml(
+        &self,
+        path: String,
+        doc: &Yaml,
+        text: &str,
+    ) -> Result<(Card, String), String> {
         let required = |key: &str| text_of(doc, key).ok_or(format!("missing `{key}`"));
         let status = required(&self.status_field)?;
         if !self.statuses.iter().any(|s| s.id == status) {
@@ -564,6 +571,7 @@ impl Config {
             updated_by: (self.status_field != "updated_by")
                 .then(|| text_of(doc, "updated_by"))
                 .flatten(),
+            version: version(text.as_bytes()),
             archived: text_of(doc, "archived").as_deref() == Some("true"),
         };
         Ok((card, created))

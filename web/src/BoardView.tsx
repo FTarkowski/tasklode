@@ -12,13 +12,37 @@ import DueDate from './DueDate.tsx'
 import EditorDialog from './EditorDialog.tsx'
 import { createCardFilter } from './filter.ts'
 import { MoreIcon, PlusIcon } from './icons.tsx'
+import { activityDuration } from './liveReload.ts'
+import type { CardActivity } from './liveReload.ts'
 import PriorityMark from './PriorityMark.tsx'
 import StatusMark from './StatusMark.tsx'
 import TaskEditor from './TaskEditor.tsx'
 import { boardPlugins, boardSensors, useBoardDrag } from './useBoardDrag.ts'
 import { t } from './i18n/index.ts'
 
-function CardContent({ card, column, today, hiddenFields }: { card: Card; column?: Column; today: string; hiddenFields: string[] }) {
+function ActivityLabel({ activity }: { activity: CardActivity }) {
+  const [age] = useState(() => performance.now() - activity.at)
+  const [expired, setExpired] = useState(age >= activityDuration)
+  useEffect(() => {
+    if (expired) return
+    const timer = window.setTimeout(() => setExpired(true), activityDuration - (performance.now() - activity.at))
+    return () => window.clearTimeout(timer)
+  }, [activity.at, expired])
+  if (expired) return null
+
+  const label = activity.author
+    ? t('card.activity.author', { author: activity.author })
+    : t('card.activity.disk')
+  return (
+    <span className="card-activity" style={{ animationDelay: `${-age}ms` }} title={label}>
+      <span>{label}</span>
+    </span>
+  )
+}
+
+function CardContent({ card, column, today, hiddenFields, activity }: {
+  card: Card; column?: Column; today: string; hiddenFields: string[]; activity?: CardActivity
+}) {
   const details = [
     { key: 'assignees', content: card.assignees.join(', ') },
     { key: 'tags', content: card.tags.join(', ') },
@@ -38,27 +62,30 @@ function CardContent({ card, column, today, hiddenFields }: { card: Card; column
         )}
       </div>
       <h3 title={card.title}>{card.title}</h3>
-      {details.length > 0 && (
-        <p className="card-details" title={[
-          !hiddenFields.includes('assignees') && card.assignees.join(', '),
-          !hiddenFields.includes('tags') && card.tags.join(', '),
-          !hiddenFields.includes('due') && card.due,
-        ].filter(Boolean).join(' · ')}>
-          {details.map(({ key, content }, index) => (
-            <Fragment key={key}>
-              {index > 0 && ' · '}
-              {content}
-            </Fragment>
-          ))}
-        </p>
-      )}
+      <div className="card-footer">
+        {details.length > 0 && (
+          <p className="card-details" title={[
+            !hiddenFields.includes('assignees') && card.assignees.join(', '),
+            !hiddenFields.includes('tags') && card.tags.join(', '),
+            !hiddenFields.includes('due') && card.due,
+          ].filter(Boolean).join(' · ')}>
+            {details.map(({ key, content }, index) => (
+              <Fragment key={key}>
+                {index > 0 && ' · '}
+                {content}
+              </Fragment>
+            ))}
+          </p>
+        )}
+        {activity && <ActivityLabel key={card.version} activity={activity} />}
+      </div>
     </>
   )
 }
 
 type CardActivation = (id: string, element: HTMLElement, clickCount: number) => void
 
-function TaskCard({ boardId, locked, columns, columnCards, onMove, onArchived, onCopy, card, today, hiddenFields, index, highlighted, selected, disabled, placeholder, shift, drop, instructionsId, onActivate }: {
+function TaskCard({ boardId, locked, columns, columnCards, onMove, onArchived, onCopy, card, today, hiddenFields, activity, index, highlighted, selected, disabled, placeholder, shift, drop, instructionsId, onActivate }: {
   boardId: string
   locked: boolean
   columns: Column[]
@@ -69,6 +96,7 @@ function TaskCard({ boardId, locked, columns, columnCards, onMove, onArchived, o
   card: Card
   today: string
   hiddenFields: string[]
+  activity?: CardActivity
   index: number
   highlighted: boolean
   selected: boolean
@@ -144,7 +172,8 @@ function TaskCard({ boardId, locked, columns, columnCards, onMove, onArchived, o
         data-placeholder={placeholder}
         data-selected={selected}
       >
-        <CardContent card={card} column={columns.find(({ id }) => id === card.status)} today={today} hiddenFields={hiddenFields} />
+        <CardContent card={card} column={columns.find(({ id }) => id === card.status)} today={today} hiddenFields={hiddenFields}
+          activity={activity} />
       </div>
       {!placeholder && (
         <div className="card-actions">
@@ -175,7 +204,7 @@ function TaskCard({ boardId, locked, columns, columnCards, onMove, onArchived, o
 }
 
 function BoardColumn({
-  board, column, index, cards, visibleCards, today, hiddenFields, highlightedId, selectedId, locked, dragDisabled, previewId, dropIndex,
+  board, column, index, cards, visibleCards, today, hiddenFields, highlightedId, activity, currentUser, selectedId, locked, dragDisabled, previewId, dropIndex,
   instructionsId, onSaved, onHide, onMove, onCopy, onPaste, onActivateCard, removalFocus,
 }: {
   board: Board
@@ -186,6 +215,8 @@ function BoardColumn({
   today: string
   hiddenFields: string[]
   highlightedId?: string
+  activity?: ReadonlyMap<string, CardActivity>
+  currentUser?: string | null
   selectedId: string | null
   locked: boolean
   dragDisabled: boolean
@@ -290,33 +321,37 @@ function BoardColumn({
       <ul ref={ref} className="cards" role="list" aria-label={t('column.tasks', { name })} tabIndex={-1}
         data-drop-column={column.id} data-column-name={name}
       >
-        {visibleCards.map((card, cardIndex) => (
-          <TaskCard
-            key={card.path}
-            boardId={board.id}
-            locked={locked}
-            columns={board.columns}
-            columnCards={cards}
-            onMove={onMove}
-            onCopy={onCopy}
-            onArchived={() => {
-              onSaved()
-              removalFocus()?.focus({ preventScroll: true })
-            }}
-            card={card}
-            today={today}
-            hiddenFields={hiddenFields}
-            index={cardIndex}
-            highlighted={card.id === highlightedId}
-            selected={card.id === selectedId}
-            disabled={dragDisabled}
-            placeholder={card.id === previewId}
-            shift={dropIndex !== undefined && cardIndex >= dropIndex && card.id !== previewId}
-            drop={cardIndex === dropIndex}
-            instructionsId={instructionsId}
-            onActivate={onActivateCard}
-          />
-        ))}
+        {visibleCards.map((card, cardIndex) => {
+          const change = activity?.get(card.path)
+          return (
+            <TaskCard
+              key={card.path}
+              boardId={board.id}
+              locked={locked}
+              columns={board.columns}
+              columnCards={cards}
+              onMove={onMove}
+              onCopy={onCopy}
+              onArchived={() => {
+                onSaved()
+                removalFocus()?.focus({ preventScroll: true })
+              }}
+              card={card}
+              today={today}
+              hiddenFields={hiddenFields}
+              index={cardIndex}
+              highlighted={card.id === highlightedId}
+              activity={change?.author && change.author === currentUser ? undefined : change}
+              selected={card.id === selectedId}
+              disabled={dragDisabled}
+              placeholder={card.id === previewId}
+              shift={dropIndex !== undefined && cardIndex >= dropIndex && card.id !== previewId}
+              drop={cardIndex === dropIndex}
+              instructionsId={instructionsId}
+              onActivate={onActivateCard}
+            />
+          )
+        })}
         <li className="drop-tail" role="presentation" aria-hidden="true" data-drop-line={dropIndex === count} />
         {!locked && (
           <li className="column-add-task">
@@ -368,13 +403,15 @@ function BoardColumn({
 }
 
 export default function BoardView({
-  board, query, hidden, hiddenFields, highlightedId, locked, dragDisabled, onDragChange, onSaved, onHide, onMove, onOpenCard, removalFocus,
+  board, query, hidden, hiddenFields, highlightedId, activity, currentUser, locked, dragDisabled, onDragChange, onSaved, onHide, onMove, onOpenCard, removalFocus,
 }: {
   board: Board
   query: string
   hidden: string[]
   hiddenFields: string[]
   highlightedId?: string
+  activity?: ReadonlyMap<string, CardActivity>
+  currentUser?: string | null
   locked: boolean
   dragDisabled: boolean
   onDragChange: (dragging: boolean) => void
@@ -532,6 +569,8 @@ export default function BoardView({
             today={today}
             hiddenFields={hiddenFields}
             highlightedId={highlightedId}
+            activity={activity}
+            currentUser={currentUser}
             selectedId={selectedId}
             locked={locked}
             dragDisabled={disabled}

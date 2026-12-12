@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { SelectHTMLAttributes } from 'react'
-import { getBoard, getBoards, getChanges, moveCard, RequestError, writeActivity } from './api.ts'
+import { getBoard, getBoards, getChanges, moveCard, RequestError, takeLocalCardChanges, taskActor, writeActivity } from './api.ts'
 import type { Board, BoardSummary, CardMove, Preferences } from './api.ts'
 import ActionMenu from './ActionMenu.tsx'
 import ArchiveDialog from './ArchiveDialog.tsx'
@@ -19,7 +19,8 @@ import SettingsWindow, { AboutSettings, AppearanceSettings, ProfileSettings } fr
 import { withUrlParam } from './cardPanel.ts'
 import { applyCardMove } from './cardMove.ts'
 import { AlertIcon, ChevronDownIcon, LockIcon, SearchIcon, SettingsIcon } from './icons.tsx'
-import { deferReload, retryDelay } from './liveReload.ts'
+import { deferReload, detectCardActivity, retryDelay } from './liveReload.ts'
+import type { CardActivity } from './liveReload.ts'
 import { parseTableSort } from './tableSort.ts'
 import type { TableSort } from './tableSort.ts'
 import TableView from './TableView.tsx'
@@ -32,6 +33,7 @@ import { t } from './i18n/index.ts'
 type Snapshot = {
   options: BoardSummary[]
   board?: Board
+  activity?: ReadonlyMap<string, CardActivity>
   fingerprint?: string
   error?: string
 }
@@ -130,8 +132,8 @@ export default function App() {
             let next: Snapshot | { error: string }
             try {
               const options = await getBoards(signal)
-              const id = (options.find(({ id }) => id === preferredBoardId) ?? options[0])?.id
-              const board = id === undefined ? undefined : await getBoard(id, signal)
+              const chosen = options.find(({ id }) => id === preferredBoardId) ?? options[0]
+              const board = chosen && { ...await getBoard(chosen.id, signal), path: chosen.path }
               next = { options, board, fingerprint: latest }
             } catch (error) {
               if (!(error instanceof RequestError)) throw error
@@ -139,8 +141,18 @@ export default function App() {
             }
             if (signal.aborted) return
             if (busy(revision)) continue
-            // Keep the last board on screen if config.yml is briefly invalid.
-            setSnapshot((previous) => 'options' in next ? next : { options: [], ...previous, ...next })
+            if ('options' in next) {
+              const localChanges = takeLocalCardChanges()
+              const at = performance.now()
+              const currentUser = taskActor()
+              setSnapshot((previous) => ({
+                ...next,
+                activity: detectCardActivity(previous?.board, next.board, previous?.activity, at, currentUser, localChanges),
+              }))
+            } else {
+              // Keep the last board on screen if config.yml is briefly invalid.
+              setSnapshot((previous) => ({ options: [], ...previous, ...next }))
+            }
             fingerprint = latest
           }
           setGitRefresh((value) => value + 1)
@@ -544,6 +556,8 @@ export default function App() {
                 hidden={hidden}
                 hiddenFields={hiddenFields}
                 highlightedId={highlightedId}
+                activity={snapshot?.activity}
+                currentUser={profile.identity?.user}
                 onSaved={(createdId) => {
                   if (createdId) setHighlighted({ boardId: board.id, id: createdId })
                 }}

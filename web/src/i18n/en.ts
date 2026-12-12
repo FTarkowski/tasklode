@@ -87,6 +87,8 @@ export const en = {
   'board.loading': 'Loading board…',
   'board.loadingList': 'Loading boards…',
   'card.actionError': 'The action failed.',
+  'card.activity.author': '{author} · just now',
+  'card.activity.disk': 'changed on disk',
   'card.archiveConfirm': 'Archive {id}? It disappears from the board; the file stays.',
   'card.body.edit': 'Edit',
   'card.body.empty': 'No body yet.',
