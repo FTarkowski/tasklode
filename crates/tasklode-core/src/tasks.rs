@@ -103,8 +103,18 @@ impl Config {
         board: &str,
         task: &NewTask,
     ) -> Result<Created, WriteError> {
-        let invalid = |m: String| Err(WriteError::Invalid(m));
         let def = self.board(board)?;
+        let id = format!("{}-{}", self.id_prefix, self.next_number(root)?);
+        let (title, text) = self.render_new_task(root, task, &id)?;
+        self.write_new_task(root, def, id, title, &text)
+    }
+
+    pub(crate) fn render_new_task<'a>(
+        &self,
+        root: &Path,
+        task: &'a NewTask,
+        id: &str,
+    ) -> Result<(&'a str, String), WriteError> {
         let title = valid_title(&task.title)?;
         self.validate_status(&task.status)?;
         if let Some(priority) = &task.priority {
@@ -131,34 +141,34 @@ impl Config {
             } else {
                 "description"
             };
-            return invalid(format!("{field} is too long"));
+            return Err(WriteError::Invalid(format!("{field} is too long")));
         }
 
-        let id = format!("{}-{}", self.id_prefix, self.next_number(root)?);
         let mut text = format!(
-            "---\ntype: task\nid: {id}\ntitle: {}\n{}: {}\n",
+            "---\ntype: task\nid: {id}\n{}: {}\n{}: {}\n",
+            self.fields.title,
             quote(title),
-            self.status_field,
+            self.fields.status,
             quote(&task.status)
         );
         if let Some(area) = &task.area {
             self.validate_area(area)?;
-            text += &format!("task_area: {}\n", quote(area));
+            text += &format!("{}: {}\n", self.fields.area, quote(area));
         }
         if !task.assignees.is_empty() {
             let a: Vec<&str> = task.assignees.iter().map(String::as_str).collect();
-            text += &format!("assignees: {}\n", render_list(&a, None));
+            text += &format!("{}: {}\n", self.fields.assignees, render_list(&a, None));
         }
         if let Some(p) = &task.priority {
-            text += &format!("priority: {}\n", quote(p));
+            text += &format!("{}: {}\n", self.fields.priority, quote(p));
         }
         if !tags.is_empty() {
-            text += &format!("tags: {}\n", render_list(&tags, None));
+            text += &format!("{}: {}\n", self.fields.tags, render_list(&tags, None));
         }
         if let Some(d) = &task.due {
-            text += &format!("due: {d}\n");
+            text += &format!("{}: {d}\n", self.fields.due);
         }
-        text += &format!("created: {}\n", today());
+        text += &format!("{}: {}\n", self.fields.created, today());
         if let Some(actor) = &self.actor {
             text += &format!("updated: {}\nupdated_by: {}\n", quote(&now()), quote(actor));
         }
@@ -172,11 +182,22 @@ impl Config {
         self.card(String::new(), &text)
             .map_err(WriteError::Invalid)?;
 
+        Ok((title, text))
+    }
+
+    fn write_new_task(
+        &self,
+        root: &Path,
+        def: &BoardDef,
+        id: String,
+        title: &str,
+        text: &str,
+    ) -> Result<Created, WriteError> {
         let rel = def.path.join(format!("{id}-{}.md", slug(title)));
         let path = root.join(&rel);
         let file_err = |e: std::io::Error| WriteError::File(format!("{}: {e}", path.display()));
         fs::create_dir_all(root.join(&def.path)).map_err(file_err)?;
-        write_settings_file(&path, None, &text)?;
+        write_settings_file(&path, None, text)?;
         Ok(Created {
             id,
             path: rel.to_string_lossy().replace('\\', "/"),
@@ -223,29 +244,17 @@ impl Config {
         let id = format!("{}-{}", self.id_prefix, self.next_number(root)?);
         for (key, value) in [
             ("id", quote(&id)),
-            ("title", quote(&title)),
-            (self.status_field.as_str(), quote(status)),
-            ("created", quote(&today())),
+            (self.fields.title.as_str(), quote(&title)),
+            (self.fields.status.as_str(), quote(status)),
+            (self.fields.created.as_str(), quote(&today())),
         ] {
             apply(&mut file, Edit::Set { key, value: &value })?;
         }
         for key in ["rank", "updated", "updated_by"] {
-            if key != self.status_field {
-                apply(&mut file, Edit::Remove { key })?;
-            }
+            apply(&mut file, Edit::Remove { key })?;
         }
         if let Some(actor) = self.actor.as_deref() {
-            if self.status_field != "updated" {
-                stamp_update(&mut file, &now(), Some(actor))?;
-            } else {
-                apply(
-                    &mut file,
-                    Edit::Set {
-                        key: "updated_by",
-                        value: &quote(actor),
-                    },
-                )?;
-            }
+            stamp_update(&mut file, &now(), Some(actor))?;
         }
         let new = file.to_text();
         self.card(String::new(), &new)
@@ -267,6 +276,17 @@ impl Config {
         input: &str,
         archived: bool,
     ) -> Result<String, WriteError> {
+        self.resolve_task(root, board, input, archived)
+            .map(|card| card.id)
+    }
+
+    pub fn resolve_task(
+        &self,
+        root: &Path,
+        board: &str,
+        input: &str,
+        archived: bool,
+    ) -> Result<Card, WriteError> {
         let short = input.strip_prefix('#').unwrap_or(input);
         let is_short = !short.is_empty() && short.bytes().all(|b| b.is_ascii_digit());
         let full = input.to_lowercase();
@@ -285,7 +305,7 @@ impl Config {
                 }
             });
         match (matches.next(), matches.next()) {
-            (Some(card), None) => Ok(card.id),
+            (Some(card), None) => Ok(card),
             _ => Err(WriteError::NotFound(format!("no task `{input}`"))),
         }
     }
@@ -312,8 +332,140 @@ impl Config {
         id: &str,
         patch: &TaskPatch,
     ) -> Result<TaskDetails, WriteError> {
+        self.update_task(root, board, id, &patch.version, |file| {
+            if let Some(fields) = &patch.fields {
+                self.edit_task_fields(root, file, fields)?;
+            }
+            if let Some(body) = &patch.body
+                && body != file.body()
+            {
+                file.set_body(body);
+            }
+            Ok(())
+        })
+    }
+
+    pub fn claim_task(
+        &self,
+        root: &Path,
+        board: &str,
+        card: &Card,
+    ) -> Result<TaskDetails, WriteError> {
+        let actor = self.require_actor("claim")?;
+        let current = self.column_index(&card.status)?;
+        if self.done_statuses.contains(&card.status) {
+            return Err(WriteError::Refused(format!(
+                "{} is in a done column",
+                card.id
+            )));
+        }
+        let second = self
+            .statuses
+            .get(1)
+            .filter(|column| !self.done_statuses.contains(&column.id));
+        let in_progress = |column: &&crate::Status| {
+            column.is_in_progress() && !self.done_statuses.contains(&column.id)
+        };
+        let forward = self.statuses[current + 1..].iter().find(in_progress);
+        if !card.assignees.is_empty()
+            && (self.statuses[current].is_in_progress()
+                || forward.is_none() && second.is_some_and(|column| column.id == card.status))
+        {
+            return Err(WriteError::ClaimConflict(format!(
+                "{} is already assigned in an in-progress column; choose another task",
+                card.id
+            )));
+        }
+        let status = forward
+            .or(second)
+            .ok_or_else(|| WriteError::Refused("no in-progress column is available".into()))?;
+        let mut assignees: Vec<_> = card.assignees.iter().map(String::as_str).collect();
+        if !assignees.contains(&actor) {
+            assignees.push(actor);
+        }
+
+        self.update_task(root, board, &card.id, &card.version, |file| {
+            apply(
+                file,
+                Edit::Set {
+                    key: &self.fields.status,
+                    value: &quote(&status.id),
+                },
+            )?;
+            apply_list(file, &self.fields.assignees, &assignees)
+        })
+        .map_err(|error| match error {
+            WriteError::Conflict(_) | WriteError::Busy(_) | WriteError::NotFound(_) => {
+                WriteError::ClaimConflict(format!(
+                    "{} changed or is being written; choose another task",
+                    card.id
+                ))
+            }
+            error => error,
+        })
+    }
+
+    pub fn handoff_task(
+        &self,
+        root: &Path,
+        board: &str,
+        card: &Card,
+        entries: &[(&str, &str)],
+        status: Option<&str>,
+    ) -> Result<TaskDetails, WriteError> {
+        self.require_actor("handoff")?;
+        let status = match status {
+            Some(status) => {
+                self.validate_status(status)?;
+                status
+            }
+            None => self
+                .statuses
+                .get(self.column_index(&card.status)? + 1)
+                .map(|column| column.id.as_str())
+                .ok_or_else(|| {
+                    WriteError::Refused("no next column for handoff; specify --status".into())
+                })?,
+        };
+        self.update_task(root, board, &card.id, &card.version, |file| {
+            file.replace_handoff(entries)?;
+            apply(
+                file,
+                Edit::Set {
+                    key: &self.fields.status,
+                    value: &quote(status),
+                },
+            )
+        })
+        .map_err(|error| match error {
+            WriteError::NotFound(_) => WriteError::Conflict(root.join(&card.path)),
+            error => error,
+        })
+    }
+
+    fn require_actor(&self, command: &str) -> Result<&str, WriteError> {
+        self.actor
+            .as_deref()
+            .ok_or_else(|| WriteError::Invalid(format!("{command} requires --as @member")))
+    }
+
+    fn column_index(&self, status: &str) -> Result<usize, WriteError> {
+        self.statuses
+            .iter()
+            .position(|column| column.id == status)
+            .ok_or_else(|| WriteError::Invalid(format!("no status `{status}`")))
+    }
+
+    fn update_task(
+        &self,
+        root: &Path,
+        board: &str,
+        id: &str,
+        expected: &str,
+        edit: impl FnOnce(&mut TaskFile) -> Result<(), WriteError>,
+    ) -> Result<TaskDetails, WriteError> {
         let (path, text) = self.read_task(root, board, id)?;
-        if version(text.as_bytes()) != patch.version {
+        if version(text.as_bytes()) != expected {
             return Err(WriteError::Conflict(path.into()));
         }
         let mut file = TaskFile::parse(&text).map_err(|e| WriteError::Invalid(e.to_string()))?;
@@ -321,15 +473,7 @@ impl Config {
         if original.card.id != id || original.card.archived {
             return Err(WriteError::Conflict(path.into()));
         }
-
-        if let Some(fields) = &patch.fields {
-            self.edit_task_fields(root, &mut file, fields)?;
-        }
-        if let Some(body) = &patch.body
-            && body != file.body()
-        {
-            file.set_body(body);
-        }
+        edit(&mut file)?;
         if file.to_text() == text {
             return Ok(original);
         }
@@ -358,7 +502,23 @@ impl Config {
                 "a task with this title already exists in this column".into(),
             ));
         }
-        write_if_unchanged(&root.join(path), &text, &new)?;
+        let target = root.join(path);
+        let canonical = target.canonicalize().map_err(|error| {
+            if error.kind() == std::io::ErrorKind::NotFound {
+                WriteError::Conflict(target.clone())
+            } else {
+                WriteError::File(format!("{}: {error}", target.display()))
+            }
+        })?;
+        let canonical_root = root
+            .canonicalize()
+            .map_err(|error| WriteError::File(error.to_string()))?;
+        if !canonical.starts_with(canonical_root) {
+            return Err(WriteError::Invalid(
+                "task file resolves outside the repository".into(),
+            ));
+        }
+        write_if_unchanged(&canonical, &text, &new)?;
         Ok(details)
     }
 
@@ -479,7 +639,7 @@ impl Config {
             apply(
                 file,
                 Edit::Set {
-                    key: "title",
+                    key: &self.fields.title,
                     value: &value,
                 },
             )?;
@@ -489,26 +649,21 @@ impl Config {
             apply(
                 file,
                 Edit::Set {
-                    key: &self.status_field,
+                    key: &self.fields.status,
                     value: &quote(status),
                 },
             )?;
         }
-        if fields.area.is_some() && self.status_field == "task_area" {
-            return Err(WriteError::Invalid(
-                "`task_area` is configured as the status field".into(),
-            ));
-        }
-        for (key, field) in [
-            ("priority", &fields.priority),
-            ("due", &fields.due),
-            ("task_area", &fields.area),
+        for (name, key, field) in [
+            ("priority", self.fields.priority.as_str(), &fields.priority),
+            ("due", self.fields.due.as_str(), &fields.due),
+            ("area", self.fields.area.as_str(), &fields.area),
         ] {
             match field {
                 Some(Some(value)) => {
-                    match key {
+                    match name {
                         "priority" => self.validate_priority(value)?,
-                        "task_area" => self.validate_area(value)?,
+                        "area" => self.validate_area(value)?,
                         _ => validate_due(value)?,
                     }
                     apply(
@@ -526,10 +681,10 @@ impl Config {
         if let Some(assignees) = &fields.assignees {
             validate_assignees(root, assignees)?;
             let users: Vec<&str> = assignees.iter().map(String::as_str).collect();
-            apply_list(file, "assignees", &users)?;
+            apply_list(file, &self.fields.assignees, &users)?;
         }
         if let Some(tags) = &fields.tags {
-            apply_list(file, "tags", &valid_tags(tags)?)?;
+            apply_list(file, &self.fields.tags, &valid_tags(tags)?)?;
         }
         Ok(())
     }
@@ -683,7 +838,7 @@ impl Config {
         let new_rank = rank::between(prev, ranks.get(index).map(String::as_str));
         let mut fields = vec![("rank", quote(&new_rank))];
         if card.status != status {
-            fields.push((self.status_field.as_str(), quote(status)));
+            fields.push((self.fields.status.as_str(), quote(status)));
         }
         let fields: Vec<(&str, &str)> = fields.iter().map(|(k, v)| (*k, v.as_str())).collect();
         changes.push(self.move_change(root, card, &fields, Some(&timestamp))?);
@@ -734,7 +889,7 @@ impl Config {
         }
     }
 
-    fn board(&self, id: &str) -> Result<&BoardDef, WriteError> {
+    pub(crate) fn board(&self, id: &str) -> Result<&BoardDef, WriteError> {
         self.boards
             .iter()
             .find(|b| b.id == id)

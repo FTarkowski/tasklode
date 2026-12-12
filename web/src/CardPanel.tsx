@@ -11,6 +11,8 @@ import AssigneePicker from './AssigneePicker.tsx'
 import { keepFocus, useBackdropDismiss } from './useBackdropDismiss.ts'
 import { bodyPatch, editDraft, fieldPatch, withUrlParam } from './cardPanel.ts'
 import type { TaskDraft } from './cardPanel.ts'
+import { handoffRange } from './handoff.ts'
+import type { HandoffRange } from './handoff.ts'
 import { CloseIcon, MoreIcon } from './icons.tsx'
 import { t } from './i18n/index.ts'
 
@@ -24,13 +26,23 @@ const Markdown = lazy(() => import('react-markdown').catch(() => ({ default: Pla
 type Field = keyof TaskFields | 'body' | 'note'
 const noteLimit = 500
 
-function MarkdownPreview({ task, notes = false }: { task: TaskDetails; notes?: boolean }) {
-  const range = task.notes
-  const text = !range ? task.body : notes ? task.body.slice(range.content_start, range.end)
-    : task.body.slice(0, range.start) + task.body.slice(range.end)
-  const empty = notes ? t('card.notes.empty') : t('card.body.empty')
-  if (notes && !range) return <p>{empty}</p>
-  if (!text.trim()) return <p>{empty}</p>
+function MarkdownPreview({ task, handoff, section = 'body' }: {
+  task: TaskDetails; handoff?: HandoffRange; section?: 'body' | 'notes' | 'handoff'
+}) {
+  const ranges = [task.notes, handoff].filter((range) => range !== undefined).sort((a, b) => a.start - b.start)
+  const range = section === 'notes' ? task.notes : handoff
+  let text = task.body
+  if (section === 'body') {
+    for (const hidden of ranges.toReversed()) {
+      text = text.slice(0, hidden.start) + text.slice(hidden.end)
+    }
+  } else {
+    text = range ? text.slice(range.content_start, range.end) : ''
+  }
+  if (!text.trim()) {
+    if (section === 'handoff') return null
+    return <p>{t(section === 'notes' ? 'card.notes.empty' : 'card.body.empty')}</p>
+  }
   // Task text is untrusted. Drop raw HTML, unsafe URLs and remote images.
   return (
     <Suspense fallback={<PlainMarkdown>{text}</PlainMarkdown>}>
@@ -38,9 +50,9 @@ function MarkdownPreview({ task, notes = false }: { task: TaskDetails; notes?: b
         // Parse the full body so reference links can resolve across sections.
         allowElement={(node, _index, parent) => {
           const offset = node.position?.start.offset
-          if (!range || parent?.type !== 'root' || offset === undefined) return true
-          return notes ? offset >= range.content_start && offset < range.end
-            : offset < range.start || offset >= range.end
+          if (parent?.type !== 'root' || offset === undefined) return true
+          return section === 'body' ? ranges.every(({ start, end }) => offset < start || offset >= end)
+            : !!range && offset >= range.content_start && offset < range.end
         }}
         components={{ a: ({ node: _node, ...link }) => <a {...link} target="_blank" rel="noreferrer noopener" /> }}>
         {task.body}
@@ -307,6 +319,7 @@ function CardDetails({ task, board, locked, disabled, body, onBodyChange, title,
   const wasEditingBody = useRef(false)
   const restoreFocus = useRef<{ control: HTMLElement | null; field: Field } | null>(null)
   const editingBody = body !== null
+  const handoff = task.has_handoff ? handoffRange(task.body) : undefined
   const stale = failure?.stale === true
   const noteTooLong = Array.from(note).length > noteLimit
 
@@ -506,13 +519,19 @@ function CardDetails({ task, board, locked, disabled, body, onBodyChange, title,
             </form>
           ) : (
             <div className="card-body-text markdown">
-              <MarkdownPreview task={task} />
+              <MarkdownPreview task={task} handoff={handoff} />
             </div>
+          )}
+          {handoff && !editingBody && (
+            <section className="card-handoff">
+              <h3>{t('card.handoff')}</h3>
+              <div className="markdown"><MarkdownPreview task={task} handoff={handoff} section="handoff" /></div>
+            </section>
           )}
           {feedback('body')}
           <section className="card-notes">
             <h3>{t('card.notes.title')}</h3>
-            <div className="markdown"><MarkdownPreview task={task} notes /></div>
+            <div className="markdown"><MarkdownPreview task={task} section="notes" /></div>
             {!locked && (
               <form className="card-note-form" onSubmit={(event) => {
                 event.preventDefault()

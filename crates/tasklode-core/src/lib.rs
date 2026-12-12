@@ -7,6 +7,7 @@ mod board;
 mod board_settings;
 mod edit;
 mod fingerprint;
+mod import;
 mod init;
 mod notes;
 mod preferences;
@@ -17,12 +18,13 @@ mod users;
 
 pub use adopt::{AdoptReport, Adoption};
 pub use board::{
-    Board, BoardDef, COLORS, Card, Config, Invalid, PriorityAppearance, Status, User, load_users,
-    validate_actor,
+    Board, BoardDef, COLORS, Card, Config, FieldMapping, Invalid, PriorityAppearance, Status, User,
+    load_users, validate_actor,
 };
 pub use board_settings::{BoardChange, BoardSettings};
 pub use edit::{Edit, EditError};
 pub use fingerprint::board_fingerprint;
+pub use import::{ImportFormat, ImportReport};
 pub use preferences::Preferences;
 pub use settings::{Direction, NewStatus, StatusPatch, WriteError};
 pub use tasks::{

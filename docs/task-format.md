@@ -82,9 +82,9 @@ The canonical form uses the repository's `id_prefix` from `config.yml` and a dec
 
 ### Field notes
 
-- The task status field is **`task_status`, not `status`**. In OKF-style knowledge bases `status` usually describes the document lifecycle (draft/stable/deprecated); keeping them apart lets tasks live inside such vaults. The field name is configurable.
-- Set `fields.status` in `config.yml` to read status from a different key such as `state`. Existing task files must contain the selected key.
-- Use the **Area** field or `tasklode new --area AREA` and `tasklode edit ID --area AREA` to set `task_area`. Clear it in the card editor or with `tasklode edit ID --no-area`.
+- The table gives the default frontmatter keys. Use `fields` in `.tasklode/config.yml` to map `status`, `assignees`, `priority`, `tags`, `due`, `title`, `created`, and `area` to keys already used by your notes. Tasklode uses the selected keys for reading, creating, adopting and editing files. For example, `fields: { assignees: owner, status: state }` reads and writes `owner` and `state` while keeping the default keys for the other fields.
+- A mapping changes the key, while the value format stays the same. For example, `owner` still holds a YAML list of member IDs. Use distinct keys made of ASCII letters, digits, underscores or hyphens that YAML reads as plain text. The fixed task keys `type`, `id`, `rank`, `updated`, `updated_by`, `archived`, `related`, and `blocked_by` are reserved. Changing the config does not rename existing keys.
+- Use the **Area** field or `tasklode new --area AREA` and `tasklode edit ID --area AREA` to set the configured area key. Clear it in the card editor or with `tasklode edit ID --no-area`.
 
 ## 4. Body sections
 
@@ -94,8 +94,11 @@ The MVP card panel can replace the whole Markdown body when the user explicitly 
 |---|---|---|
 | `## Description` | humans, agents | replace the description section |
 | `## Proof of work` | agents, humans | may be required by a rule before a status change |
+| `## Handoff` | agents, humans | replace the review handoff while leaving adjacent sections and spacing intact |
 | `## Notes` | anyone | append-only from the UI/CLI/MCP (`- <date> @user: text`) |
 | any other heading | — | left intact by section-specific operations |
+
+A Handoff is an exact level-two ATX heading outside code fences and comments. Each CLI entry is written as `- Done: …`, `- Checked: …`, `- Not checked: …`, or `- Needs your decision: …`. The section runs until the next level-one or level-two heading or the end of the body. `tasklode handoff` replaces its content and moves the task in the same write.
 
 ## 5. Writing rules (round-trip guarantees)
 
@@ -117,9 +120,11 @@ statuses:                      # columns, in board order
     color: yellow              # palette name or "#rrggbb"
     description: Being worked on
     limit: 5                   # work-in-progress limit shown on the column
+    in_progress: true          # eligible destination for claim
   - waiting
   - blocked
-  - review
+  - id: review
+    review: true               # show handoff badges in this column
   - done
   - cancelled
 done_statuses: [done, cancelled]
@@ -135,7 +140,8 @@ boards:
   - id: main
     path: .tasklode/boards/main
 fields:
-  status: task_status          # mapping for adopted notes
+  status: task_status          # override to use an existing status key
+  assignees: assignees
 rules:
   - name: proof-before-done
     when: { to: done, actor_kind: agent }
@@ -152,6 +158,8 @@ git:
 The `version`, `rules`, and `git` keys in the sketch describe the planned format.
 
 A column can only be deleted when no task file uses it (archived ones included). New tasks get the next free number after the highest ID on any board and a file name `<ID>-<slug>.md` made from the title. The prefix starts with A–Z and has up to ten uppercase letters or digits. Change it in **Settings → Board** or with `tasklode config id-prefix PREFIX`. Changing it only affects newly created IDs. Numbering continues across prefixes.
+
+Columns can declare `in_progress: true` for claim or `review: true` for handoff badges. Tasklode also recognizes the conventional IDs `in-progress` and `review` or the names **In progress** and **Review**.
 
 The CLI skips `done_statuses` when choosing work with `next`. When the key is absent, it skips `done` and `cancelled`. Set the list with `tasklode config done-statuses [STATUS...]`. With no status IDs, the command stores an empty list.
 

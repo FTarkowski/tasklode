@@ -320,7 +320,7 @@ fn archives_only_the_requested_task_and_preserves_its_bytes() {
     fs::write(&temp_path, "already in use").unwrap();
     assert!(matches!(
         config.archive_task(&repo.0, "main", "TL-30"),
-        Err(WriteError::File(_))
+        Err(WriteError::Busy(_))
     ));
     assert_eq!(fs::read_to_string(&path).unwrap(), original);
     assert_eq!(fs::read_to_string(&temp_path).unwrap(), "already in use");
@@ -831,4 +831,20 @@ fn creates_and_edits_task_areas_without_reformatting_the_file() {
         );
         assert_eq!(file.body(), task.body.as_deref().unwrap());
     }
+}
+
+#[test]
+fn claim_checks_its_snapshot_before_writing_status_and_assignees() {
+    let repo = Repo::copy_of_demo("stale-claim");
+    let config = repo.config().with_actor(&repo.0, Some("@anna")).unwrap();
+    let card = config.resolve_task(&repo.0, "main", "3", false).unwrap();
+    let path = repo.0.join(&card.path);
+    let mut changed = fs::read_to_string(&path).unwrap();
+    changed.push_str("\nNew text added by another writer.\n");
+    fs::write(&path, &changed).unwrap();
+    assert!(matches!(
+        config.claim_task(&repo.0, "main", &card),
+        Err(WriteError::ClaimConflict(_))
+    ));
+    assert_eq!(fs::read_to_string(path).unwrap(), changed);
 }

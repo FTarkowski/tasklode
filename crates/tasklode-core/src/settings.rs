@@ -60,6 +60,10 @@ pub enum WriteError {
     Refused(String),
     /// The file changed on disk while it was being updated; try again.
     Conflict(std::path::PathBuf),
+    /// Another write holds the temporary file.
+    Busy(std::path::PathBuf),
+    /// The task cannot be claimed from this snapshot.
+    ClaimConflict(String),
     /// The file cannot be read, parsed, edited safely or written.
     File(String),
 }
@@ -67,9 +71,16 @@ pub enum WriteError {
 impl std::fmt::Display for WriteError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::NotFound(m) | Self::Invalid(m) | Self::Refused(m) | Self::File(m) => {
-                f.write_str(m)
-            }
+            Self::NotFound(m)
+            | Self::Invalid(m)
+            | Self::Refused(m)
+            | Self::File(m)
+            | Self::ClaimConflict(m) => f.write_str(m),
+            Self::Busy(path) => write!(
+                f,
+                "{}: a write is already in progress or left a temporary file",
+                path.display()
+            ),
             Self::Conflict(path) => {
                 write!(
                     f,
@@ -114,11 +125,6 @@ impl Config {
     pub fn add_area(root: &Path, name: &str) -> Result<Vec<String>, WriteError> {
         let name = valid_area_name(name)?;
         edit_config(root, "areas", |mut config| {
-            if config.status_field == "task_area" {
-                return Err(WriteError::Invalid(
-                    "`task_area` is configured as the status field".into(),
-                ));
-            }
             if config.areas.iter().any(|area| area == name) {
                 return Err(WriteError::Invalid(format!("area `{name}` already exists")));
             }
@@ -182,10 +188,12 @@ impl Config {
                     .map_err(|error| settings_error(&task_path, &error))?;
                 let edit = match &replacement {
                     Some(value) => Edit::Set {
-                        key: "task_area",
+                        key: &config.fields.area,
                         value,
                     },
-                    None => Edit::Remove { key: "task_area" },
+                    None => Edit::Remove {
+                        key: &config.fields.area,
+                    },
                 };
                 file.apply(edit)
                     .map_err(|error| settings_error(&task_path, &error))?;
@@ -225,6 +233,8 @@ impl Config {
                 color: None,
                 description: None,
                 limit: None,
+                in_progress: false,
+                review: false,
             };
             apply_patch(&mut status, &new.settings)?;
             config.statuses.push(status);
@@ -431,7 +441,13 @@ fn apply_patch(status: &mut Status, patch: &StatusPatch) -> Result<(), WriteErro
 fn render_statuses(statuses: &[Status]) -> String {
     let mut out = String::new();
     for s in statuses {
-        if s.name == s.id && s.color.is_none() && s.description.is_none() && s.limit.is_none() {
+        if s.name == s.id
+            && s.color.is_none()
+            && s.description.is_none()
+            && s.limit.is_none()
+            && !s.in_progress
+            && !s.review
+        {
             out += &format!("\n  - {}", quote(&s.id));
             continue;
         }
@@ -443,6 +459,12 @@ fn render_statuses(statuses: &[Status]) -> String {
             if let Some(v) = value {
                 out += &format!("\n    {key}: {}", quote(v));
             }
+        }
+        if s.in_progress {
+            out += "\n    in_progress: true";
+        }
+        if s.review {
+            out += "\n    review: true";
         }
         if let Some(limit) = s.limit {
             out += &format!("\n    limit: {limit}");
@@ -503,7 +525,13 @@ pub(crate) fn write_settings_file(
         .write(true)
         .create_new(true)
         .open(&tmp)
-        .map_err(file_err)?;
+        .map_err(|error| {
+            if expected.is_some() && error.kind() == std::io::ErrorKind::AlreadyExists {
+                WriteError::Busy(path.into())
+            } else {
+                file_err(error)
+            }
+        })?;
     let write = f.write_all(new.as_bytes()).and_then(|_| f.sync_all());
     drop(f);
     let result = write.map_err(file_err).and_then(|()| {

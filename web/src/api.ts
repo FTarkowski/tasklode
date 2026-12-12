@@ -34,6 +34,7 @@ export interface Card {
   tags: string[]
   due: string | null
   rank: string | null
+  has_handoff?: boolean
   updated: string | null
   updated_by?: string
   version: string
@@ -66,6 +67,7 @@ export interface BoardColumn {
   color: (typeof statusColors)[number] | `#${string}` | null
   description: string | null
   limit: number | null
+  review?: boolean
 }
 
 export interface StatusPatch {
@@ -121,6 +123,7 @@ export interface Board extends BoardSummary {
   archived_count: number
   invalid: InvalidFile[]
   id_prefix: string
+  fields: Record<'status' | 'assignees' | 'priority' | 'tags' | 'due' | 'title' | 'created' | 'area', string>
   priorities: string[]
   priority_colors: Record<string, NonNullable<BoardColumn['color']>>
   priority_animations: Record<string, boolean>

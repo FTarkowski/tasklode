@@ -18,7 +18,7 @@ pub(crate) struct NotesRange {
 }
 
 pub(crate) fn notes_range(body: &str) -> Option<NotesRange> {
-    let (section, _) = find_section(body);
+    let (section, _) = find_section(body, "Notes");
     section.map(|section| {
         let offset = |end| body[..end].encode_utf16().count();
         NotesRange {
@@ -29,10 +29,52 @@ pub(crate) fn notes_range(body: &str) -> Option<NotesRange> {
     })
 }
 
+pub(crate) fn has_handoff(body: &str) -> bool {
+    body.contains("Handoff") && find_section(body, "Handoff").0.is_some()
+}
+
 impl TaskFile {
+    pub(crate) fn replace_handoff(&mut self, entries: &[(&str, &str)]) -> Result<(), WriteError> {
+        let eol = self.eol();
+        let (section, unclosed_block) = find_section(&self.body, "Handoff");
+        if unclosed_block {
+            return Err(WriteError::Invalid(
+                "close the code fence or HTML comment before adding a handoff".into(),
+            ));
+        }
+        let mut block = format!("## Handoff{eol}");
+        if !entries.is_empty() {
+            block.push_str(eol);
+        }
+        for (label, text) in entries {
+            if text.trim().is_empty() || text.chars().any(char::is_control) {
+                return Err(WriteError::Invalid(format!(
+                    "{label} must be a non-empty single line"
+                )));
+            }
+            block += &format!("- {label}: {text}{eol}");
+        }
+        if !self.close.ends_with('\n') {
+            self.close.push_str(eol);
+        }
+        if let Some(section) = section {
+            self.body
+                .replace_range(section.start..section.append_at, &block);
+        } else {
+            if !self.body.is_empty() {
+                if !self.body.ends_with('\n') {
+                    self.body.push_str(eol);
+                }
+                self.body.push_str(eol);
+            }
+            self.body.push_str(&block);
+        }
+        Ok(())
+    }
+
     pub(crate) fn append_note(&mut self, line: &str) -> Result<(), WriteError> {
         let eol = self.eol();
-        let (section, unclosed_block) = find_section(&self.body);
+        let (section, unclosed_block) = find_section(&self.body, "Notes");
         if unclosed_block {
             return Err(WriteError::Invalid(
                 "close the code fence or HTML comment before adding a note".into(),
@@ -63,7 +105,7 @@ impl TaskFile {
 }
 
 // shortcut: recognise top-level ATX headings, fences and comments; use a Markdown parser if other section styles are adopted.
-fn find_section(body: &str) -> (Option<Section>, bool) {
+fn find_section(body: &str, heading: &str) -> (Option<Section>, bool) {
     let mut section: Option<Section> = None;
     let mut fence = None;
     let mut comment = false;
@@ -100,7 +142,7 @@ fn find_section(body: &str) -> (Option<Section>, bool) {
                             found.end = start;
                             return (Some(found), false);
                         }
-                        if level == 2 && marker[level..].trim() == "Notes" {
+                        if level == 2 && marker[level..].trim() == heading {
                             section = Some(Section {
                                 start,
                                 content_start: pos,

@@ -263,8 +263,10 @@ fn written(result: Result<impl IntoResponse, WriteError>, ok: StatusCode) -> Res
     let status = match e {
         WriteError::NotFound(_) => StatusCode::NOT_FOUND,
         WriteError::Invalid(_) => StatusCode::BAD_REQUEST,
-        WriteError::Refused(_) | WriteError::Conflict(_) => StatusCode::CONFLICT,
-        WriteError::File(_) => StatusCode::INTERNAL_SERVER_ERROR,
+        WriteError::Refused(_) | WriteError::Conflict(_) | WriteError::ClaimConflict(_) => {
+            StatusCode::CONFLICT
+        }
+        WriteError::File(_) | WriteError::Busy(_) => StatusCode::INTERNAL_SERVER_ERROR,
     };
     (status, e.to_string()).into_response()
 }

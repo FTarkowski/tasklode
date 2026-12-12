@@ -163,13 +163,17 @@ impl Config {
                 let yaml = read_mapping(file.frontmatter())
                     .map_err(|error| WriteError::Invalid(error.to_string()))?;
                 let mut added: Vec<(String, String)> = Vec::new();
-                for key in ["type", "id", "title", &self.status_field, "created"] {
-                    if yaml.contains_key(&yaml_key(key))
-                        || added.iter().any(|(name, _)| name == key)
-                    {
+                for (field, key) in [
+                    ("type", "type"),
+                    ("id", "id"),
+                    ("title", self.fields.title.as_str()),
+                    ("status", self.fields.status.as_str()),
+                    ("created", self.fields.created.as_str()),
+                ] {
+                    if yaml.contains_key(&yaml_key(key)) {
                         continue;
                     }
-                    let value = match key {
+                    let value = match field {
                         "type" => "task".into(),
                         "id" => format!("{}-{}", self.id_prefix, next_after(highest)?),
                         "title" => title(file.body(), &relative).into(),

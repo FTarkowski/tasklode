@@ -48,6 +48,19 @@ pub enum Command {
         #[arg(long)]
         status: Option<String>,
     },
+    /// Create tasks from a checklist, CSV or todo.txt file
+    Import {
+        file: PathBuf,
+        /// Source format: gfm, csv or todotxt
+        #[arg(long, value_parser = ["gfm", "csv", "todotxt"])]
+        format: String,
+        /// Preview the import without writing tasks
+        #[arg(long)]
+        dry_run: bool,
+        /// Override every item's target column
+        #[arg(long)]
+        status: Option<String>,
+    },
     /// List cards in board order
     #[command(after_help = "Example: tasklode list --assignee @anna --json")]
     List(List),
@@ -64,6 +77,9 @@ pub enum Command {
     },
     /// Show the highest-priority task in the first eligible column
     Next {
+        /// Claim the selected task as the member supplied with --as
+        #[arg(long)]
+        claim: bool,
         /// Comma-separated output fields
         #[arg(long)]
         fields: Option<String>,
@@ -72,6 +88,23 @@ pub enum Command {
         /// Eligible columns in selection order (repeatable)
         #[arg(long, num_args = 1..)]
         status: Vec<String>,
+    },
+    /// Claim a task atomically as the member supplied with --as
+    Claim { id: String },
+    /// Record a review handoff as the member supplied with --as
+    Handoff {
+        id: String,
+        #[arg(long)]
+        done: Vec<String>,
+        #[arg(long)]
+        checked: Vec<String>,
+        #[arg(long)]
+        not_checked: Vec<String>,
+        #[arg(long)]
+        ask: Vec<String>,
+        /// Target column (default: the column after the current one)
+        #[arg(long)]
+        status: Option<String>,
     },
     /// Manage the priorities in config.yml
     #[command(subcommand)]

@@ -23,9 +23,12 @@ Every `ID` argument, including `move --before`, accepts `3`, `'#3'`, or the full
 |---|---|
 | `init [--board FOLDER] [--prefix PREFIX]` | Run from the repository root or pass `--root`. Create `.tasklode/config.yml` with one board called `main` and an empty `.tasklode/users.yml` if missing. The folder defaults to `.tasklode/boards/main` and is created if needed. Existing notes and tasks stay in place. The prefix defaults to `TL`. An existing config causes exit 2. |
 | `adopt FOLDER [--dry-run] [--status S]` | Add missing task fields to Markdown files directly in a configured board folder. Preview the additions per file with `--dry-run`. Set the column for files missing a status with `--status S`. |
+| `import FILE --format gfm\|csv\|todotxt [--dry-run] [--status S]` | Create one task per item on the selected board. Use `--dry-run` to preview counts, duplicates and unmapped items. See [Import a list](#import-a-list). |
 | `list` | Show active cards in column and rank order. Repeat `--status S` to match any of those statuses. Combine with exact `--assignee @x`, `--tag t` and `--priority p` filters. Use `--archived` to see only archived cards. Use `--fields id,title,status` for just those columns. The table limits titles to the available terminal width, or 60 characters when redirected. |
 | `show ID` | Show an active task's fields and plain Markdown body. Use the JSON `version` to make a later edit conditional. `--fields id,title,status` selects specific fields. `--body-only` prints the Markdown body exactly when redirected. |
-| `next` | Show one active task. With no flags, use the first configured column outside `done_statuses`. Pass `--status todo review` (or repeat `--status`) to try those columns in the supplied order, skipping done columns. In the first column with a match, choose by configured priority order, then rank and task number. Unlisted or missing priorities sort after configured values. `--assignee @x` filters by an exact ID. Use `--fields id,title,status` to select output fields as with `show`. With no match, print `error: no task` to stderr and exit 1. |
+| `next` | Show one active task. With no flags, use the first configured column outside `done_statuses`. Pass `--status todo review` (or repeat `--status`) to try those columns in the supplied order, skipping done columns. In the first column with a match, choose by configured priority order, then rank and task number. Unlisted or missing priorities sort after configured values. `--assignee @x` filters by an exact ID. Use `--fields id,title,status` to select output fields as with `show`. With no match, print `error: no task` to stderr and exit 1. Add `--claim --as @member` to claim the selected task before returning it. |
+| `claim ID --as @member` | Assign yourself and move an active task into progress in one version-checked write. |
+| `handoff ID --as @member [--status S]` | Replace or add the `## Handoff` section and move the task in one version-checked write. Repeat `--done TEXT`, `--checked TEXT`, `--not-checked TEXT`, and `--ask TEXT` for several entries. Every entry must be one non-empty line. |
 | `new --title T` | Create a task in the first column by default. Set `--status S`, `--area AREA`, `--priority p`, repeatable `--assignee @x` and `--tag t`, `--due YYYY-MM-DD`, and the Markdown body. Prints the assigned ID and file path. |
 | `move ID --status S` | Put a task in column `S`. Choose `--before ID`, `--top`, or `--bottom`. The default is the bottom. If the destination has cards without usable ranks, the core assigns them ranks before moving the task. |
 | `edit ID` | Set `--title T`, `--status S`, `--area AREA`, `--priority p`, `--due YYYY-MM-DD`, repeatable `--assignee @x`, or the Markdown body. Use `--no-area`, `--no-priority`, `--no-due`, or `--no-assignees` to clear those fields. Repeat `--remove-tag t` and `--add-tag t` to update tags, applying removals first. Omitted fields are left alone. |
@@ -51,13 +54,40 @@ For `new` and `edit`, pass `--body TEXT` for inline Markdown or `--body-file PAT
 
 `init` creates the columns `todo`, `in-progress`, `review`, and `done`, with `done` as the only completed status. The default priorities are `critical`, `high`, `medium`, and `low` in descending order. Board paths must be relative to and resolve inside the repository and cannot contain `..` components. After setup, run `tasklode validate` and `tasklode serve`.
 
-Run `tasklode adopt docs/todo --dry-run` before adopting a folder. If the folder is missing from configuration, add it in **Settings → Board → Boards** or under `boards` in `.tasklode/config.yml`. Adoption adds a frontmatter block where needed and fills missing `type`, `id`, `title`, the configured status field, and `created`. It keeps existing frontmatter, the Markdown body, and the file path. The default title comes from the first `# ` heading or the filename stem. The default status is the first column and the creation date comes from the first Git commit for the file, with today's UTC date as a fallback.
+Run `tasklode adopt docs/todo --dry-run` before adopting a folder. If the folder is missing from configuration, add it in **Settings → Board → Boards** or under `boards` in `.tasklode/config.yml`. Adoption adds a frontmatter block where needed and fills missing `type`, `id`, and the configured title, status and creation date fields. It keeps existing frontmatter, the Markdown body, and the file path. The default title comes from the first `# ` heading or the filename stem. The default status is the first column and the creation date comes from the first Git commit for the file, with today's UTC date as a fallback.
 
 Adoption leaves complete tasks alone and lists skipped files with a different type or a symbolic link. Files with broken YAML, invalid existing values, or conflicting IDs are reported and left in place. Other eligible files are processed. Review the report and run `tasklode validate` after adoption. Adoption does not use `--as`.
 
 The line editor can add fields to a flow-style YAML mapping during adoption. To edit those fields later through Tasklode, first convert that mapping to block style.
 
 Without `--version V`, `edit` reads the current task and uses that version in the write. Pass an earlier version to check that the task still matches what you reviewed. After a conflict, read the task again and review the change before retrying.
+
+## Import a list
+
+Pass a UTF-8 source file. Each new Markdown file uses the board's folder and its [configured frontmatter keys](task-format.md#3-fields). The source stays byte-for-byte unchanged. Use `--status S` to send every item to a particular column, or let the source format choose. Open items without an explicit status go to the first column. Completed GFM and todo.txt items go to the first column listed on the board that is in `done_statuses`. Supply `--status` if there is no done column.
+
+- **`gfm`** reads Markdown lines starting with `- [ ]`, `- [x]`, or `- [X]`. It uses the nearest preceding Markdown heading as an area when its name exactly matches a configured area, or as a tag otherwise. Registered `@mentions` become assignees. A `due:YYYY-MM-DD` token or a standalone ISO date sets the due date. Indented continuation lines become the body.
+- **`csv`** requires a header with `title`. Optional columns are `status`, `assignees`, `priority`, `tags`, `due`, `area`, and `body`. Separate multiple assignees or tags within a field with commas or semicolons. Quote fields containing commas, line breaks or double quotes, and double literal quotes inside quoted fields. Unknown column names are reported and their values are ignored.
+- **`todotxt`** treats a leading `x` followed by whitespace as completed. Leading completion and creation dates are skipped. Priorities `(A)`, `(B)`, and `(C)` become `critical`, `high`, and `medium` when those priorities are listed in the configuration. Projects (`+website`) and contexts (`@home`) become tags. A `due:YYYY-MM-DD` token sets the due date.
+
+Exact titles already on the board, including archived tasks and duplicates within the source, are skipped and reported. Both runs show counts by column and report rejected items with the source line, its number and the reason. A CSV row with a multiline field uses its first line number. An unmapped item causes exit 1 while other valid items are processed. With `--json`, read `columns`, `created`, `unknown_columns`, `skipped`, and `problems`. Use `--as` to attribute the created files to a registered member.
+
+```bash
+tasklode import TODO.md --format gfm --board main --dry-run
+tasklode import TODO.md --format gfm --board main --as @migration-helper
+```
+
+## Claim and hand off work
+
+`claim` and `next --claim` require a registered `--as` member. They move the task to the first non-done column after its current one that has `in_progress: true`, the ID `in-progress`, or the name `In progress` (case-insensitive). If no column qualifies, they use the second configured column if it is non-done. A task in a done column or a board without a suitable target is refused. A task with assignees already in an in-progress column, including the fallback when it applies, returns exit 3, as does a conflicting file change. Existing assignees are kept when a claim succeeds. Choose another task after a claim conflict.
+
+`handoff` moves the task to the column immediately after its current one. Use `--status S` to send it elsewhere, keep it in its current column, or hand it off from the last column. Pass each outcome, check, skipped check and decision as a separate flag. A second handoff replaces the previous section. The rest of the Markdown body stays byte-for-byte unchanged.
+
+```bash
+tasklode next --claim --as @coder-bot --json
+tasklode handoff TL-3 --as @coder-bot --done 'Updated the parser' \
+  --checked 'cargo test' --not-checked 'Browser' --ask 'Which default should we use?'
+```
 
 ## Exit codes
 
@@ -66,9 +96,9 @@ Without `--version V`, `edit` reads the current task and uses that version in th
 | `0` | Success |
 | `1` | Validation problems, an invalid request, or a refused operation |
 | `2` | Command-line usage error, or `init` found an existing config |
-| `3` | File changed on disk |
+| `3` | File changed on disk, or the task could not be claimed because it is already assigned in progress or being written |
 
-Each diagnostic is one line on stderr beginning with `error: `. It includes the path when the error refers to a file.
+Command errors are printed as one line on stderr beginning with `error: `. Import reports its per-item diagnostics in the report on stdout. Errors referring to a file include its path.
 
 ## JSON output
 
@@ -78,6 +108,7 @@ Each diagnostic is one line on stderr beginning with `error: `. It includes the 
 | `adopt` | `{ "dry_run": boolean, "changes": [{ "path": string, "added": [[key, value]] }], "skipped": [{ "path": string, "error": string }], "problems": [{ "path": string, "error": string }] }`. Each added field is a pair of strings. Paths are relative to the repository. |
 | `list` | Array of cards in the same shape as `GET /api/boards/{id}`'s `cards` array |
 | `show`, `next`, `edit`, `note` | Task details in the same shape as `GET /api/boards/{board}/tasks/{id}` |
+| `claim` and `handoff` | Updated task details, as with `show` |
 | `new` | `{ "id": string, "path": string }` |
 | `move` | `{ "id": string, "status": string, "previous_status": string }` |
 | `archive` | `{ "id": string, "archived": true }` |
@@ -90,7 +121,7 @@ Each diagnostic is one line on stderr beginning with `error: `. It includes the 
 | `validate` | `{ "ok": boolean, "tasks": number, "problems": [{ "path": string, "error": string }] }` |
 | `serve` | `{ "url": string, "read_only": boolean }` at startup |
 
-A card has string fields `id`, `path`, `title`, `status` and `version`, string arrays `assignees` and `tags`, nullable string fields `priority`, `due`, `rank` and `updated`, and optional strings `area` and `updated_by`. The version is a hash of the full task file. Task details add the strings `created` and `body`. Paths are relative to the repository. `validate` counts each successfully parsed task file once, including archived tasks and tasks with duplicate IDs or unknown references. It emits its JSON report even when it finds problems.
+A card has string fields `id`, `path`, `title`, `status` and `version`, string arrays `assignees` and `tags`, nullable string fields `priority`, `due`, `rank` and `updated`, an optional `has_handoff: true` flag, and optional strings `area` and `updated_by`. The version is a hash of the full task file. Task details add the strings `created` and `body`. Paths are relative to the repository. `validate` counts each successfully parsed task file once, including archived tasks and tasks with duplicate IDs or unknown references. It emits its JSON report even when it finds problems.
 
 When a `## Notes` section is present, task details include `notes` with `start`, `content_start`, and `end` offsets into `body` in UTF-16 code units.
 

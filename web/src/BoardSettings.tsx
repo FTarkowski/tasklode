@@ -111,6 +111,15 @@ export default function BoardSettings({ board, disabled, onSaved }: {
             disabled={sharedDisabled} onSaved={onSaved} onClose={() => setPriorityAction(undefined)} />
         )}
       </section>
+      <section className="settings-group">
+        <h3>{t('settings.fieldMapping')}</h3>
+        <p>{t('settings.fieldMappingHelp')}</p>
+        <ul className="settings-list field-mapping">
+          {Object.entries(board.fields).map(([field, key]) => (
+            <li key={field}><code>{field}</code><code>{key}</code></li>
+          ))}
+        </ul>
+      </section>
       <AreaManager areas={board.areas ?? []} disabled={sharedDisabled} onSaved={onSaved} />
       <section className="settings-group">
         <div className="settings-group-header">

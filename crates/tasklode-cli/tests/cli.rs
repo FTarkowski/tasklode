@@ -1315,3 +1315,322 @@ fn attributed_move_rolls_back_rank_repairs_if_its_write_is_blocked() {
         );
     }
 }
+
+#[test]
+fn mapped_tasks_keep_their_keys_and_other_bytes() {
+    let repo = Repo::empty();
+    repo.text(&["init"]);
+    repo.text(&["user", "add", "@sam", "--kind", "agent"]);
+    let config = repo.0.join(".tasklode/config.yml");
+    let settings = fs::read_to_string(&config).unwrap();
+    fs::write(&config, format!(
+        "{settings}areas: [Website]\nfields: {{status: state, title: summary, created: opened, assignees: owner, priority: urgency, tags: labels, due: deadline, area: project}}\n"
+    )).unwrap();
+    let original = "---\r\ntype: task\r\nid: TL-1\r\nsummary: Draft\r\nstate: todo\r\nowner: [\"@sam\"]\r\nurgency: high\r\nlabels: [docs]\r\ndeadline: 2026-01-03\r\nproject: Website\r\nopened: 2026-01-01\r\ncustom: { nested: [a, b] } # keep\r\n---\r\nBody with spaces  \nAnother line";
+    let path = repo.task("item.md");
+    fs::write(&path, original).unwrap();
+
+    let shown = repo.json(&["show", "1"]);
+    for (field, value) in [
+        ("title", json!("Draft")),
+        ("created", json!("2026-01-01")),
+        ("status", json!("todo")),
+        ("area", json!("Website")),
+        ("assignees", json!(["@sam"])),
+        ("priority", json!("high")),
+        ("tags", json!(["docs"])),
+        ("due", json!("2026-01-03")),
+    ] {
+        assert_eq!(shown[field], value, "{field}");
+    }
+    assert_eq!(
+        repo.json(&["list", "--assignee", "@sam"])[0]["title"],
+        "Draft"
+    );
+
+    repo.text(&["priority", "rename", "high", "urgent"]);
+    let renamed = original.replace("urgency: high", "urgency: urgent");
+    assert_eq!(fs::read_to_string(&path).unwrap(), renamed);
+
+    repo.text(&[
+        "edit",
+        "1",
+        "--title",
+        "Ready",
+        "--status",
+        "review",
+        "--no-assignees",
+        "--add-tag",
+        "tested",
+    ]);
+    let changed = fs::read_to_string(&path).unwrap();
+    let timestamp = changed
+        .lines()
+        .find(|line| line.starts_with("updated: "))
+        .unwrap();
+    let expected = renamed
+        .replace("summary: Draft", "summary: Ready")
+        .replace("state: todo", "state: review")
+        .replace("owner: [\"@sam\"]", "owner: []")
+        .replace("labels: [docs]", "labels: [docs, tested]")
+        .replace("\r\n---\r\n", &format!("\r\n{timestamp}\r\n---\r\n"));
+    assert_eq!(changed, expected);
+
+    let new = repo.json(&["new", "--title", "Mapped task", "--assignee", "@sam"]);
+    let written = fs::read_to_string(repo.0.join(new["path"].as_str().unwrap())).unwrap();
+    assert!(written.contains("\nsummary: Mapped task\nstate: todo\nowner: [\"@sam\"]\nopened: "));
+}
+
+#[test]
+fn import_gfm_previews_reports_and_keeps_source_intact() {
+    let repo = Repo::empty();
+    repo.text(&["init"]);
+    repo.text(&["user", "add", "@sam", "--kind", "agent"]);
+    let config = repo.0.join(".tasklode/config.yml");
+    let settings = fs::read_to_string(&config).unwrap();
+    fs::write(
+        &config,
+        format!("{settings}areas: [Website]\nfields: {{assignees: owner, status: state}}\n"),
+    )
+    .unwrap();
+    let src = b"## Website\r\n- [ ] Draft @sam due:2026-01-03\r\n  Body line\r\n    nested  \r\n- [x] Publish 2026-01-04\r\n## Docs\r\n- [ ] Explain @guest\r\n- [ ] Draft\r\nUnmapped line\r\n";
+    let file = repo.0.join("list.md");
+    fs::write(&file, src).unwrap();
+
+    let run = |dry| {
+        let mut cmd = repo.command(&[
+            "import", "list.md", "--format", "gfm", "--as", "@sam", "--json",
+        ]);
+        if dry {
+            cmd.arg("--dry-run");
+        }
+        let out = cmd.output().unwrap();
+        assert_eq!(out.status.code(), Some(1));
+        assert!(out.stderr.is_empty());
+        assert_eq!(fs::read(&file).unwrap(), src);
+        serde_json::from_slice::<Value>(&out.stdout).unwrap()
+    };
+    let preview = run(true);
+    assert_eq!(preview["columns"], json!({ "todo": 2, "done": 1 }));
+    assert_eq!(preview["created"], json!([]));
+    assert_eq!(preview["skipped"][0]["line"], 8);
+    assert_eq!(preview["problems"][0]["line"], 9);
+    assert_eq!(fs::read_dir(repo.0.join(MAIN)).unwrap().count(), 0);
+
+    let report = run(false);
+    for field in ["columns", "skipped", "problems"] {
+        assert_eq!(report[field], preview[field]);
+    }
+    let draft = repo.json(&["show", "1"]);
+    assert_eq!(draft["assignees"], json!(["@sam"]));
+    assert_eq!(draft["area"], "Website");
+    assert_eq!(draft["due"], "2026-01-03");
+    assert_eq!(draft["body"], "Body line\n  nested  \n");
+    assert_eq!(draft["updated_by"], "@sam");
+    assert_eq!(repo.json(&["show", "2"])["status"], "done");
+    assert_eq!(repo.json(&["show", "3"])["tags"], json!(["Docs"]));
+
+    repo.text(&["archive", "1"]);
+    assert_eq!(run(false)["skipped"].as_array().unwrap().len(), 4);
+    assert_eq!(fs::read_dir(repo.0.join(MAIN)).unwrap().count(), 3);
+}
+
+#[test]
+fn import_csv_maps_quoted_rows_and_reports_unknown_columns_and_row_errors() {
+    let repo = Repo::empty();
+    repo.text(&["init"]);
+    let src = "\u{feff}title,status,priority,tags,due,body,external\r\n\"Answer, please\",todo,high,\"docs;help\",2026-01-03,\"First \"\"quote\"\"\r\nsecond\",ignored\r\nBad,review\r\nFinish,done,,,,,\r\n";
+    let file = repo.0.join("tasks.csv");
+    fs::write(&file, src).unwrap();
+    let out = repo.run(&[
+        "import",
+        "tasks.csv",
+        "--format",
+        "csv",
+        "--status",
+        "review",
+        "--json",
+    ]);
+    assert_eq!(out.status.code(), Some(1));
+    let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(report["columns"], json!({"review": 2}));
+    assert_eq!(report["unknown_columns"], json!(["external"]));
+    assert_eq!(report["problems"][0]["line"], 4);
+    let task = repo.json(&["show", "1"]);
+    assert_eq!(task["title"], "Answer, please");
+    assert_eq!(task["tags"], json!(["docs", "help"]));
+    assert_eq!(task["body"], "First \"quote\"\r\nsecond");
+    assert_eq!(task["priority"], "high");
+    assert_eq!(task["due"], "2026-01-03");
+    assert_eq!(fs::read(&file).unwrap(), src.as_bytes());
+}
+
+#[test]
+fn import_todotxt_maps_completion_priority_and_tags() {
+    let repo = Repo::empty();
+    repo.text(&["init"]);
+    let src = "(A) 2026-01-01 Prepare +website @home due:2026-01-03\nx 2026-01-02 2026-01-01 Finish +website\n(B) File\n(C) Check\n";
+    let file = repo.0.join("todo.txt");
+    fs::write(&file, src).unwrap();
+    let report = repo.json(&["import", "todo.txt", "--format", "todotxt"]);
+    assert_eq!(report["columns"], json!({"todo": 3, "done": 1}));
+    let task = repo.json(&["show", "1"]);
+    assert_eq!(task["title"], "Prepare");
+    assert_eq!(task["priority"], "critical");
+    assert_eq!(task["tags"], json!(["website", "home"]));
+    assert_eq!(task["due"], "2026-01-03");
+    let done = repo.json(&["show", "2"]);
+    assert_eq!(done["title"], "Finish");
+    assert_eq!(done["status"], "done");
+    assert_eq!(repo.json(&["show", "3"])["priority"], "high");
+    assert_eq!(repo.json(&["show", "4"])["priority"], "medium");
+    assert_eq!(fs::read(&file).unwrap(), src.as_bytes());
+}
+
+#[test]
+fn claim_uses_the_configured_progress_column_and_refuses_a_second_claim() {
+    let repo = Repo::empty();
+    repo.text(&["init"]);
+    for member in ["@sam", "@jo"] {
+        repo.text(&["user", "add", member, "--kind", "agent"]);
+    }
+    let file = repo.0.join(".tasklode/config.yml");
+    let settings = fs::read_to_string(&file).unwrap();
+    let settings = settings.replace(
+        "statuses: [todo, in-progress, review, done]",
+        "statuses:\n  - todo\n  - queued\n  - id: work\n    in_progress: true\n  - review\n  - done",
+    );
+    fs::write(
+        file,
+        format!("{settings}fields: {{assignees: owner, status: state}}\n"),
+    )
+    .unwrap();
+    let original = "---\r\ntype: task\r\nid: TL-1\r\ntitle: Draft\r\nstate: queued # keep\r\nowner: [\"@sam\"]\r\ncreated: 2026-01-01\r\nunknown: {a: b}\r\n---\r\nBody without a final newline";
+    let path = repo.task("item.md");
+    fs::write(&path, original).unwrap();
+
+    let claimed = repo.json(&["next", "--status", "queued", "--claim", "--as", "@jo"]);
+    assert_eq!(claimed["status"], "work");
+    assert_eq!(claimed["assignees"], json!(["@sam", "@jo"]));
+    assert_eq!(claimed["updated_by"], "@jo");
+    let after = fs::read_to_string(&path).unwrap();
+    let updated = after
+        .split("\r\n")
+        .find(|line| line.starts_with("updated: "))
+        .unwrap();
+    let expected = original
+        .replace("state: queued", "state: work")
+        .replace("owner: [\"@sam\"]", "owner: [\"@sam\", \"@jo\"]")
+        .replace(
+            "\r\n---\r\n",
+            &format!("\r\n{updated}\r\nupdated_by: \"@jo\"\r\n---\r\n"),
+        );
+    assert_eq!(after, expected);
+
+    let second = repo.run(&["claim", "1", "--as", "@sam"]);
+    assert_eq!(second.status.code(), Some(3));
+    assert!(String::from_utf8_lossy(&second.stderr).contains("choose another task"));
+    assert_eq!(fs::read_to_string(path).unwrap(), after);
+}
+
+#[test]
+fn simultaneous_claims_have_exactly_one_winner() {
+    let repo = Repo::empty();
+    repo.text(&["init"]);
+    for member in ["@sam", "@jo"] {
+        repo.text(&["user", "add", member, "--kind", "agent"]);
+    }
+    repo.text(&["new", "--title", "Draft"]);
+
+    let blocked = repo.task("TL-1-draft.tasklode-tmp");
+    fs::write(&blocked, "simulated concurrent write").unwrap();
+    let busy = repo.run(&["claim", "1", "--as", "@sam"]);
+    assert_eq!(busy.status.code(), Some(3));
+    assert_eq!(
+        fs::read_to_string(&blocked).unwrap(),
+        "simulated concurrent write"
+    );
+    fs::remove_file(blocked).unwrap();
+
+    let claim = |member| {
+        repo.command(&["claim", "1", "--as", member])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap()
+    };
+    let one = claim("@sam");
+    let two = claim("@jo");
+    let mut codes = [
+        one.wait_with_output().unwrap(),
+        two.wait_with_output().unwrap(),
+    ]
+    .map(|out| out.status.code().unwrap());
+    codes.sort();
+    assert_eq!(codes, [0, 3]);
+    let card = repo.json(&["show", "1"]);
+    assert_eq!(card["status"], "in-progress");
+    assert_eq!(card["assignees"], json!([card["updated_by"]]));
+}
+
+#[test]
+fn handoff_adds_then_replaces_only_its_section_and_moves_in_one_write() {
+    let repo = Repo::empty();
+    repo.text(&["init"]);
+    repo.text(&["user", "add", "@jo", "--kind", "agent"]);
+    let path = repo.task("item.md");
+    let front = "---\r\ntype: task\r\nid: TL-1\r\ntitle: Example\r\ntask_status: in-progress # keep\r\ncreated: 2026-01-01\r\nunknown: {a: b}\r\n---\r\n";
+    let body =
+        "\r\n## Description\nKeep this.  \r\n```md\r\n## Handoff\r\n```\r\nNo trailing newline";
+    fs::write(&path, format!("{front}{body}")).unwrap();
+
+    let first = repo.json(&[
+        "handoff",
+        "1",
+        "--as",
+        "@jo",
+        "--done",
+        "Drafted",
+        "--done",
+        "Edited",
+        "--checked",
+        "Lint",
+        "--not-checked",
+        "Browser",
+        "--ask",
+        "Choose a title",
+    ]);
+    assert_eq!(first["status"], "review");
+    assert_eq!(first["has_handoff"], true);
+    assert_eq!(
+        first["body"],
+        format!(
+            "{body}\r\n\r\n## Handoff\r\n\r\n- Done: Drafted\r\n- Done: Edited\r\n- Checked: Lint\r\n- Not checked: Browser\r\n- Needs your decision: Choose a title\r\n"
+        )
+    );
+
+    let side = "\r\n\r\n## Notes\n- Keep this.  \nLast line";
+    let first_text = fs::read_to_string(&path).unwrap();
+    fs::write(&path, format!("{first_text}{side}")).unwrap();
+    let second = repo.json(&[
+        "handoff", "1", "--as", "@jo", "--status", "review", "--done", "Revised",
+    ]);
+    assert_eq!(
+        second["body"],
+        format!("{body}\r\n\r\n## Handoff\r\n\r\n- Done: Revised\r\n{side}")
+    );
+    assert_eq!(second["status"], "review");
+    let written = fs::read_to_string(&path).unwrap();
+    assert!(
+        written.starts_with(
+            &front
+                .replace("task_status: in-progress", "task_status: review")
+                .replace("\r\n---\r\n", "\r\nupdated: \"")
+        )
+    );
+    assert_eq!(second["updated_by"], "@jo");
+
+    let out = repo.run(&["handoff", "1", "--as", "@jo", "--done", "Multi\nline"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(fs::read_to_string(path).unwrap(), written);
+}

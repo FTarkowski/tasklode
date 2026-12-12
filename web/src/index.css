@@ -879,6 +879,19 @@ button.danger-action {
   gap: 8px;
 }
 
+.card-handoff-badge {
+  flex: none;
+  align-self: start;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding-inline: 5px;
+  background: var(--column);
+  color: var(--text);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+  max-inline-size: 50%;
+}
+
 .card-activity {
   flex: none;
   min-inline-size: 0;
@@ -1607,6 +1620,16 @@ h3.card-panel-title {
 }
 
 .card-body-text {
+  overflow-wrap: anywhere;
+}
+
+.card-handoff {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--column);
   overflow-wrap: anywhere;
 }
 
