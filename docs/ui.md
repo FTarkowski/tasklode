@@ -84,6 +84,8 @@ The URL records the open section in `?settings=profile|appearance|members|board|
 
 Personal preferences are stored per member in the repository. With no current member, the browser keeps them locally.
 
+The **Task field mapping** list in **Settings → Board** shows the effective frontmatter keys. Edit `fields` in `.tasklode/config.yml` to change them.
+
 ### Card actions and copies
 
 The board card's **⋯** button has a transparent background and a visible keyboard focus ring. It appears beside the task number on hover or keyboard focus and stays visible on touch. **Edit** is first and shows the Enter shortcut. It opens the same window as a double-click and opens it in view-only mode when editing is locked. The menu also offers **Open file**, **Copy file path**, **Copy link**, **Copy file**, move actions and **Archive**. Move actions place the card at either end of its column or at the bottom of another column. Archiving asks for confirmation.
@@ -139,6 +141,8 @@ Close with Escape, the close button, browser Back, or a click on the backdrop. E
 Press Enter to save the title. If the new title matches another active task in the same column, a red alert appears near the top and the draft stays editable. The other fields save as they change. Edit the plain-text Markdown body with Save and Cancel. Open cards refresh in place. If there is a draft when the task changes on disk, **Reload** loads the latest version and discards the draft, while **Keep editing** preserves the draft and the original version for the next save. A stale save offers **Reload**. If the task is deleted or archived, the window reports that it no longer exists and disables editing.
 
 **Notes**, below the body, displays the `## Notes` section. **Add note** appends a dated line as the current member. When there is no current member, it uses the first human user in `users.yml` or `@me`. Finish or cancel a raw body edit before appending a note. The edit lock and read-only server leave the notes visible.
+
+The task editor shows `## Handoff` as a highlighted block below the body preview. Cards with that section show a **Handoff** badge in a column named **Review**, with ID `review`, or marked `review: true` in `config.yml`.
 
 ### Git status
 

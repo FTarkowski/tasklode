@@ -9,8 +9,8 @@ use std::process::ExitCode;
 use clap::Parser;
 use serde_json::json;
 use tasklode_core::{
-    AdoptReport, CardPosition, Config, Direction, NewNote, NewTask, TaskFields, TaskPatch,
-    WriteError, tag_changes,
+    AdoptReport, CardPosition, Config, Direction, ImportFormat, ImportReport, NewNote, NewTask,
+    TaskFields, TaskPatch, WriteError, tag_changes,
 };
 
 use args::{BoardConfig, Body, Cli, Command, Edit, Priority, PriorityDirection};
@@ -36,11 +36,13 @@ fn main() -> ExitCode {
         Ok(code) => code,
         Err(e) => {
             report_error(&e.to_string());
-            ExitCode::from(if matches!(e, WriteError::Conflict(_)) {
-                3
-            } else {
-                1
-            })
+            ExitCode::from(
+                if matches!(e, WriteError::Conflict(_) | WriteError::ClaimConflict(_)) {
+                    3
+                } else {
+                    1
+                },
+            )
         }
     }
 }
@@ -100,7 +102,7 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
             command,
             Command::List(_)
                 | Command::Show { .. }
-                | Command::Next { .. }
+                | Command::Next { claim: false, .. }
                 | Command::Validate
                 | Command::Serve { .. }
                 | Command::User(people::People::List)
@@ -110,6 +112,16 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
     {
         return Err(WriteError::Invalid(
             "--as requires a writing command".into(),
+        ));
+    }
+    if actor.is_none()
+        && matches!(
+            command,
+            Command::Claim { .. } | Command::Next { claim: true, .. } | Command::Handoff { .. }
+        )
+    {
+        return Err(WriteError::Invalid(
+            "claim and handoff require --as @member".into(),
         ));
     }
     if let Command::User(people) = command {
@@ -209,6 +221,23 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
         .ok_or_else(|| WriteError::Invalid(".tasklode/config.yml: no boards configured".into()))?;
     let active_id = |id: &str| config.resolve_task_id(&root, board, id, false);
     match command {
+        Command::Import {
+            file,
+            format,
+            dry_run,
+            status,
+        } => {
+            let format = match format.as_str() {
+                "gfm" => ImportFormat::Gfm,
+                "csv" => ImportFormat::Csv,
+                "todotxt" => ImportFormat::TodoTxt,
+                _ => unreachable!("clap validates the format"),
+            };
+            return report_import(
+                config.import(&root, board, &file, format, status.as_deref(), dry_run)?,
+                json,
+            );
+        }
         Command::List(filter) => {
             let mut board = config
                 .load_board_with_archive_state(&root, board, filter.archived)
@@ -257,6 +286,7 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
             output::show(&task, json, fields.as_deref(), body_only)?;
         }
         Command::Next {
+            claim,
             assignee,
             status,
             fields,
@@ -307,12 +337,54 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
                 .min_by_key(|(key, _)| *key)
                 .map(|(_, card)| card)
                 .ok_or_else(|| WriteError::NotFound("no task".into()))?;
-            output::show(
-                &config.task_details(&root, board, &task.id)?,
-                json,
-                fields.as_deref(),
-                false,
-            )?;
+            let task = if claim {
+                config.claim_task(&root, board, task)?
+            } else {
+                config.task_details(&root, board, &task.id)?
+            };
+            output::show(&task, json, fields.as_deref(), false)?;
+        }
+        Command::Claim { id } => {
+            let current = config.resolve_task(&root, board, &id, false)?;
+            let id = &current.id;
+            let claimed = config.claim_task(&root, board, &current)?;
+            if json {
+                emit(json!(claimed))?;
+            } else {
+                emit(output::single_line(&format!(
+                    "{id}: claimed in {}",
+                    claimed.card.status
+                )))?;
+            }
+        }
+        Command::Handoff {
+            id,
+            done,
+            checked,
+            not_checked,
+            ask,
+            status,
+        } => {
+            let current = config.resolve_task(&root, board, &id, false)?;
+            let id = &current.id;
+            let entries: Vec<_> = [
+                ("Done", &done),
+                ("Checked", &checked),
+                ("Not checked", &not_checked),
+                ("Needs your decision", &ask),
+            ]
+            .into_iter()
+            .flat_map(|(label, values)| values.iter().map(move |value| (label, value.as_str())))
+            .collect();
+            let task = config.handoff_task(&root, board, &current, &entries, status.as_deref())?;
+            if json {
+                emit(json!(task))?;
+            } else {
+                emit(output::single_line(&format!(
+                    "{id}: handoff saved in {}",
+                    task.card.status
+                )))?;
+            }
         }
         Command::New(new) => {
             let task = NewTask {
@@ -521,6 +593,44 @@ fn validate(root: &Path, json: bool) -> Result<ExitCode, WriteError> {
         emit(format!("ok: {tasks} tasks in {boards} boards"))?;
     }
     Ok(ExitCode::from(u8::from(!ok)))
+}
+
+fn report_import(report: ImportReport, json: bool) -> Result<ExitCode, WriteError> {
+    let code = u8::from(!report.problems.is_empty());
+    if json {
+        emit(json!(report))?;
+    } else {
+        let action = if report.dry_run {
+            "Would create"
+        } else {
+            "Created"
+        };
+        emit(format!(
+            "{action} {} task(s)",
+            report.columns.values().sum::<usize>()
+        ))?;
+        for (column, count) in report.columns {
+            emit(output::single_line(&format!("  {column}: {count}")))?;
+        }
+        for column in report.unknown_columns {
+            emit(output::single_line(&format!(
+                "Unknown CSV column: {column:?}"
+            )))?;
+        }
+        for issue in report.skipped {
+            emit(output::single_line(&format!(
+                "Line {} skipped: {}",
+                issue.line, issue.reason
+            )))?;
+        }
+        for issue in report.problems {
+            emit(output::single_line(&format!(
+                "Line {}: {} ({:?})",
+                issue.line, issue.reason, issue.source
+            )))?;
+        }
+    }
+    Ok(ExitCode::from(code))
 }
 
 fn report_adoption(report: AdoptReport, json: bool) -> Result<ExitCode, WriteError> {

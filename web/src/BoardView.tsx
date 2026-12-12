@@ -63,6 +63,7 @@ function CardContent({ card, column, today, hiddenFields, activity }: {
       </div>
       <h3 title={card.title}>{card.title}</h3>
       <div className="card-footer">
+        {card.has_handoff && column?.review && <span className="card-handoff-badge">{t('card.handoff')}</span>}
         {details.length > 0 && (
           <p className="card-details" title={[
             !hiddenFields.includes('assignees') && card.assignees.join(', '),

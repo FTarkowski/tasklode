@@ -124,16 +124,21 @@ Use the `tasklode` CLI to read and change tasks on the boards defined in `.taskl
 A typical agent session:
 
 ```bash
-tasklode next --assignee @coder-bot --json           # the one task to take
-tasklode show TL-7 --body-only                       # read it
-tasklode move TL-7 --status in-progress --as @coder-bot
-tasklode note TL-7 "Tests pass, PR #42 opened" --as @coder-bot
-tasklode move TL-7 --status review --as @coder-bot
+tasklode next --claim --as @coder-bot --json
+tasklode show TL-7 --body-only
+tasklode handoff TL-7 --as @coder-bot --done "Updated the parser" \
+  --checked "cargo test" --status review
 ```
 
 More in [docs/agents.md](docs/agents.md).
 
 Use the [task-list migration skill](docs/skills/tasklode-migrate/SKILL.md) to bring an existing checklist, todo.txt, tracker export, or set of notes into Tasklode.
+
+## Limitations
+
+- `--as` records who claims responsibility for a change. It provides no authentication.
+- Clones see each other's changes only through Git.
+- Claim prevents two agents from taking the same task within one working copy. Separate clones can still claim the same task independently.
 
 ## Where it runs
 

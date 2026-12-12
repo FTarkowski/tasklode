@@ -5,6 +5,10 @@ All notable changes to this project are documented here. The format follows [Kee
 ## [Unreleased]
 
 ### Added
+- Configure frontmatter keys for adopted task notes and see the effective mapping in **Settings → Board**.
+- Import Markdown checklists, CSV and todo.txt with a dry run, duplicate detection and an itemized report.
+- Claim tasks in one working copy with `claim` or `next --claim`.
+- Use `handoff` to save a review summary and move a task together. The task editor highlights that summary and cards in review show a badge.
 - `tasklode init` sets up a board in a new or existing notes folder, with options for the board folder and task ID prefix.
 - `tasklode adopt` previews and adds missing task fields to Markdown files in place, preserving their paths and content.
 - **Settings → Board → Boards** lists board folders and task counts, and lets you add, rename, and remove boards while keeping their files.

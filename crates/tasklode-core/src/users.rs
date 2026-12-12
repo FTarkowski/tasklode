@@ -215,7 +215,7 @@ impl Config {
         };
         check_users(&path, &updated, &users)?;
 
-        let assigned = referencing_tasks(root, self, "assignees", id, |card| {
+        let assigned = referencing_tasks(root, self, &self.fields.assignees, true, id, |card| {
             card.assignees.iter().any(|assignee| assignee == id)
         })?;
         if !clear && !assigned.is_empty() {
@@ -246,7 +246,7 @@ impl Config {
                     }
                 })
                 .collect();
-            apply_list(&mut file, "assignees", &assignees)
+            apply_list(&mut file, &self.fields.assignees, &assignees)
                 .map_err(|e| settings_error(&task_path, &e))?;
             if let Some(actor) = self.actor.as_deref() {
                 let actor = if actor == id {
@@ -275,6 +275,7 @@ pub(crate) fn referencing_tasks(
     root: &Path,
     config: &Config,
     field: &str,
+    list: bool,
     id: &str,
     matches: impl Fn(&Card) -> bool,
 ) -> Result<Vec<(PathBuf, Card)>, WriteError> {
@@ -282,7 +283,7 @@ pub(crate) fn referencing_tasks(
     for board in &config.boards {
         let (found, invalid) = config.read_board(root, board);
         for problem in invalid {
-            if invalid_may_use(root, &problem, field, id) {
+            if invalid_may_use(root, &problem, field, list, id) {
                 return Err(WriteError::Refused(format!(
                     "{}: {}",
                     problem.path, problem.error
@@ -310,7 +311,7 @@ pub(crate) fn referencing_tasks(
     Ok(result)
 }
 
-fn invalid_may_use(root: &Path, problem: &Invalid, field: &str, id: &str) -> bool {
+fn invalid_may_use(root: &Path, problem: &Invalid, field: &str, list: bool, id: &str) -> bool {
     let Ok(text) = fs::read_to_string(root.join(&problem.path)) else {
         return true;
     };
@@ -324,7 +325,7 @@ fn invalid_may_use(root: &Path, problem: &Invalid, field: &str, id: &str) -> boo
     };
     let key = Yaml::Value(Scalar::String(field.into()));
     mapping.get(&key).is_some_and(|value| {
-        if field == "priority" {
+        if !list {
             return value.as_str().is_none_or(|priority| priority == id);
         }
         value.as_vec().is_none_or(|items| {

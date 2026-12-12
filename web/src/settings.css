@@ -282,3 +282,13 @@
   .settings-nav button { text-align: center; }
   .settings-content { padding: 16px; }
 }
+
+.field-mapping li {
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.field-mapping code {
+  overflow-wrap: anywhere;
+}

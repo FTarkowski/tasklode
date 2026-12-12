@@ -16,8 +16,7 @@ pub struct Config {
     /// Columns in board order.
     pub statuses: Vec<Status>,
     pub boards: Vec<BoardDef>,
-    /// Frontmatter key holding the column (`fields.status`, default `task_status`).
-    pub status_field: String,
+    pub fields: FieldMapping,
     /// Prefix of new task IDs (`id_prefix`, default `TL`).
     pub id_prefix: String,
     /// Allowed priorities, highest first; empty means any.
@@ -27,6 +26,71 @@ pub struct Config {
     pub areas: Vec<String>,
     pub done_statuses: Vec<String>,
     pub(crate) actor: Option<String>,
+}
+
+/// Effective frontmatter keys, shared by every interface.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct FieldMapping {
+    pub status: String,
+    pub assignees: String,
+    pub priority: String,
+    pub tags: String,
+    pub due: String,
+    pub title: String,
+    pub created: String,
+    pub area: String,
+}
+
+impl FieldMapping {
+    fn parse(doc: &Yaml) -> Result<Self, String> {
+        let fields = get(doc, "fields");
+        if fields.is_some_and(|value| value.as_mapping().is_none()) {
+            return Err("`fields` must be a mapping".into());
+        }
+        let mut used = HashSet::from([
+            "type",
+            "id",
+            "rank",
+            "updated",
+            "updated_by",
+            "archived",
+            "related",
+            "blocked_by",
+        ]);
+        let mut key = |field, default| {
+            let name = match fields.and_then(|fields| get(fields, field)) {
+                None => default,
+                Some(value) => value
+                    .as_str()
+                    .ok_or_else(|| format!("`fields.{field}` must be text"))?,
+            };
+            if name.is_empty()
+                || !name
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+                || !Yaml::load_from_str(&format!("{name}: true"))
+                    .is_ok_and(|docs| docs.first().is_some_and(|doc| get(doc, name).is_some()))
+            {
+                return Err(format!("`fields.{field}` must be a simple YAML key"));
+            }
+            if !used.insert(name) {
+                return Err(format!(
+                    "`fields.{field}` uses an existing task key `{name}`"
+                ));
+            }
+            Ok(name.to_owned())
+        };
+        Ok(Self {
+            status: key("status", "task_status")?,
+            assignees: key("assignees", "assignees")?,
+            priority: key("priority", "priority")?,
+            tags: key("tags", "tags")?,
+            due: key("due", "due")?,
+            title: key("title", "title")?,
+            created: key("created", "created")?,
+            area: key("area", "task_area")?,
+        })
+    }
 }
 
 /// A human or agent from `.tasklode/users.yml`.
@@ -52,6 +116,24 @@ pub struct Status {
     pub description: Option<String>,
     /// Work-in-progress limit shown on the column.
     pub limit: Option<u32>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub in_progress: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub review: bool,
+}
+
+impl Status {
+    pub(crate) fn is_in_progress(&self) -> bool {
+        self.in_progress
+            || self.id.eq_ignore_ascii_case("in-progress")
+            || self.name.eq_ignore_ascii_case("in progress")
+    }
+
+    fn is_review(&self) -> bool {
+        self.review
+            || self.id.eq_ignore_ascii_case("review")
+            || self.name.eq_ignore_ascii_case("review")
+    }
 }
 
 /// Named colors; each theme of the web UI defines its own shade.
@@ -114,6 +196,7 @@ pub struct BoardDef {
 pub struct Board {
     pub id: String,
     pub id_prefix: String,
+    pub fields: FieldMapping,
     pub columns: Vec<Status>,
     pub priorities: Vec<String>,
     pub priority_colors: HashMap<String, String>,
@@ -141,6 +224,8 @@ pub struct Card {
     pub tags: Vec<String>,
     pub due: Option<String>,
     pub rank: Option<String>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub has_handoff: bool,
     pub updated: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub updated_by: Option<String>,
@@ -163,11 +248,6 @@ impl Config {
         root: &Path,
         actor: Option<&str>,
     ) -> Result<Self, crate::WriteError> {
-        if actor.is_some() && self.status_field == "updated_by" {
-            return Err(crate::WriteError::Invalid(
-                "`updated_by` is configured as the status field".into(),
-            ));
-        }
         if let Some(id) = actor {
             validate_actor(root, id)?;
         }
@@ -220,9 +300,7 @@ impl Config {
                 _ => Err("each board needs `id` and `path`".to_string()),
             })
             .collect::<Result<Vec<_>, _>>()?;
-        let status_field = get(doc, "fields")
-            .and_then(|f| text_of(f, "status"))
-            .unwrap_or_else(|| "task_status".into());
+        let fields = FieldMapping::parse(doc)?;
         let mut priorities = Vec::new();
         let mut priority_colors = HashMap::new();
         let mut priority_animations = HashMap::new();
@@ -274,13 +352,10 @@ impl Config {
         }) {
             return Err("`areas` must contain distinct, non-empty names without leading or trailing whitespace".into());
         }
-        if !areas.is_empty() && status_field == "task_area" {
-            return Err("`task_area` is reserved for task areas".into());
-        }
         Ok(Self {
             statuses,
             boards,
-            status_field,
+            fields,
             id_prefix: text_of(doc, "id_prefix").unwrap_or_else(|| "TL".into()),
             priorities,
             priority_colors,
@@ -411,7 +486,16 @@ impl Config {
         Some(Board {
             id: def.id.clone(),
             id_prefix: self.id_prefix.clone(),
-            columns: self.statuses.clone(),
+            fields: self.fields.clone(),
+            columns: self
+                .statuses
+                .iter()
+                .cloned()
+                .map(|mut column| {
+                    column.review = column.is_review();
+                    column
+                })
+                .collect(),
             priorities: self.priorities.clone(),
             priority_colors: self.priority_colors.clone(),
             priority_animations: self.priority_animations.clone(),
@@ -505,7 +589,7 @@ impl Config {
         if !is_task(doc) {
             return Err("`type` must be `task`".into());
         }
-        self.card_from_yaml(path, doc, &file.to_text())
+        self.card_from_yaml(path, doc, &file.to_text(), file.body())
     }
 
     fn scan_card(&self, path: String, text: &str) -> Result<Option<Card>, String> {
@@ -529,7 +613,10 @@ impl Config {
             Ok(docs) => docs
                 .first()
                 .filter(|doc| is_task(doc))
-                .map(|doc| self.card_from_yaml(path, doc, text).map(|(card, _)| card))
+                .map(|doc| {
+                    self.card_from_yaml(path, doc, text, file.body())
+                        .map(|(card, _)| card)
+                })
                 .transpose(),
             Err(error) if declares_task_in_broken_yaml(file.frontmatter()) => {
                 Err(error.to_string())
@@ -543,13 +630,14 @@ impl Config {
         path: String,
         doc: &Yaml,
         text: &str,
+        body: &str,
     ) -> Result<(Card, String), String> {
         let required = |key: &str| text_of(doc, key).ok_or(format!("missing `{key}`"));
-        let status = required(&self.status_field)?;
+        let status = required(&self.fields.status)?;
         if !self.statuses.iter().any(|s| s.id == status) {
             return Err(format!("unknown status `{status}`"));
         }
-        let created = required("created")?;
+        let created = required(&self.fields.created)?;
         let list = |key: &str| match get(doc, key) {
             None => Ok(Vec::new()),
             Some(v) => strings(Some(v)).ok_or(format!("`{key}` must be a list of strings")),
@@ -557,20 +645,17 @@ impl Config {
         let card = Card {
             path,
             id: required("id")?,
-            title: required("title")?,
+            title: required(&self.fields.title)?,
             status,
-            area: (self.status_field != "task_area")
-                .then(|| text_of(doc, "task_area"))
-                .flatten(),
-            assignees: list("assignees")?,
-            priority: text_of(doc, "priority"),
-            tags: list("tags")?,
-            due: text_of(doc, "due"),
+            area: text_of(doc, &self.fields.area),
+            assignees: list(&self.fields.assignees)?,
+            priority: text_of(doc, &self.fields.priority),
+            tags: list(&self.fields.tags)?,
+            due: text_of(doc, &self.fields.due),
             rank: text_of(doc, "rank"),
+            has_handoff: crate::notes::has_handoff(body),
             updated: text_of(doc, "updated"),
-            updated_by: (self.status_field != "updated_by")
-                .then(|| text_of(doc, "updated_by"))
-                .flatten(),
+            updated_by: text_of(doc, "updated_by"),
             version: version(text.as_bytes()),
             archived: text_of(doc, "archived").as_deref() == Some("true"),
         };
@@ -756,12 +841,21 @@ fn status(v: &Yaml) -> Result<Status, String> {
     if let Some(c) = color.as_deref().filter(|c| !valid_color(c)) {
         return Err(format!("status `{id}`: unknown color `{c}`"));
     }
+    let flag = |key| match get(v, key) {
+        None => Ok(false),
+        Some(Yaml::Value(Scalar::Boolean(value))) => Ok(*value),
+        Some(_) => Err(format!("status `{id}`: `{key}` must be true or false")),
+    };
+    let in_progress = flag("in_progress")?;
+    let review = flag("review")?;
     Ok(Status {
         name: name.unwrap_or_else(|| id.clone()),
         id,
         color,
         description,
         limit,
+        in_progress,
+        review,
     })
 }
 
@@ -817,9 +911,9 @@ mod tests {
         assert_eq!(ids, ["todo", "done"]);
         assert_eq!(c.statuses[0].name, "todo");
         assert_eq!(c.boards[0].path, PathBuf::from("b"));
-        assert_eq!(c.status_field, "task_status");
+        assert_eq!(c.fields.status, "task_status");
         let mapped = format!("{CONFIG}fields:\n  status: state\n");
-        assert_eq!(parse_config(&mapped).unwrap().status_field, "state");
+        assert_eq!(parse_config(&mapped).unwrap().fields.status, "state");
         assert!(parse_config("boards: []").is_err());
     }
 

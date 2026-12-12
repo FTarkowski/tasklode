@@ -20,7 +20,6 @@ impl Config {
         valid_name(id)?;
         validate_color(color)?;
         edit_config(root, "priorities", |mut config| {
-            config.require_priority_field()?;
             config.require_unused_priority(id)?;
             if config.priorities.is_empty() {
                 // Introducing the allow-list must keep existing task priorities valid.
@@ -92,15 +91,6 @@ impl Config {
         }
         Ok(())
     }
-
-    fn require_priority_field(&self) -> Result<(), WriteError> {
-        if self.status_field == "priority" {
-            return Err(WriteError::Invalid(
-                "`priority` is configured as the status field".into(),
-            ));
-        }
-        Ok(())
-    }
 }
 
 fn change(
@@ -114,7 +104,6 @@ fn change(
     let path = root.join(".tasklode/config.yml");
     let text = read_settings(&path)?;
     let mut config = parse_settings(root, &path, &text)?;
-    config.require_priority_field()?;
     let index = config.priority_index(id)?;
     let previous_color = config.priority_colors.remove(id);
     let previous_animation = config.priority_animations.remove(id);
@@ -135,7 +124,7 @@ fn change(
     let updated = replace_setting(&path, &text, "priorities", &render(&config))?;
     let mut changes = Vec::new();
     if next != Some(id) {
-        let tasks = referencing_tasks(root, &config, "priority", id, |card| {
+        let tasks = referencing_tasks(root, &config, &config.fields.priority, false, id, |card| {
             card.priority.as_deref() == Some(id)
         })?;
         if !clear && !tasks.is_empty() {
@@ -147,10 +136,12 @@ fn change(
         let value = next.map(quote);
         let edit = match value.as_deref() {
             Some(value) => Edit::Set {
-                key: "priority",
+                key: &config.fields.priority,
                 value,
             },
-            None => Edit::Remove { key: "priority" },
+            None => Edit::Remove {
+                key: &config.fields.priority,
+            },
         };
         for (task_path, card) in tasks {
             let original = read_settings(&task_path)?;

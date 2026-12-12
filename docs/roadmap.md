@@ -53,6 +53,10 @@ Point Tasklode at the folder where your task notes already live (for example `do
 - [x] Settings → Board → Boards: add a board, choose its folder, rename the ID, and remove a board while keeping its files
 - [x] `tasklode adopt <folder> [--dry-run]` adds missing task fields to existing notes with line edits only
 - [x] Document the in-place file rule, setup with `init`, and how agents can adopt a repository
+- [x] Map task fields to existing frontmatter keys and show the mapping in Board settings
+- [x] Import Markdown checklists, CSV and todo.txt with a dry run and per-item diagnostics
+- [x] Claim tasks in one working copy and hand off work for review from the CLI
+- [x] Show the handoff in the task editor and on cards in review columns
 
 ## v1 — git sync and agents
 
@@ -84,7 +88,7 @@ Point Tasklode at the folder where your task notes already live (for example `do
 
 - UI translations (language switcher)
 - View options: alternative board column grouping, swimlanes, table grouping, multi-field sorting, numeric column totals, quick filters by field values, and saved named views
-- Field mapping for adopted notes beyond the status (`owner` → `assignees`, …); import from GitHub Issues, Backlog.md, YAML/CSV
+- Import from GitHub Issues, Backlog.md and YAML
 - Timeline / roadmap view, weekly report generation
 - Dependencies graph (`blocked_by`), critical path
 - Desktop app (Tauri) using the same core
