@@ -1,2 +1,5 @@
 # Corpus files must keep their exact bytes (CRLF, BOM, no final newline)
 crates/tasklode-core/tests/corpus/** -text
+
+# Tests use the example boards as fixtures with LF line endings.
+examples/** text eol=lf
