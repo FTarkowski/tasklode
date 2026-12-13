@@ -111,6 +111,10 @@ export default function App() {
   const profile = usePreferences(gitRefresh, snapshot?.fingerprint, readOnly)
   const personal = Boolean(profile.identity?.user)
   const { prefs } = profile
+  const showAvatars = profile.ready && prefs.show_avatars === true
+  const membersForAvatars = useMemo(() => showAvatars && snapshot?.board
+    ? new Map(snapshot.board.users.map((member) => [member.id, member]))
+    : undefined, [showAvatars, snapshot?.board])
   const shortcutsEnabled = prefs.shortcuts_enabled !== false
   const canSelectBoard = preferredBoardId !== null || profile.ready || Boolean(profile.error)
   const homeBoard = preferredBoardId === null && profile.ready ? prefs.home_board : undefined
@@ -613,6 +617,7 @@ export default function App() {
                 cardOpen={prefs.card_open}
                 shortcutsEnabled={shortcutsEnabled}
                 activityDisplay={prefs.activity_display}
+                membersForAvatars={membersForAvatars}
                 highlightedId={highlightedId}
                 activity={snapshot?.activity}
                 currentUser={profile.identity?.user}
@@ -638,6 +643,7 @@ export default function App() {
                 idDisplay={prefs.task_id_display}
                 cardOpen={prefs.card_open}
                 columnWidths={prefs.column_widths}
+                membersForAvatars={membersForAvatars}
                 highlightedId={highlightedId}
                 onResize={profile.ready ? (field, width) => profile.change({ column_widths: { [field]: width } }) : undefined}
                 onSortChange={setSortOverride}
@@ -681,7 +687,7 @@ export default function App() {
             boards={options} preferencesDisabled={preferencesDisabled} disabled={sharedDisabled} onSaved={refreshBoard} />}
           {settings === 'appearance' && <AppearanceSettings prefs={prefs}
             disabled={preferencesDisabled} onChange={updateAppearance} />}
-          {settings === 'members' && <PeopleManager disabled={sharedDisabled} refresh={snapshot?.fingerprint}
+          {settings === 'members' && <PeopleManager disabled={sharedDisabled} refresh={snapshot?.fingerprint} showAvatars={showAvatars}
             memberLink={memberLink} onFilter={filterMember} onChanged={(id, replacement) => {
               if (id && profile.browser === id) profile.chooseBrowser(replacement ?? null)
               else if (id && profile.identity?.user === id && replacement) profile.chooseBrowser(replacement)

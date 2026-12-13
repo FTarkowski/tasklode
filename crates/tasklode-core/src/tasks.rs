@@ -193,7 +193,7 @@ impl Config {
         title: &str,
         text: &str,
     ) -> Result<Created, WriteError> {
-        let rel = def.path.join(format!("{id}-{}.md", slug(title)));
+        let rel = def.path.join(format!("{id}-{}.md", slug(title, "task")));
         let path = root.join(&rel);
         let file_err = |e: std::io::Error| WriteError::File(format!("{}: {e}", path.display()));
         fs::create_dir_all(root.join(&def.path)).map_err(file_err)?;
@@ -260,7 +260,7 @@ impl Config {
         self.card(String::new(), &new)
             .map_err(WriteError::Invalid)?;
 
-        let rel = def.path.join(format!("{id}-{}.md", slug(&title)));
+        let rel = def.path.join(format!("{id}-{}.md", slug(&title, "task")));
         write_settings_file(&root.join(&rel), None, &new)?;
         Ok(Created {
             id,
@@ -1151,7 +1151,7 @@ fn is_date(s: &str) -> bool {
 }
 
 /// File-name part from a title: lowercase ASCII letters and digits joined by `-`.
-fn slug(title: &str) -> String {
+pub(crate) fn slug(title: &str, fallback: &str) -> String {
     let mut out = String::new();
     for c in title.chars().flat_map(char::to_lowercase) {
         let c = match c {
@@ -1185,7 +1185,7 @@ fn slug(title: &str) -> String {
     }
     let out = out.trim_end_matches('-');
     if out.is_empty() {
-        "task".into()
+        fallback.into()
     } else {
         out.into()
     }
@@ -1263,8 +1263,11 @@ mod tests {
 
     #[test]
     fn slugs_and_dates() {
-        assert_eq!(slug("Zażółć gęślą jaźń: v2!"), "zazolc-gesla-jazn-v2");
-        assert_eq!(slug("???"), "task");
+        assert_eq!(
+            slug("Zażółć gęślą jaźń: v2!", "task"),
+            "zazolc-gesla-jazn-v2"
+        );
+        assert_eq!(slug("???", "task"), "task");
         assert_eq!(civil_date(0), "1970-01-01");
         assert_eq!(civil_date(20_797), "2026-12-10");
         assert_eq!(civil_date(11_016), "2000-02-29");

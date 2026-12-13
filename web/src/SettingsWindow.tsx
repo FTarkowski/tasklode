@@ -138,6 +138,11 @@ export function AppearanceSettings({ prefs, disabled, onChange }: {
         </select>
       </label>
       <label className="settings-option">
+        <span>{t('settings.showAvatars')}<small>{t('settings.showAvatarsHelp')}</small></span>
+        <input type="checkbox" checked={prefs.show_avatars === true}
+          onChange={(event) => onChange({ show_avatars: event.target.checked })} />
+      </label>
+      <label className="settings-option">
         <span>{t('settings.shortcuts')}<small>{t('settings.shortcutsHelp')}</small></span>
         <input type="checkbox" checked={prefs.shortcuts_enabled !== false}
           onChange={(event) => onChange({ shortcuts_enabled: event.target.checked })} />
@@ -166,6 +171,7 @@ export function ProfileSettings({ profile, users, boards, disabled, preferencesD
   onSaved: () => void
 }) {
   const [action, setAction] = useState<'add' | 'email'>()
+  const emailPrivacy = useId()
   const user = users.find(({ id }) => id === profile.identity?.user)
   const source = profile.identity?.source
   const homeBoard = profile.prefs.home_board ?? ''
@@ -211,8 +217,9 @@ export function ProfileSettings({ profile, users, boards, disabled, preferencesD
           onSaved()
         }}>
         <label className="editor-field">{t('people.emailOptional')}
-          <input name="email" type="email" maxLength={254} defaultValue={user.email ?? ''} />
+          <input name="email" type="email" maxLength={254} defaultValue={user.email ?? ''} aria-describedby={emailPrivacy} />
         </label>
+        <p className="settings-meta" id={emailPrivacy}>{t('people.emailPrivacy')}</p>
       </SettingsForm>}
     </>
   )

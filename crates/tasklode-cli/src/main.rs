@@ -105,7 +105,9 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
                 | Command::Next { claim: false, .. }
                 | Command::Validate
                 | Command::Serve { .. }
-                | Command::User(people::People::List)
+                | Command::User(
+                    people::People::List | people::People::Import { dry_run: true, .. }
+                )
                 | Command::Priority(_)
                 | Command::Config(_)
         )

@@ -15,6 +15,7 @@ const taskIdDisplayKey = 'tasklode-task-id-display'
 const cardOpenKey = 'tasklode-card-open'
 const shortcutsEnabledKey = 'tasklode-shortcuts-enabled'
 const activityDisplayKey = 'tasklode-activity-display'
+const showAvatarsKey = 'tasklode-show-avatars'
 
 export function readLocal(key: string) {
   try {
@@ -50,6 +51,7 @@ function localAppearance(): Preferences {
     mode: mode === 'dark' || mode === 'light' ? mode : 'system',
     language: 'en',
     reduce_motion: readLocal('tasklode-reduce-motion') === 'true',
+    show_avatars: readLocal(showAvatarsKey) === 'true',
     card_open: readLocal(cardOpenKey) === 'single_click' ? 'single_click' : 'double_click',
     shortcuts_enabled: readLocal(shortcutsEnabledKey) !== 'false',
     activity_display: activityDisplay === 'label' || activityDisplay === 'off' ? activityDisplay : 'highlight_and_label',
@@ -182,6 +184,7 @@ export function usePreferences(refresh: number, fingerprint: string | undefined,
       if (patch.card_open) saveLocal(cardOpenKey, patch.card_open)
       if (patch.shortcuts_enabled !== undefined) saveLocal(shortcutsEnabledKey, String(patch.shortcuts_enabled))
       if (patch.activity_display) saveLocal(activityDisplayKey, patch.activity_display)
+      if (patch.show_avatars !== undefined) saveLocal(showAvatarsKey, String(patch.show_avatars))
     }
     if (identity?.user === null && patch.column_widths) {
       const widths = readColumnWidths(readLocal(columnWidthsKey))

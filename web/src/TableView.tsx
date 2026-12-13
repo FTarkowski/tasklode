@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
-import type { Board, CardOpen } from './api.ts'
+import type { Board, BoardUser, CardOpen } from './api.ts'
+import { AssigneeNames } from './MemberAvatar.tsx'
 import { clampColumnWidth, defaultColumnWidths, maxColumnWidth, minColumnWidth } from './columnWidths.ts'
 import type { ColumnWidths } from './columnWidths.ts'
 import { displayTaskId, formatUpdated, localDate } from './cardDisplay.ts'
@@ -16,7 +17,7 @@ import { t } from './i18n/index.ts'
 import { pinnedTableColumns } from './viewFields.ts'
 import type { TaskIdDisplay } from './viewFields.ts'
 
-export default function TableView({ board, query, sort, fields, idDisplay, cardOpen, columnWidths, highlightedId, onResize, onSortChange, onClearFilter, onOpenCard }: {
+export default function TableView({ board, query, sort, fields, idDisplay, cardOpen, columnWidths, membersForAvatars, highlightedId, onResize, onSortChange, onClearFilter, onOpenCard }: {
   board: Board
   query: string
   sort: TableSort
@@ -24,6 +25,7 @@ export default function TableView({ board, query, sort, fields, idDisplay, cardO
   idDisplay?: TaskIdDisplay
   cardOpen?: CardOpen
   columnWidths?: ColumnWidths
+  membersForAvatars?: ReadonlyMap<string, BoardUser>
   highlightedId?: string
   onResize?: (field: TableField, width: number) => void
   onSortChange: (sort: TableSort) => void
@@ -228,7 +230,9 @@ export default function TableView({ board, query, sort, fields, idDisplay, cardO
                     case 'priority': return <td key={field} title={card.priority ?? undefined}>
                       {card.priority && <PriorityMark priority={card.priority} live />}
                     </td>
-                    case 'assignees': return <td key={field} title={assignees || undefined}>{assignees}</td>
+                    case 'assignees': return <td key={field} title={assignees || undefined}>
+                      <AssigneeNames ids={card.assignees} members={membersForAvatars} />
+                    </td>
                     case 'tags': return <td key={field} title={tags || undefined}>{tags}</td>
                     case 'due': return <td key={field} title={card.due ?? undefined}>{card.due && <DueDate due={card.due} today={today} />}</td>
                     case 'updated': return <td key={field} title={card.updated ?? undefined}>{card.updated && (

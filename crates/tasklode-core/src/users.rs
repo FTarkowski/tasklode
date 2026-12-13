@@ -3,6 +3,7 @@
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 use saphyr::{Scalar, Yaml};
 use serde::{Deserialize, Serialize};
@@ -41,6 +42,8 @@ pub struct NewUser {
     pub name: Option<String>,
     pub email: Option<String>,
     pub kind: UserKind,
+    pub github: Option<String>,
+    pub gitlab: Option<String>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -51,6 +54,28 @@ pub struct UserPatch {
     #[serde(default, deserialize_with = "present")]
     pub email: Option<Option<String>>,
     pub kind: Option<UserKind>,
+    #[serde(default, deserialize_with = "present")]
+    pub github: Option<Option<String>>,
+    #[serde(default, deserialize_with = "present")]
+    pub gitlab: Option<Option<String>>,
+}
+
+pub const EMAIL_PRIVACY: &str = "Emails in users.yml are visible to everyone who can read the repository. Use a GitHub or GitLab noreply address to keep your personal email private.";
+
+#[derive(Debug, Serialize)]
+pub struct UserImportCandidate {
+    #[serde(flatten)]
+    pub user: User,
+    pub noreply: bool,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UserImportSelection {
+    pub id: String,
+    pub name: Option<String>,
+    pub email: Option<String>,
+    pub keep_email: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -90,60 +115,229 @@ pub fn add_user(root: &Path, user: &NewUser) -> Result<(), WriteError> {
     valid_id(&user.id)?;
     let name = user.name.as_deref().map(valid_name).transpose()?;
     let email = user.email.as_deref().map(valid_email).transpose()?;
-    let (text, mut users) = read_users(root)?;
+    let github = user
+        .github
+        .as_deref()
+        .map(|name| valid_username("github", name))
+        .transpose()?;
+    let gitlab = user
+        .gitlab
+        .as_deref()
+        .map(|name| valid_username("gitlab", name))
+        .transpose()?;
+    let (text, users) = read_users(root)?;
     available_email(&users, email)?;
     available(&users, &user.id)?;
-    let name_line = name
-        .map(|value| format!("name: {}\n", quote(value)))
-        .unwrap_or_default();
-    let email_line = email
-        .map(|value| format!("email: {}\n", quote(value)))
-        .unwrap_or_default();
-    let entry = format!(
-        "id: {}\n{name_line}{email_line}kind: {}\n",
-        quote(&user.id),
-        user.kind.text()
-    );
-    users.push(User {
+    let member = User {
         id: user.id.clone(),
         name: name.map(str::to_owned),
         email: email.map(str::to_owned),
         kind: user.kind.text().into(),
-    });
+        github: github.map(str::to_owned),
+        gitlab: gitlab.map(str::to_owned),
+    };
+    append_users(root, text.as_deref(), users, vec![member])
+}
+
+fn append_users(
+    root: &Path,
+    text: Option<&str>,
+    mut users: Vec<User>,
+    added: Vec<User>,
+) -> Result<(), WriteError> {
+    if added.is_empty() {
+        return Ok(());
+    }
+    let entries: Vec<_> = added
+        .iter()
+        .map(|user| {
+            let mut entry = format!("id: {}\n", quote(&user.id));
+            for (key, value) in [
+                ("name", &user.name),
+                ("email", &user.email),
+                ("github", &user.github),
+                ("gitlab", &user.gitlab),
+            ] {
+                if let Some(value) = value {
+                    entry.push_str(&format!("{key}: {}\n", quote(value)));
+                }
+            }
+            entry.push_str(&format!("kind: {}\n", user.kind));
+            entry
+        })
+        .collect();
     let path = root.join(USERS);
-    let before = text.as_deref().unwrap_or("");
-    let updated = edit_users(&path, before, users.len() - 1, None, UserEdit::Add(&entry))?;
+    let updated = edit_users(
+        &path,
+        text.unwrap_or(""),
+        users.len(),
+        None,
+        UserEdit::Add(&entries),
+    )?;
+    users.extend(added);
     check_users(&path, &updated, &users)?;
-    write_settings_file(&path, text.as_deref(), &updated)
+    write_settings_file(&path, text, &updated)
+}
+
+pub fn plan_user_import(root: &Path) -> Result<Vec<UserImportCandidate>, WriteError> {
+    let (_, users) = read_users(root)?;
+    git_authors(root, &users)
+}
+
+pub fn import_users(
+    root: &Path,
+    selected: Vec<UserImportSelection>,
+) -> Result<Vec<String>, WriteError> {
+    if selected.is_empty() {
+        return Ok(Vec::new());
+    }
+    let (text, users) = read_users(root)?;
+    let plan = git_authors(root, &users)?;
+    let mut candidates: HashMap<_, _> = plan
+        .into_iter()
+        .map(|entry| (entry.user.id.clone(), entry.user))
+        .collect();
+    let mut added = Vec::new();
+    for selection in selected {
+        let mut user = candidates
+            .remove(&selection.id)
+            .filter(|user| user.name == selection.name && user.email == selection.email)
+            .ok_or_else(|| {
+                WriteError::Refused(
+                    "Git authors or members changed. Review the import plan again.".into(),
+                )
+            })?;
+        if !selection.keep_email {
+            user.email = None;
+        }
+        added.push(user);
+    }
+    let ids = added.iter().map(|user| user.id.clone()).collect();
+    append_users(root, text.as_deref(), users, added)?;
+    Ok(ids)
+}
+
+fn git_authors(root: &Path, users: &[User]) -> Result<Vec<UserImportCandidate>, WriteError> {
+    let mut git = Command::new("git");
+    git.current_dir(root).env("GIT_NO_LAZY_FETCH", "1");
+    let output = git
+        .args(["shortlog", "-sne", "HEAD", "--"])
+        .output()
+        .map_err(|error| WriteError::File(format!("git shortlog: {error}")))?;
+    if !output.status.success() {
+        let head = Command::new("git")
+            .current_dir(root)
+            .args(["rev-parse", "--verify", "--quiet", "HEAD"])
+            .output();
+        if head.is_ok_and(|head| head.status.code() == Some(1)) {
+            return Ok(Vec::new());
+        }
+        return Err(WriteError::File(
+            "could not read local Git history (git shortlog failed)".into(),
+        ));
+    }
+    let mut emails: HashSet<_> = users
+        .iter()
+        .filter_map(|user| user.email.as_ref())
+        .map(|email| email.to_ascii_lowercase())
+        .collect();
+    let mut ids: HashSet<_> = users.iter().map(|user| user.id.clone()).collect();
+    let mut without_email = HashSet::new();
+    let mut plan = Vec::new();
+    for line in String::from_utf8_lossy(&output.stdout).lines() {
+        let Some((_, author)) = line.split_once('\t') else {
+            continue;
+        };
+        let Some((name, email)) = author
+            .strip_suffix('>')
+            .and_then(|author| author.rsplit_once(" <"))
+        else {
+            continue;
+        };
+        let email = valid_email(email).ok();
+        if !match email {
+            Some(email) => emails.insert(email.to_ascii_lowercase()),
+            None => without_email.insert(author.to_owned()),
+        } {
+            continue;
+        }
+        let stem = crate::tasks::slug(name, "member");
+        let base = format!("@{stem}");
+        let mut id = base.clone();
+        for suffix in 2.. {
+            if ids.insert(id.clone()) {
+                break;
+            }
+            id = format!("{base}-{suffix}");
+        }
+        let name: String = name
+            .chars()
+            .map(|c| if invalid_name_char(c) { ' ' } else { c })
+            .take(60)
+            .collect();
+        let address = email.and_then(|email| email.split_once('@'));
+        let github = address
+            .filter(|(_, domain)| domain.eq_ignore_ascii_case("users.noreply.github.com"))
+            .and_then(|(local, _)| {
+                let login = match local.split_once('+') {
+                    Some((id, login))
+                        if !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()) =>
+                    {
+                        login
+                    }
+                    _ => local,
+                };
+                valid_username("github", login).ok().map(str::to_owned)
+            });
+        let noreply = address.is_some_and(|(_, domain)| {
+            ["users.noreply.github.com", "users.noreply.gitlab.com"]
+                .iter()
+                .any(|host| domain.eq_ignore_ascii_case(host))
+        });
+        plan.push(UserImportCandidate {
+            user: User {
+                id,
+                name: valid_name(&name).ok().map(str::to_owned),
+                email: email.map(str::to_owned),
+                kind: UserKind::Human.text().into(),
+                github,
+                gitlab: None,
+            },
+            noreply,
+        });
+    }
+    Ok(plan)
 }
 
 pub fn update_user(root: &Path, id: &str, patch: &UserPatch) -> Result<(), WriteError> {
     let (text, mut users) = read_users(root)?;
     let index = find(&users, id)?;
-    let name = patch
-        .name
-        .as_ref()
-        .map(|value| value.as_deref().map(valid_name).transpose())
-        .transpose()?;
-    let email = patch
-        .email
-        .as_ref()
-        .map(|value| value.as_deref().map(valid_email).transpose())
-        .transpose()?;
+    let name = validated_patch(&patch.name, valid_name)?;
+    let email = validated_patch(&patch.email, valid_email)?;
     if let Some(email) = email {
         available_email(users.iter().filter(|user| user.id != id), email)?;
     }
-    let rendered_name = name.flatten().map(quote);
-    let rendered_email = email.flatten().map(quote);
+    let github = validated_patch(&patch.github, |name| valid_username("github", name))?;
+    let gitlab = validated_patch(&patch.gitlab, |name| valid_username("gitlab", name))?;
+    let changes = [
+        ("name", name),
+        ("email", email),
+        ("github", github),
+        ("gitlab", gitlab),
+    ];
+    let rendered = changes.map(|(_, value)| value.flatten().map(quote));
     let user = &mut users[index];
     let mut edits = Vec::new();
-    for (key, value, rendered, field) in [
-        ("name", name, rendered_name.as_deref(), &mut user.name),
-        ("email", email, rendered_email.as_deref(), &mut user.email),
-    ] {
+    let fields = [
+        &mut user.name,
+        &mut user.email,
+        &mut user.github,
+        &mut user.gitlab,
+    ];
+    for (((key, value), rendered), field) in changes.into_iter().zip(&rendered).zip(fields) {
         if let Some(value) = value {
             *field = value.map(str::to_owned);
-            edits.push(match rendered {
+            edits.push(match rendered.as_deref() {
                 Some(value) => Edit::Set { key, value },
                 None => Edit::Remove { key },
             });
@@ -173,6 +367,16 @@ pub fn update_user(root: &Path, id: &str, patch: &UserPatch) -> Result<(), Write
         write_settings_file(&path, Some(&text), &updated)?;
     }
     Ok(())
+}
+
+fn validated_patch<'a>(
+    value: &'a Option<Option<String>>,
+    validate: impl FnOnce(&'a str) -> Result<&'a str, WriteError>,
+) -> Result<Option<Option<&'a str>>, WriteError> {
+    value
+        .as_ref()
+        .map(|value| value.as_deref().map(validate).transpose())
+        .transpose()
 }
 
 impl Config {
@@ -425,12 +629,7 @@ fn available_email<'a>(
 
 fn valid_name(name: &str) -> Result<&str, WriteError> {
     let name = name.trim();
-    if name.is_empty()
-        || name.chars().count() > 60
-        || name
-            .chars()
-            .any(|c| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}'))
-    {
+    if name.is_empty() || name.chars().count() > 60 || name.chars().any(invalid_name_char) {
         return Err(WriteError::Invalid(
             "name must be one line of 1 to 60 characters".into(),
         ));
@@ -438,8 +637,45 @@ fn valid_name(name: &str) -> Result<&str, WriteError> {
     Ok(name)
 }
 
+fn invalid_name_char(c: char) -> bool {
+    c.is_control() || matches!(c, '\u{2028}' | '\u{2029}')
+}
+
+pub(crate) fn valid_username<'a>(forge: &str, name: &'a str) -> Result<&'a str, WriteError> {
+    let alphanumeric = |c: char| c.is_ascii_alphanumeric();
+    let valid = match forge {
+        "github" => {
+            name.len() <= 39
+                && name.starts_with(alphanumeric)
+                && name.ends_with(alphanumeric)
+                && !name.contains("--")
+                && name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
+        }
+        // shortcut: validate the public username format locally; defer reserved names
+        // and the full MIME extension list to GitLab until account lookup is needed.
+        "gitlab" => {
+            (2..=255).contains(&name.len())
+                && name.starts_with(alphanumeric)
+                && !name.ends_with('.')
+                && ![".git", ".atom", ".png"]
+                    .iter()
+                    .any(|suffix| name.to_ascii_lowercase().ends_with(suffix))
+                && name
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-' | b'.'))
+        }
+        _ => unreachable!("unknown forge"),
+    };
+    if valid {
+        Ok(name)
+    } else {
+        Err(WriteError::Invalid(format!("invalid {forge} username")))
+    }
+}
+
+#[derive(Clone, Copy)]
 enum UserEdit<'a> {
-    Add(&'a str),
+    Add(&'a [String]),
     Patch(&'a [Edit<'a>]),
     Remove,
 }
@@ -468,13 +704,14 @@ fn edit_users(
             .collect::<String>()
     };
     if count == 0
-        && let UserEdit::Add(entry) = action
+        && let UserEdit::Add(entries) = action
     {
+        let list: String = entries.iter().map(|entry| indent_entry(entry, 2)).collect();
         return replace_setting(
             path,
             text,
             "users",
-            &format!("\n{}", indent_entry(entry, 2).trim_end_matches('\n')),
+            &format!("\n{}", list.trim_end_matches('\n')),
         );
     }
 
@@ -485,15 +722,15 @@ fn edit_users(
     }
     let eol = if text.contains("\r\n") { "\r\n" } else { "\n" };
     let mut list = text[body.clone()].to_owned();
-    let mut expected_entry = None;
-    let added = matches!(action, UserEdit::Add(_));
+    let mut patched = None;
     match action {
-        UserEdit::Add(entry) => {
+        UserEdit::Add(entries) => {
             if !list.ends_with('\n') {
                 list.push_str(eol);
             }
-            list.push_str(&indent_entry(entry, indent).replace('\n', eol));
-            expected_entry = Some(entry.to_owned());
+            for entry in entries {
+                list.push_str(&indent_entry(entry, indent).replace('\n', eol));
+            }
         }
         UserEdit::Patch(edits) => {
             let span = entries[index.expect("patch index")].clone();
@@ -541,7 +778,7 @@ fn edit_users(
                 span.start - body.start..span.end - body.start,
                 &indent_entry(&mapping, indent),
             );
-            expected_entry = Some(mapping);
+            patched = Some(mapping);
         }
         UserEdit::Remove => {
             let span = entries[index.expect("remove index")].clone();
@@ -568,18 +805,18 @@ fn edit_users(
         previous.remove(index);
     }
     let mut actual = actual;
-    if let Some(entry) = &expected_entry {
+    let (start, expected) = match &action {
+        UserEdit::Add(entries) => (count, *entries),
+        UserEdit::Patch(_) => (index.expect("patch index"), patched.as_slice()),
+        UserEdit::Remove => (0, &[][..]),
+    };
+    for (offset, entry) in expected.iter().enumerate() {
         let expected = edit::read_mapping(entry).map_err(|e| settings_error(path, &e))?;
-        let i = if added {
-            count
-        } else {
-            index.expect("patch index")
-        };
-        if !matches!(actual.get(i), Some(Yaml::Mapping(value)) if *value == expected) {
+        if !matches!(actual.get(start + offset), Some(Yaml::Mapping(value)) if *value == expected) {
             return Err(unsupported());
         }
-        actual.remove(i);
     }
+    actual.drain(start..start + expected.len());
     if original != current || previous != actual {
         return Err(settings_error(
             path,
