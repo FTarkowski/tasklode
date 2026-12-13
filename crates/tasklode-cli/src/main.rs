@@ -1,9 +1,11 @@
 mod args;
 mod output;
 mod people;
+mod setup;
+mod setup_ignore;
 mod update;
 
-use std::io::{self, Read, Write};
+use std::io::{self, IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -54,8 +56,39 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
         board,
         json,
         actor,
+        no_open,
         command,
     } = cli;
+    if command.is_none() || matches!(command, Some(Command::Setup { .. })) {
+        if actor.is_some() {
+            return Err(WriteError::Invalid(
+                "startup and setup do not accept --as".into(),
+            ));
+        }
+        let explicit_root = root.is_some();
+        let root = root
+            .map(Ok)
+            .unwrap_or_else(std::env::current_dir)
+            .map_err(|error| WriteError::File(error.to_string()))?;
+        if command.is_none() && root.join(".tasklode/config.yml").is_file() {
+            return launch(root, 4280, false, json, !no_open, None);
+        }
+        let (yes, undo, force) = match command {
+            Some(Command::Setup { yes, undo, force }) => (yes, undo, force),
+            _ => (false, false, false),
+        };
+        if undo {
+            tasklode_core::Setup::undo(&root, force)?;
+            emit("Setup undone.")?;
+            return Ok(ExitCode::SUCCESS);
+        }
+        let interactive = io::stdin().is_terminal() && io::stdout().is_terminal();
+        if let Some(board) = setup::run(&root, explicit_root, yes, interactive)? {
+            return launch(root, 0, false, json, interactive && !no_open, Some(&board));
+        }
+        return Ok(ExitCode::SUCCESS);
+    }
+    let command = command.unwrap();
     if let Command::SelfUpdate { check, version } = command {
         if actor.is_some() {
             return Err(WriteError::Invalid(
@@ -104,7 +137,7 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
         }
         let config = Config::load(&root).map_err(WriteError::File)?;
         return report_adoption(
-            config.adopt(&root, &folder, status.as_deref(), dry_run)?,
+            &config.adopt(&root, &folder, status.as_deref(), dry_run)?,
             json,
         );
     }
@@ -149,8 +182,7 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
         return Ok(ExitCode::SUCCESS);
     }
     if let Command::Serve { port, read_only } = command {
-        serve(root, port, read_only, json).map_err(|e| WriteError::File(format!("serve: {e}")))?;
-        return Ok(ExitCode::SUCCESS);
+        return launch(root, port, read_only, json, false, None);
     }
     if matches!(command, Command::Validate) {
         return validate(&root, json);
@@ -243,6 +275,7 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
             let format = match format.as_str() {
                 "gfm" => ImportFormat::Gfm,
                 "csv" => ImportFormat::Csv,
+                "yaml" => ImportFormat::Yaml,
                 "todotxt" => ImportFormat::TodoTxt,
                 _ => unreachable!("clap validates the format"),
             };
@@ -495,6 +528,7 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
             }
         }
         Command::Init { .. }
+        | Command::Setup { .. }
         | Command::Adopt { .. }
         | Command::Serve { .. }
         | Command::SelfUpdate { .. }
@@ -627,31 +661,42 @@ fn report_import(report: ImportReport, json: bool) -> Result<ExitCode, WriteErro
             "{action} {} task(s)",
             report.columns.values().sum::<usize>()
         ))?;
-        for (column, count) in report.columns {
+        for (column, count) in &report.columns {
             emit(output::single_line(&format!("  {column}: {count}")))?;
         }
-        for column in report.unknown_columns {
-            emit(output::single_line(&format!(
-                "Unknown CSV column: {column:?}"
-            )))?;
-        }
-        for issue in report.skipped {
-            emit(output::single_line(&format!(
-                "Line {} skipped: {}",
-                issue.line, issue.reason
-            )))?;
-        }
-        for issue in report.problems {
-            emit(output::single_line(&format!(
-                "Line {}: {} ({:?})",
-                issue.line, issue.reason, issue.source
-            )))?;
-        }
+        import_diagnostics(&report)?;
     }
     Ok(ExitCode::from(code))
 }
 
-fn report_adoption(report: AdoptReport, json: bool) -> Result<ExitCode, WriteError> {
+fn import_diagnostics(report: &ImportReport) -> Result<(), WriteError> {
+    let line = |message: String| {
+        emit(
+            output::single_line(&message)
+                .chars()
+                .take(80)
+                .collect::<String>(),
+        )
+    };
+    for column in &report.unknown_columns {
+        line(format!(
+            "Line {}: unknown CSV column {column:?}",
+            report.header_line
+        ))?;
+    }
+    for (issues, label) in [
+        (&report.skipped, " skipped"),
+        (&report.warnings, " warning"),
+        (&report.problems, ""),
+    ] {
+        for issue in issues {
+            line(format!("Line {}{label}: {}", issue.line, issue.reason))?;
+        }
+    }
+    Ok(())
+}
+
+fn report_adoption(report: &AdoptReport, json: bool) -> Result<ExitCode, WriteError> {
     for problem in &report.problems {
         report_error(&format!("{}: {}", problem.path, problem.error));
     }
@@ -664,7 +709,7 @@ fn report_adoption(report: AdoptReport, json: bool) -> Result<ExitCode, WriteErr
         emit(json!(report))?;
     } else {
         let verb = if report.dry_run { "would add" } else { "added" };
-        for change in report.changes {
+        for change in &report.changes {
             let fields: Vec<_> = change
                 .added
                 .iter()
@@ -676,7 +721,7 @@ fn report_adoption(report: AdoptReport, json: bool) -> Result<ExitCode, WriteErr
                 fields.join(", ")
             )))?;
         }
-        for skipped in report.skipped {
+        for skipped in &report.skipped {
             emit(output::single_line(&format!(
                 "{}: skipped ({})",
                 skipped.path, skipped.error
@@ -686,17 +731,71 @@ fn report_adoption(report: AdoptReport, json: bool) -> Result<ExitCode, WriteErr
     Ok(ExitCode::from(code))
 }
 
+fn launch(
+    root: PathBuf,
+    port: u16,
+    read_only: bool,
+    json: bool,
+    open: bool,
+    board: Option<&str>,
+) -> Result<ExitCode, WriteError> {
+    serve(root, port, read_only, json, open, board)
+        .map_err(|error| WriteError::File(format!("serve: {error}")))?;
+    Ok(ExitCode::SUCCESS)
+}
+
 #[tokio::main]
-async fn serve(root: PathBuf, port: u16, read_only: bool, json: bool) -> io::Result<()> {
+async fn serve(
+    root: PathBuf,
+    port: u16,
+    read_only: bool,
+    json: bool,
+    open: bool,
+    board: Option<&str>,
+) -> io::Result<()> {
     tasklode_server::serve(root, port, read_only, |port| {
-        let url = format!("http://127.0.0.1:{port}/");
+        let mut url = format!("http://127.0.0.1:{port}/");
+        if let Some(board) = board {
+            url.push_str("?board=");
+            url.push_str(board);
+        }
         let line = if json {
             json!({ "url": url, "read_only": read_only }).to_string()
         } else {
             let mode = if read_only { " (read-only)" } else { "" };
             format!("Tasklode: {url}{mode}")
         };
-        writeln!(io::stdout().lock(), "{line}")
+        let mut out = io::stdout().lock();
+        writeln!(out, "{line}")?;
+        out.flush()?;
+        if open && let Err(error) = open_browser(&url) {
+            eprintln!("Could not open the browser: {error}");
+        }
+        Ok(())
     })
     .await
+}
+
+fn open_browser(url: &str) -> io::Result<()> {
+    use std::process::{Command, Stdio};
+
+    let opener = if cfg!(target_os = "windows") {
+        let windows = std::env::var_os("SystemRoot")
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "SystemRoot is not set"))?;
+        PathBuf::from(windows).join("explorer.exe")
+    } else if cfg!(target_os = "macos") {
+        PathBuf::from("/usr/bin/open")
+    } else {
+        PathBuf::from("xdg-open")
+    };
+    let mut child = Command::new(opener)
+        .arg(url)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?;
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(())
 }

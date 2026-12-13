@@ -356,7 +356,7 @@ pub(crate) fn replace_setting(
     edit::apply(text, Edit::Set { key, value }, eol).map_err(|error| settings_error(path, &error))
 }
 
-fn valid_area_name(name: &str) -> Result<&str, WriteError> {
+pub(crate) fn valid_area_name(name: &str) -> Result<&str, WriteError> {
     let name = name.trim();
     if name.is_empty() || name.chars().count() > NAME_MAX || name.chars().any(char::is_control) {
         return Err(WriteError::Invalid(
@@ -530,6 +530,14 @@ pub(crate) fn write_settings_file(
     expected: Option<&str>,
     new: &str,
 ) -> Result<(), WriteError> {
+    write_settings_bytes(path, expected.map(str::as_bytes), new.as_bytes())
+}
+
+pub(crate) fn write_settings_bytes(
+    path: &Path,
+    expected: Option<&[u8]>,
+    new: &[u8],
+) -> Result<(), WriteError> {
     let file_err = |e: std::io::Error| settings_error(path, &e);
     let tmp = path.with_extension("tasklode-tmp");
     let mut f = fs::OpenOptions::new()
@@ -543,7 +551,7 @@ pub(crate) fn write_settings_file(
                 file_err(error)
             }
         })?;
-    let write = f.write_all(new.as_bytes()).and_then(|_| f.sync_all());
+    let write = f.write_all(new).and_then(|_| f.sync_all());
     drop(f);
     let result = write.map_err(file_err).and_then(|()| {
         let Some(expected) = expected else {
@@ -556,7 +564,7 @@ pub(crate) fn write_settings_file(
             });
         };
         match fs::read(path) {
-            Ok(current) if current == expected.as_bytes() => {}
+            Ok(current) if current == expected => {}
             Ok(_) => return Err(WriteError::Conflict(path.into())),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 return Err(WriteError::Conflict(path.into()));

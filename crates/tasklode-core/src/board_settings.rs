@@ -120,19 +120,7 @@ impl Config {
             } => {
                 available_id(&config, id)?;
                 folder = Some(resolve_new_board_folder(root, id, board_path)?);
-                boards.push(Yaml::Mapping(
-                    [
-                        (yaml_key("id"), yaml_key(id)),
-                        (
-                            yaml_key("path"),
-                            yaml_key(board_path.to_str().ok_or_else(|| {
-                                WriteError::Invalid("board folder must be UTF-8".into())
-                            })?),
-                        ),
-                    ]
-                    .into_iter()
-                    .collect(),
-                ));
+                boards.push(board_entry(id, board_path)?);
             }
             BoardChange::Rename { id, replacement } => {
                 let index = config.board_index(id)?;
@@ -250,7 +238,12 @@ fn replace_queue_setting<'a>(
     replace_node(path, text, section, Yaml::Mapping(mapping))
 }
 
-fn replace_node(path: &Path, text: &str, key: &str, node: Yaml) -> Result<String, WriteError> {
+pub(crate) fn replace_node(
+    path: &Path,
+    text: &str,
+    key: &str,
+    node: Yaml,
+) -> Result<String, WriteError> {
     let mut rendered = String::new();
     YamlEmitter::new(&mut rendered)
         .dump(&node)
@@ -270,6 +263,20 @@ fn replace_node(path: &Path, text: &str, key: &str, node: Yaml) -> Result<String
     }
     drop(edited);
     Ok(new)
+}
+
+pub(crate) fn board_entry<'a>(id: &'a str, path: &'a Path) -> Result<Yaml<'a>, WriteError> {
+    let path = path
+        .to_str()
+        .ok_or_else(|| WriteError::Invalid("board folder must be UTF-8".into()))?;
+    Ok(Yaml::Mapping(
+        [
+            (yaml_key("id"), yaml_key(id)),
+            (yaml_key("path"), yaml_key(path)),
+        ]
+        .into_iter()
+        .collect(),
+    ))
 }
 
 fn available_id(config: &Config, id: &str) -> Result<(), WriteError> {

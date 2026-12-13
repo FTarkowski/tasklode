@@ -13,6 +13,7 @@ mod notes;
 mod preferences;
 mod priorities;
 mod settings;
+mod setup;
 mod tasks;
 mod users;
 
@@ -27,6 +28,7 @@ pub use fingerprint::board_fingerprint;
 pub use import::{ImportFormat, ImportReport};
 pub use preferences::Preferences;
 pub use settings::{Direction, NewStatus, StatusPatch, WriteError};
+pub use setup::{Setup, SetupSource};
 pub use tasks::{
     CardPosition, Created, NewNote, NewTask, TaskDetails, TaskFields, TaskPatch, tag_changes,
 };

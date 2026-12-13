@@ -96,6 +96,16 @@ irm https://raw.githubusercontent.com/FTarkowski/tasklode/main/install.ps1 | iex
 
 **Update** with `tasklode self-update`. The installers and updater include pre-releases. Set `TASKLODE_VERSION` to a release tag, such as `v0.0.4`, to pin an installation.
 
+### Open your board
+
+```sh
+cd your-repo && tasklode
+```
+
+On the first run, choose a task list, a folder of Markdown notes, or an empty board. Tasklode previews the setup and creates task files in a new folder. Your source files stay unchanged. Later runs open the board directly. Use `tasklode --no-open` to print the local URL and start the server without launching a browser.
+
+See the [CLI guide](docs/cli.md#first-run) for scripted setup, undo, and importing into an existing board.
+
 ### Download a binary manually
 
 Choose the archive for your system from [Releases](https://github.com/FTarkowski/tasklode/releases), extract it, and put `tasklode` (or `tasklode.exe`) on your PATH. Binaries are available for Linux and Windows on x86-64, and macOS on Intel and Apple silicon. Each release with binaries includes a `SHA256SUMS` file for checking the downloads.
@@ -110,32 +120,12 @@ git clone https://github.com/FTarkowski/tasklode && cd tasklode
 cargo install --path crates/tasklode-cli
 ```
 
-### Try Tasklode
+## Uninstall
 
-From a source checkout, try it on the example board:
+- **Linux and macOS** — run `rm ~/.local/bin/tasklode`. If you installed with `TASKLODE_INSTALL_DIR`, remove the binary from that directory.
+- **Windows** — remove `%LOCALAPPDATA%\Programs\tasklode` and remove that directory's entry from your user `Path` in Environment Variables.
 
-```bash
-tasklode serve --root examples/demo      # open http://127.0.0.1:4280
-```
-
-To set up a board over your own notes, run these commands from your repository root:
-
-```bash
-tasklode init --board docs/todo
-tasklode validate
-tasklode serve
-```
-
-Use the folder where your notes already live. Files stay in place, and the board picks up files marked with `type: task`. Run `tasklode init` without `--board` to use `.tasklode/boards/main`.
-
-To turn existing notes into tasks in place, preview with `tasklode adopt docs/todo --dry-run`, then run `tasklode adopt docs/todo` and `tasklode validate`.
-
-```bash
-tasklode list                            # the board as a table
-tasklode new --title "Write the docs" --priority medium
-tasklode move TL-7 --status in-progress
-tasklode validate                        # check every task file
-```
+Your board and task files remain in the repository.
 
 ## Working with agents
 

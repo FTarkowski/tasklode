@@ -92,7 +92,7 @@ pub enum CardPosition<'a> {
     Bottom,
 }
 
-const TITLE_MAX: usize = 200;
+pub(crate) const TITLE_MAX: usize = 200;
 const DESCRIPTION_MAX: usize = 20_000;
 
 impl Config {
@@ -115,6 +115,37 @@ impl Config {
         task: &'a NewTask,
         id: &str,
     ) -> Result<(&'a str, String), WriteError> {
+        self.render_task(root, task, id, true)
+    }
+
+    pub(crate) fn render_imported_task<'a>(
+        &self,
+        root: &Path,
+        task: &'a NewTask,
+        id: &str,
+    ) -> Result<(&'a str, String), WriteError> {
+        self.render_task(root, task, id, false)
+    }
+
+    pub(crate) fn create_imported_task(
+        &self,
+        root: &Path,
+        board: &str,
+        task: &NewTask,
+    ) -> Result<Created, WriteError> {
+        let board = self.board(board)?;
+        let id = format!("{}-{}", self.id_prefix, self.next_number(root)?);
+        let (title, text) = self.render_imported_task(root, task, &id)?;
+        self.write_new_task(root, board, id, title, &text)
+    }
+
+    fn render_task<'a>(
+        &self,
+        root: &Path,
+        task: &'a NewTask,
+        id: &str,
+        limit_body: bool,
+    ) -> Result<(&'a str, String), WriteError> {
         let title = valid_title(&task.title)?;
         self.validate_status(&task.status)?;
         if let Some(priority) = &task.priority {
@@ -130,11 +161,12 @@ impl Config {
             .as_deref()
             .map(str::trim)
             .filter(|d| !d.is_empty());
-        if task
-            .body
-            .as_deref()
-            .or(description)
-            .is_some_and(|d| d.chars().count() > DESCRIPTION_MAX)
+        if limit_body
+            && task
+                .body
+                .as_deref()
+                .or(description)
+                .is_some_and(|d| d.chars().count() > DESCRIPTION_MAX)
         {
             let field = if task.body.is_some() {
                 "body"
@@ -1060,7 +1092,7 @@ pub fn tag_changes(
     Ok((tags != current).then_some(tags))
 }
 
-fn validate_due(due: &str) -> Result<(), WriteError> {
+pub(crate) fn validate_due(due: &str) -> Result<(), WriteError> {
     if is_date(due) {
         Ok(())
     } else {

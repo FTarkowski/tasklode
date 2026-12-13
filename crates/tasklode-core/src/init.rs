@@ -20,22 +20,8 @@ impl Config {
         if exists(&config_path)? {
             return Ok(None);
         }
-        if !valid_id_prefix(prefix) {
-            return Err(WriteError::Invalid(
-                "ID prefix must start with A-Z and contain up to 10 uppercase letters or digits"
-                    .into(),
-            ));
-        }
-
+        let text = initial_config(root, board, prefix)?;
         let board_path = Path::new(board);
-        resolve_new_board_folder(root, "main", board_path)?;
-        let text = format!(
-            "version: 1\nid_prefix: {prefix}\nstatuses: [todo, in-progress, review, done]\n\
-             done_statuses: [done]\npriorities: [critical, high, medium, low]\n\
-             boards:\n  - id: main\n    path: {}\n",
-            quote(board)
-        );
-        Self::parse(root, &text).map_err(WriteError::Invalid)?;
 
         let mut created = Vec::new();
         let folder = root.join(board_path);
@@ -61,6 +47,25 @@ impl Config {
         }
         Ok(Some(created))
     }
+}
+
+pub(crate) fn initial_config(root: &Path, board: &str, prefix: &str) -> Result<String, WriteError> {
+    if !valid_id_prefix(prefix) {
+        return Err(WriteError::Invalid(
+            "ID prefix must start with A-Z and contain up to 10 uppercase letters or digits".into(),
+        ));
+    }
+
+    let board_path = Path::new(board);
+    resolve_new_board_folder(root, "main", board_path)?;
+    let text = format!(
+        "version: 1\nid_prefix: {prefix}\nstatuses: [todo, in-progress, review, done]\n\
+         done_statuses: [done]\npriorities: [critical, high, medium, low]\n\
+         boards:\n  - id: main\n    path: {}\n",
+        quote(board)
+    );
+    Config::parse(root, &text).map_err(WriteError::Invalid)?;
+    Ok(text)
 }
 
 pub(crate) fn resolve_new_board_folder(

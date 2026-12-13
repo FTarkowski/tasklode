@@ -1,13 +1,14 @@
 # Tasklode CLI
 
-Run board commands in a Tasklode repository or pass `--root`. The CLI reads and writes the same Markdown files as the local web board. `self-update` runs from any directory.
+Run `tasklode` from your repository root to open the board or start the setup wizard. Run other board commands in a Tasklode repository or pass `--root`. The CLI reads and writes the same Markdown files as the local web board. `self-update` runs from any directory.
 
 ## Global options
 
 | Option | Default and behavior |
 |---|---|
-| `--root <dir>` | Walk up from the current directory and use the first directory containing `.tasklode/`. `init` defaults to the current directory. |
+| `--root <dir>` | Walk up from the current directory and use the first directory containing `.tasklode/`. `init`, `setup`, and bare `tasklode` default to the current directory. |
 | `--board <id>` | Select a board explicitly. If omitted, use `default_board` from `config.yml` or the first listed board when that setting is absent or points to a missing board. With `init`, pass a folder instead. `adopt` selects its board by the folder argument. `validate` and `serve` use all boards. |
+| `--no-open` | Skip launching a browser with bare `tasklode` or `setup`. |
 | `--json` | Print one JSON value to stdout. Diagnostics go to stderr. |
 | `--as @user` | Attribute a writing command to an ID from `users.yml`. When a task changes, the CLI records `updated_by` alongside `updated`. It also uses the ID as the note author. |
 
@@ -23,9 +24,11 @@ The [personal display and interaction preferences](task-format.md#8-preferencesi
 
 | Command | Options and behavior |
 |---|---|
+| `tasklode` | Start the local board server and launch a browser when `.tasklode/config.yml` exists. Start the setup wizard otherwise. |
+| `setup [--yes \| --undo [--force]]` | Preview a repository task list or notes folder, create a board, and serve it. See [First run](#first-run). |
 | `init [--board FOLDER] [--prefix PREFIX]` | Run from the repository root or pass `--root`. Create `.tasklode/config.yml` with one board called `main` and an empty `.tasklode/users.yml` if missing. The folder defaults to `.tasklode/boards/main` and is created if needed. Existing notes and tasks stay in place. The prefix defaults to `TL`. An existing config causes exit 2. |
 | `adopt FOLDER [--dry-run] [--status S]` | Add missing task fields to Markdown files directly in a configured board folder. Preview the additions per file with `--dry-run`. Set the column for files missing a status with `--status S`. |
-| `import FILE --format gfm\|csv\|todotxt [--dry-run] [--status S]` | Create one task per item on the selected board. Use `--dry-run` to preview counts, duplicates and unmapped items. See [Import a list](#import-a-list). |
+| `import FILE --format gfm\|csv\|yaml\|todotxt [--dry-run] [--status S]` | Create one task per item on the selected board. Use `--dry-run` to preview counts, duplicates and unmapped items. See [Import a list](#import-a-list). |
 | `list` | Show active cards in column and rank order. Repeat `--status S` to match any of those statuses. Combine with exact `--assignee @x`, `--tag t` and `--priority p` filters. Use `--archived` to see only archived cards. Use `--fields id,title,status` for just those columns. The table limits titles to the available terminal width, or 60 characters when redirected. |
 | `show ID` | Show an active task's fields and plain Markdown body. Use the JSON `version` to make a later edit conditional. `--fields id,title,status` selects specific fields. `--body-only` prints the Markdown body exactly when redirected. |
 | `next` | Show one active task. Search `next.columns` from `config.yml` in order, or search only the first non-done column if the setting is absent. Pass `--status todo review` (or repeat `--status`) to override the list. Columns in `done_statuses` are skipped. In the first column with a match, choose by configured priority order, then rank and task number. Unlisted or missing priorities sort after configured values. `--assignee @x` filters by an exact ID. Use `--fields id,title,status` to select output fields as with `show`. With no match, print `error: no task` to stderr and exit 1. Add `--claim --as @member` to claim the selected task before returning it. |
@@ -56,7 +59,7 @@ The [personal display and interaction preferences](task-format.md#8-preferencesi
 
 For `new` and `edit`, pass `--body TEXT` for inline Markdown or `--body-file PATH` for a UTF-8 file. Use `--body-file -` to read stdin. An empty `--body ''` clears the body on edit.
 
-`init` creates the columns `todo`, `in-progress`, `review`, and `done`, with `done` as the only completed status. The default priorities are `critical`, `high`, `medium`, and `low` in descending order. Board paths must be relative to and resolve inside the repository and cannot contain `..` components. After setup, run `tasklode validate` and `tasklode serve`.
+`init` creates the columns `todo`, `in-progress`, `review`, and `done`, with `done` as the only completed status. The default priorities are `critical`, `high`, `medium`, and `low` in descending order. Board paths must be relative to and resolve inside the repository and cannot contain `..` components. After a manual `init`, run `tasklode validate` and `tasklode`.
 
 Run `tasklode adopt docs/todo --dry-run` before adopting a folder. If the folder is missing from configuration, add it in **Settings → Board → Boards** or under `boards` in `.tasklode/config.yml`. Adoption adds a frontmatter block where needed and fills missing `type`, `id`, and the configured title, status and creation date fields. It keeps existing frontmatter, the Markdown body, and the file path. The default title comes from the first `# ` heading or the filename stem. The default status is the first column and the creation date comes from the first Git commit for the file, with today's UTC date as a fallback.
 
@@ -65,6 +68,16 @@ Adoption leaves complete tasks alone and lists skipped files with a different ty
 The line editor can add fields to a flow-style YAML mapping during adoption. To edit those fields later through Tasklode, first convert that mapping to block style.
 
 Without `--version V`, `edit` reads the current task and uses that version in the write. Pass an earlier version to check that the task still matches what you reviewed. After a conflict, read the task again and review the change before retrying.
+
+## First run
+
+Run `tasklode` or `tasklode setup` from the directory you want to configure. The wizard shows up to five candidates ranked by their names, contents, and most recent Git commit when available. It respects repository `.gitignore` rules and skips `.git`, `node_modules`, `target`, `dist`, and `vendor`. Choose a candidate, enter another path, or start with an empty board.
+
+For a collection file such as `docs/TODO.yml`, the wizard previews the task counts and areas, then writes one Markdown file per task to a new folder such as `docs/todo/`. If that name is taken, it proposes `docs/todo-tasklode/`. For a folder of notes, the wizard shows the adoption preview and writes the adopted copies into a new sibling folder. Source files stay byte-for-byte unchanged. In a repository with an existing config, explicit `setup` adds a new board.
+
+The wizard prints the URL after setup and runs the local server. It launches a browser when the input and output are attached to a terminal. To accept the highest-ranked candidate and the defaults with no prompts, run `tasklode setup --yes`. With no terminal and without `--yes`, setup prints the candidates and the command to continue, then exits with code 1.
+
+Run `tasklode setup --undo` from the same directory or pass the same `--root`. Undo reads `.tasklode/setup-manifest.json`, removes the task files and empty folders created during setup, and restores the previous config or removes the new one. It refuses to discard edits to recorded files unless you pass `--force`. Files added since setup are left in place, along with any folders that still contain them.
 
 ## Update Tasklode
 
@@ -80,16 +93,19 @@ tasklode self-update --version v0.0.4
 
 ## Import a list
 
-Pass a UTF-8 source file. Each new Markdown file uses the board's folder and its [configured frontmatter keys](task-format.md#3-fields). The source stays byte-for-byte unchanged. Use `--status S` to send every item to a particular column, or let the source format choose. Open items without an explicit status go to the first column. Completed GFM and todo.txt items go to the first column listed on the board that is in `done_statuses`. Supply `--status` if there is no done column.
+Pass a UTF-8 source file. Each new Markdown file uses the board's folder and its [configured frontmatter keys](task-format.md#3-fields). The source stays byte-for-byte unchanged. Use `--status S` to send every item to a particular column, or let the source format choose. Open items without an explicit status go to the first column. Completed GFM, YAML, and todo.txt items go to the first column listed on the board that is in `done_statuses`. Supply `--status` if there is no done column.
 
-- **`gfm`** reads Markdown lines starting with `- [ ]`, `- [x]`, or `- [X]`. It uses the nearest preceding Markdown heading as an area when its name exactly matches a configured area, or as a tag otherwise. Registered `@mentions` become assignees. A `due:YYYY-MM-DD` token or a standalone ISO date sets the due date. Indented continuation lines become the body.
+- **`gfm`** reads Markdown list items marked with `[ ]`, `[x]`, or `[X]`. It uses the nearest preceding Markdown heading as an area when its name exactly matches a configured area, or as a tag otherwise. Registered `@mentions` become assignees. A `due:YYYY-MM-DD` token or a standalone ISO date sets the due date. Indented continuation lines become the body.
 - **`csv`** requires a header with `title`. Optional columns are `status`, `assignees`, `priority`, `tags`, `due`, `area`, and `body`. Separate multiple assignees or tags within a field with commas or semicolons. Quote fields containing commas, line breaks or double quotes, and double literal quotes inside quoted fields. Unknown column names are reported and their values are ignored.
+- **`yaml`** reads a top-level list or a list under `items`, `tasks`, `todos`, or `entries`. It accepts `title`, `name`, or `summary` for the title and `status` or `state` for the column. The values `done`, `closed`, and `completed` map to the first completed column. It reads `priority`, `area` / `category` / `project` / `labels`, and `due` / `deadline`. For a label list, the first usable label supplies the area when no area is set, and the labels also become tags. It places `notes` / `description` / `body` in the Markdown body and `path` / `link` / `url` on a `Docs:` line. Unmapped fields and values are kept in a YAML block in the body.
 - **`todotxt`** treats a leading `x` followed by whitespace as completed. Leading completion and creation dates are skipped. Priorities `(A)`, `(B)`, and `(C)` become `critical`, `high`, and `medium` when those priorities are listed in the configuration. Projects (`+website`) and contexts (`@home`) become tags. A `due:YYYY-MM-DD` token sets the due date.
 
-Exact titles already on the board, including archived tasks and duplicates within the source, are skipped and reported. Both runs show counts by column and report rejected items with the source line, its number and the reason. A CSV row with a multiline field uses its first line number. An unmapped item causes exit 1 while other valid items are processed. With `--json`, read `columns`, `created`, `unknown_columns`, `skipped`, and `problems`. Use `--as` to attribute the created files to a registered member.
+CSV and YAML imports trim and lowercase new area names, deduplicate them, and add them to `config.yml`. If a matching area already exists, tasks use its configured spelling. A dry run leaves the config unchanged. A long or multiline title is shortened to one line, and its full text is placed at the top of the body.
+
+Exact titles already on the board, including archived tasks and duplicates within the source, are skipped and reported. Both runs show counts by column and report warnings and rejected items by line number with a short reason. A CSV row with a multiline field uses its first line number. An unmapped item causes exit 1 while other valid items are processed. With `--json`, read `columns`, `created`, `areas`, `unknown_columns`, `warnings`, `skipped`, and `problems`. Use `--as` to attribute the created files to a registered member.
 
 ```bash
-tasklode import TODO.md --format gfm --board main --dry-run
+tasklode import TODO.yml --format yaml --board main --dry-run
 tasklode import TODO.md --format gfm --board main --as @migration-helper
 ```
 

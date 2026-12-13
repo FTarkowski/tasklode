@@ -56,6 +56,33 @@ impl Config {
                 ))
             })?;
 
+        self.adopt_notes(
+            root,
+            &board.path,
+            status,
+            dry_run,
+            None,
+            |relative, old, updated| {
+                if dry_run {
+                    Ok(())
+                } else {
+                    write_if_unchanged(&target.join(relative.file_name().unwrap()), old, updated)
+                }
+            },
+        )
+    }
+
+    pub(crate) fn adopt_notes(
+        &self,
+        root: &Path,
+        folder: &Path,
+        status: Option<&str>,
+        dry_run: bool,
+        selected_files: Option<&HashSet<PathBuf>>,
+        mut save: impl FnMut(&Path, &str, &str) -> Result<(), WriteError>,
+    ) -> Result<AdoptReport, WriteError> {
+        let target = resolve_board_path(root, "adopt", folder).map_err(WriteError::Invalid)?;
+
         let status = status.unwrap_or(&self.statuses[0].id);
         self.validate_status(status)?;
         let (users, users_error) = load_users(root);
@@ -91,7 +118,14 @@ impl Config {
         // later note also reserves its number.
         let mut candidates = Vec::new();
         for entry in entries {
-            let relative = board.path.join(entry.file_name());
+            let relative = if folder == Path::new(".") {
+                PathBuf::from(entry.file_name())
+            } else {
+                folder.join(entry.file_name())
+            };
+            if selected_files.is_some_and(|files| !files.contains(&relative)) {
+                continue;
+            }
             if relative.extension().is_none_or(|ext| ext != "md") {
                 continue;
             }
@@ -200,18 +234,15 @@ impl Config {
                 if let Some(priority) = &card.priority {
                     self.validate_priority(priority)?;
                 }
-                if added.is_empty() {
+                if added.is_empty() && selected_files.is_none() {
                     return Ok(None);
                 }
                 if ids.get(&card.id).is_some_and(|paths| paths.len() > 1) {
                     return Err(WriteError::Invalid(format!("duplicate ID {}", card.id)));
                 }
-                if !dry_run {
-                    write_if_unchanged(
-                        &target.join(relative.file_name().unwrap()),
-                        &text,
-                        &file.to_text(),
-                    )?;
+                save(&relative, &text, &file.to_text())?;
+                if added.is_empty() {
+                    return Ok(None);
                 }
                 if added.iter().any(|(key, _)| key == "id") {
                     highest = next_after(highest)?;
