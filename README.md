@@ -80,7 +80,23 @@ Send a one-time link that expires after 30 minutes.
 
 ## Getting started
 
-### Download a binary from Releases
+### Install
+
+**Linux (x86-64) and macOS (Intel and Apple silicon)**
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/FTarkowski/tasklode/main/install.sh | sh
+```
+
+**Windows (x86-64, PowerShell 5.1 or later)**
+
+```powershell
+irm https://raw.githubusercontent.com/FTarkowski/tasklode/main/install.ps1 | iex
+```
+
+**Update** with `tasklode self-update`. The installers and updater include pre-releases. Set `TASKLODE_VERSION` to a release tag, such as `v0.0.4`, to pin an installation.
+
+### Download a binary manually
 
 Choose the archive for your system from [Releases](https://github.com/FTarkowski/tasklode/releases), extract it, and put `tasklode` (or `tasklode.exe`) on your PATH. Binaries are available for Linux and Windows on x86-64, and macOS on Intel and Apple silicon. Each release with binaries includes a `SHA256SUMS` file for checking the downloads.
 

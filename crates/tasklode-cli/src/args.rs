@@ -156,6 +156,15 @@ pub enum Command {
     /// Check task files on every configured board
     #[command(after_help = "Example: tasklode validate --json")]
     Validate,
+    /// Check for or install a published Tasklode release
+    SelfUpdate {
+        /// Report the selected release without installing it
+        #[arg(long)]
+        check: bool,
+        /// Select a release tag, including an older version
+        #[arg(long, value_name = "TAG")]
+        version: Option<String>,
+    },
     /// Open the board of a repository on http://127.0.0.1
     #[command(after_help = "Example: tasklode serve --root examples/demo --read-only")]
     Serve {

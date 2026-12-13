@@ -1,6 +1,7 @@
 mod args;
 mod output;
 mod people;
+mod update;
 
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -55,6 +56,16 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
         actor,
         command,
     } = cli;
+    if let Command::SelfUpdate { check, version } = command {
+        if actor.is_some() {
+            return Err(WriteError::Invalid(
+                "self-update does not accept --as".into(),
+            ));
+        }
+        update::run(check, version, json)
+            .map_err(|e| WriteError::File(format!("self-update: {e}")))?;
+        return Ok(ExitCode::SUCCESS);
+    }
     let root = match root {
         Some(dir) => dir,
         None => {
@@ -486,6 +497,7 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
         Command::Init { .. }
         | Command::Adopt { .. }
         | Command::Serve { .. }
+        | Command::SelfUpdate { .. }
         | Command::Validate
         | Command::User(_)
         | Command::Config(_)
