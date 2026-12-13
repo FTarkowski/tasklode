@@ -18,6 +18,7 @@ const CONFIG: &str = ".tasklode/config.yml";
 pub struct BoardSettings {
     pub version: String,
     pub boards: Vec<BoardUsage>,
+    pub default_board: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -41,6 +42,7 @@ impl Config {
         let config = parse_settings(root, &path, &text)?;
         Ok(BoardSettings {
             version: version(text.as_bytes()),
+            default_board: config.default_board_id().map(str::to_owned),
             boards: config
                 .boards
                 .iter()

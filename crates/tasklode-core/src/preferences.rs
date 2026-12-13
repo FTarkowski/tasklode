@@ -11,7 +11,7 @@ use saphyr::{Scalar, Yaml};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    edit,
+    Config, edit,
     settings::{WriteError, present, quote, replace_setting, settings_error, write_settings_file},
     users::valid_id,
 };
@@ -41,6 +41,8 @@ pub struct Preferences {
     pub reduce_motion: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "present")]
     pub edit_locked: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "present")]
+    pub home_board: Option<Option<String>>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub hidden_columns: BTreeMap<String, Vec<String>>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -63,6 +65,12 @@ impl Preferences {
     /// Merge the supplied fields and board entries into the latest file.
     pub fn save(self, root: &Path, id: &str) -> Result<Self, WriteError> {
         self.validate()?;
+        if let Some(Some(board)) = &self.home_board {
+            let config = Config::load(root).map_err(WriteError::File)?;
+            if !config.boards.iter().any(|entry| &entry.id == board) {
+                return Err(WriteError::Invalid(format!("no board `{board}`")));
+            }
+        }
         let path = preference_path(root, id)?;
         let before = read(&path)?;
         let mut text = before.clone().unwrap_or_default();
@@ -94,6 +102,11 @@ impl Preferences {
                 set(key, value.to_string())?;
                 *field = Some(value);
             }
+        }
+        if let Some(board) = self.home_board {
+            let value = board.as_deref().map_or_else(|| "null".into(), quote);
+            set("home_board", value)?;
+            current.home_board = Some(board);
         }
         if !self.default_view.is_empty() {
             current.default_view.extend(self.default_view);
@@ -211,6 +224,10 @@ impl Preferences {
             language: string("language")?,
             reduce_motion: boolean("reduce_motion")?,
             edit_locked: boolean("edit_locked")?,
+            home_board: match get("home_board") {
+                Some(Yaml::Value(Scalar::Null)) => Some(None),
+                _ => string("home_board")?.map(Some),
+            },
             default_view: parse_map(get("default_view"), yaml_string)
                 .ok_or_else(|| invalid("default_view"))?,
             hidden_columns: parse_map(get("hidden_columns"), strings)
@@ -365,6 +382,47 @@ mod tests {
             .is_err()
         );
         assert_eq!(fs::read_to_string(&path).unwrap(), expected);
+    }
+
+    #[test]
+    fn home_board_patches_keep_other_settings_and_allow_clearing() {
+        let root = crate::tempdir::Dir::new();
+        let path = preference_path(&root.0, "@sample").unwrap();
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(
+            root.0.join(".tasklode/config.yml"),
+            "statuses: [todo]\nboards: [{id: main, path: notes}]\n",
+        )
+        .unwrap();
+        let initial =
+            "# personal\r\nhome_board: removed # open this first\r\nunknown: [one, two]\r\n";
+        fs::write(&path, initial).unwrap();
+        let patch = |board: Option<&str>| Preferences {
+            home_board: Some(board.map(str::to_owned)),
+            ..Preferences::default()
+        };
+        assert_eq!(
+            Preferences::load(&root.0, "@sample").unwrap(),
+            patch(Some("removed"))
+        );
+        assert!(patch(Some("unknown")).save(&root.0, "@sample").is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), initial);
+
+        assert_eq!(
+            patch(Some("main")).save(&root.0, "@sample").unwrap(),
+            patch(Some("main"))
+        );
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            initial.replace("removed", "main")
+        );
+
+        assert_eq!(patch(None).save(&root.0, "@sample").unwrap(), patch(None));
+        assert_eq!(Preferences::load(&root.0, "@sample").unwrap(), patch(None));
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            initial.replace("removed", "null")
+        );
     }
 
     #[test]

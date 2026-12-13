@@ -17,6 +17,7 @@ pub(super) async fn boards(State(app): State<App>) -> Response {
             Json(serde_json::json!({
                 "version": settings.version,
                 "boards": settings.boards,
+                "default_board": settings.default_board,
                 "read_only": app.read_only,
             }))
         }),

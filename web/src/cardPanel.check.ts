@@ -1,5 +1,5 @@
 import type { TaskDetails } from './api.ts'
-import { bodyPatch, editDraft, fieldPatch, opensCard, withUrlParam } from './cardPanel.ts'
+import { bodyPatch, cardUrl, editDraft, fieldPatch, opensCard, withUrlParam } from './cardPanel.ts'
 
 function equal(actual: unknown, expected: unknown) {
   if (JSON.stringify(actual) !== JSON.stringify(expected)) {
@@ -8,6 +8,8 @@ function equal(actual: unknown, expected: unknown) {
 }
 
 const url = 'http://localhost:4280/?q=tag%3Aui&board=main&view=table&sort=-due#board'
+equal(cardUrl('http://localhost:4280/?q=tag%3Aui', 'main', 'TL-3').search, '?q=tag%3Aui&card=TL-3&board=main')
+equal(cardUrl(url, 'notes', 'TL-3').searchParams.get('board'), 'notes')
 const opened = withUrlParam(url, 'card', 'TL-3')
 equal(opened.searchParams.get('card'), 'TL-3')
 equal(opened.searchParams.get('q'), 'tag:ui')
@@ -43,4 +45,4 @@ equal(editDraft(external, draft, 'title', 'Local title'), { base: task, body: 'L
 equal(draft && bodyPatch(draft.base, draft.body ?? ''), { version: task.version, body: 'Local edit' })
 equal(editDraft(external, draft, 'body', '\nLine\n'), null)
 
-console.log('Card panel checks passed (22 assertions).')
+console.log('Card panel checks passed (24 assertions).')

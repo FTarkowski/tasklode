@@ -6,6 +6,7 @@ import { t } from './i18n/index.ts'
 
 const browserKey = 'tasklode-browser-member'
 const columnWidthsKey = 'tasklode-column-widths'
+const homeBoardKey = 'tasklode-home-board'
 
 export function readLocal(key: string) {
   try {
@@ -41,6 +42,7 @@ function localAppearance(): Preferences {
     language: 'en',
     reduce_motion: readLocal('tasklode-reduce-motion') === 'true',
     edit_locked: readLocal('tasklode-edit-locked') === 'true',
+    home_board: readLocal(homeBoardKey),
     column_widths: readColumnWidths(readLocal(columnWidthsKey)),
   }
 }
@@ -157,6 +159,7 @@ export function usePreferences(refresh: number, fingerprint: string | undefined,
     edits.current++
     setStored((previous) => ({ ...previous, prefs: mergePreferences(previous.prefs, patch) }))
     const user = identity?.user
+    if (user === null && patch.home_board !== undefined) saveLocal(homeBoardKey, patch.home_board)
     if (identity?.user === null && patch.column_widths) {
       const widths = readColumnWidths(readLocal(columnWidthsKey))
       saveLocal(columnWidthsKey, JSON.stringify({ ...widths, ...patch.column_widths }))

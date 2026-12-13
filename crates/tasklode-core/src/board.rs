@@ -18,6 +18,8 @@ pub struct Config {
     /// Columns in board order.
     pub statuses: Vec<Status>,
     pub boards: Vec<BoardDef>,
+    /// Optional board ID used by CLI commands that target one board.
+    pub default_board: Option<String>,
     pub fields: FieldMapping,
     /// Prefix of new task IDs (`id_prefix`, default `TL`).
     pub id_prefix: String,
@@ -369,6 +371,13 @@ impl Config {
                 .map(str::to_owned),
             statuses,
             boards,
+            default_board: get(doc, "default_board")
+                .map(|value| {
+                    scalar(value)
+                        .filter(|id| !id.is_empty())
+                        .ok_or("`default_board` must be a board ID")
+                })
+                .transpose()?,
             fields,
             id_prefix: text_of(doc, "id_prefix").unwrap_or_else(|| "TL".into()),
             priorities,
@@ -381,6 +390,13 @@ impl Config {
             },
             actor: None,
         })
+    }
+
+    pub fn default_board_id(&self) -> Option<&str> {
+        self.default_board
+            .as_deref()
+            .filter(|id| self.boards.iter().any(|board| board.id == *id))
+            .or_else(|| self.boards.first().map(|board| board.id.as_str()))
     }
 
     /// Every task file of a board, archived ones included, before duplicate checks.

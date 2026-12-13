@@ -876,6 +876,7 @@ mod tests {
             .unwrap()
         };
         let initial = list().await;
+        assert_eq!(initial["default_board"], "main");
         assert_eq!(
             initial["boards"],
             serde_json::json!([{"id":"main","path":"notes","task_count":0}])
@@ -991,6 +992,11 @@ mod tests {
             options["boards"][1],
             serde_json::json!({"id":"other","path":"new/repointed"})
         );
+
+        let config = std::fs::read_to_string(&config_path).unwrap();
+        let config = config.replacen("\nboards:", "\ndefault_board: other\nboards:", 1);
+        std::fs::write(&config_path, config).unwrap();
+        assert_eq!(list().await["default_board"], "other");
 
         for id in ["other", "main"] {
             let current = list().await;

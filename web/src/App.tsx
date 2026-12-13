@@ -15,8 +15,9 @@ import { localList, readLocal, saveLocal, usePreferences } from './preferences.t
 import { SettingsNavigation, settingsFromUrl } from './settingsNavigation.ts'
 import type { SettingsSection } from './settingsNavigation.ts'
 import SettingsWindow, { AboutSettings, AppearanceSettings, ProfileSettings } from './SettingsWindow.tsx'
-import { withUrlParam } from './cardPanel.ts'
+import { cardUrl, withUrlParam } from './cardPanel.ts'
 import { applyCardMove } from './cardMove.ts'
+import { selectBoard } from './boardSelection.ts'
 import { AlertIcon, ChevronDownIcon, LockIcon, SearchIcon, SettingsIcon } from './icons.tsx'
 import { deferReload, detectCardActivity, retryDelay } from './liveReload.ts'
 import type { CardActivity } from './liveReload.ts'
@@ -105,7 +106,15 @@ export default function App() {
   const problemsId = useId()
   const problemsHeadingId = useId()
 
+  const readOnly = snapshot?.board?.read_only === true
+  const profile = usePreferences(gitRefresh, snapshot?.fingerprint, readOnly)
+  const personal = Boolean(profile.identity?.user)
+  const { prefs } = profile
+  const canSelectBoard = preferredBoardId !== null || profile.ready || Boolean(profile.error)
+  const homeBoard = preferredBoardId === null && profile.ready ? prefs.home_board : undefined
+
   useEffect(() => {
+    if (!canSelectBoard) return
     let active: AbortController | undefined
     let fingerprint: string | undefined
 
@@ -129,7 +138,7 @@ export default function App() {
             let next: Snapshot | { error: string }
             try {
               const { boards: options, project_name: projectName } = await getBoards(signal)
-              const chosen = options.find(({ id }) => id === preferredBoardId) ?? options[0]
+              const chosen = selectBoard(options, preferredBoardId, homeBoard)
               const board = chosen && { ...await getBoard(chosen.id, signal), path: chosen.path }
               next = { options, board, projectName, fingerprint: latest }
             } catch (error) {
@@ -180,7 +189,7 @@ export default function App() {
       active?.abort()
       document.removeEventListener('visibilitychange', visibilityChanged)
     }
-  }, [preferredBoardId, boardRevision])
+  }, [canSelectBoard, preferredBoardId, homeBoard, boardRevision])
 
   const projectName = snapshot?.projectName
   useEffect(() => {
@@ -188,7 +197,7 @@ export default function App() {
   }, [projectName])
 
   const options = snapshot?.options ?? []
-  const chosenBoard = options.find(({ id }) => id === preferredBoardId) ?? options[0]
+  const chosenBoard = canSelectBoard ? selectBoard(options, preferredBoardId, homeBoard) : undefined
   const boardId = chosenBoard?.id
   const boardContentKey = JSON.stringify([boardId, chosenBoard?.path])
   const loadedBoard = snapshot?.board?.id === boardId ? snapshot?.board : undefined
@@ -196,10 +205,6 @@ export default function App() {
     if (!loadedBoard || pendingMove?.boardId !== loadedBoard.id) return loadedBoard
     return { ...loadedBoard, cards: applyCardMove(loadedBoard.cards, pendingMove.move) }
   }, [loadedBoard, pendingMove])
-  const readOnly = board?.read_only === true
-  const profile = usePreferences(gitRefresh, snapshot?.fingerprint, readOnly)
-  const personal = Boolean(profile.identity?.user)
-  const { prefs } = profile
   const savedView = boardId !== undefined && Object.hasOwn(prefs.default_view ?? {}, boardId)
     ? prefs.default_view?.[boardId] : undefined
   const defaultView = savedView ?? (boardId !== undefined && !personal && readLocal(viewStorageKey(boardId)) === 'table'
@@ -334,6 +339,7 @@ export default function App() {
 
   function memberLink(id: string) {
     const url = withUrlParam(location.href, 'q', `assignee:${id}`)
+    if (boardId !== undefined) url.searchParams.set('board', boardId)
     url.searchParams.delete('settings')
     url.searchParams.delete('card')
     return url.href
@@ -405,8 +411,9 @@ export default function App() {
   }
 
   function openCard(id: string) {
-    if (new URLSearchParams(location.search).has('card')) return
-    history.pushState({ tasklodeCard: id }, '', withUrlParam(location.href, 'card', id))
+    if (boardId === undefined || new URLSearchParams(location.search).has('card')) return
+    history.pushState({ tasklodeCard: id }, '', cardUrl(location.href, boardId, id))
+    setPreferredBoardId(boardId)
     setCardId(id)
   }
 
@@ -431,6 +438,7 @@ export default function App() {
   }
 
   const sharedDisabled = locked || offline || !board
+  const preferencesDisabled = !profile.ready || (personal && (readOnly || offline))
   return (
     <SettingsNavigation value={showSettings}>
     <PriorityColors value={board}>
@@ -453,7 +461,7 @@ export default function App() {
                     value={boardId}
                     onChange={(event) => {
                       const id = event.target.value
-                      const url = withUrlParam(location.href, 'board', id === options[0]?.id ? null : id)
+                      const url = withUrlParam(location.href, 'board', id)
                       url.searchParams.delete('view')
                       url.searchParams.delete('sort')
                       history.replaceState(history.state, '', url)
@@ -571,8 +579,8 @@ export default function App() {
         {board && <ViewOptions view={view} hiddenFields={hiddenFields} sort={sort} onToggle={toggleField} onSortChange={setSortOverride} />}
       </div>
 
-      {!snapshot && !offline && <p className="notice" role="status">{t('board.loadingList')}</p>}
-      {snapshot && !snapshot.error && boardId === undefined && <p className="notice">{t('board.empty')}</p>}
+      {(!snapshot || !canSelectBoard) && !offline && <p className="notice" role="status">{t('board.loadingList')}</p>}
+      {snapshot && canSelectBoard && !snapshot.error && boardId === undefined && <p className="notice">{t('board.empty')}</p>}
       {boardId !== undefined && !board && !snapshot?.error && !offline && <p className="notice" role="status">{t('board.loading')}</p>}
       {snapshot?.error && (
         <p className="notice error" role="alert">{t('board.loadError', { error: snapshot.error })}</p>
@@ -653,10 +661,10 @@ export default function App() {
           {profile.error && (settings === 'profile' || settings === 'appearance') && <p className="editor-error" role="alert">
             {profile.error}{' '}<button type="button" onClick={profile.retry}>{t('people.retry')}</button>
           </p>}
-          {settings === 'profile' && <ProfileSettings profile={profile} users={board?.users ?? []}
-            disabled={sharedDisabled} onSaved={refreshBoard} />}
+          {settings === 'profile' && <ProfileSettings profile={profile} users={snapshot?.board?.users ?? []}
+            boards={options} preferencesDisabled={preferencesDisabled} disabled={sharedDisabled} onSaved={refreshBoard} />}
           {settings === 'appearance' && <AppearanceSettings prefs={prefs}
-            disabled={!profile.ready || (personal && (readOnly || offline))} onChange={updateAppearance} />}
+            disabled={preferencesDisabled} onChange={updateAppearance} />}
           {settings === 'members' && <PeopleManager disabled={sharedDisabled} refresh={snapshot?.fingerprint}
             memberLink={memberLink} onFilter={filterMember} onChanged={(id, replacement) => {
               if (id && profile.browser === id) profile.chooseBrowser(replacement ?? null)

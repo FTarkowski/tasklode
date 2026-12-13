@@ -217,7 +217,7 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
     }
     let board = board
         .as_deref()
-        .or_else(|| config.boards.first().map(|b| b.id.as_str()))
+        .or_else(|| config.default_board_id())
         .ok_or_else(|| WriteError::Invalid(".tasklode/config.yml: no boards configured".into()))?;
     let active_id = |id: &str| config.resolve_task_id(&root, board, id, false);
     match command {

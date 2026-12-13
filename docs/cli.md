@@ -7,7 +7,7 @@ Run `tasklode` in a Tasklode repository or pass `--root`. The CLI reads and writ
 | Option | Default and behavior |
 |---|---|
 | `--root <dir>` | Walk up from the current directory and use the first directory containing `.tasklode/`. `init` defaults to the current directory. |
-| `--board <id>` | Use the first board listed in `config.yml`. With `init`, pass a folder instead. `adopt` selects its board by the folder argument. `validate` and `serve` use all boards. |
+| `--board <id>` | Select a board explicitly. If omitted, use `default_board` from `config.yml` or the first listed board when that setting is absent or points to a missing board. With `init`, pass a folder instead. `adopt` selects its board by the folder argument. `validate` and `serve` use all boards. |
 | `--json` | Print one JSON value to stdout. Diagnostics go to stderr. |
 | `--as @user` | Attribute a writing command to an ID from `users.yml`. When a task changes, the CLI records `updated_by` alongside `updated`. It also uses the ID as the note author. |
 

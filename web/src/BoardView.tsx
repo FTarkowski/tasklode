@@ -6,7 +6,7 @@ import type { Board, BoardColumn as Column, Card, CardMove, MoveDirection } from
 import ActionMenu from './ActionMenu.tsx'
 import { localDate, taskNumber } from './cardDisplay.ts'
 import { dropSlot, resolveCardMove } from './cardMove.ts'
-import { opensCard, withUrlParam } from './cardPanel.ts'
+import { cardUrl, opensCard } from './cardPanel.ts'
 import ColumnEditor from './ColumnEditor.tsx'
 import DueDate from './DueDate.tsx'
 import EditorDialog from './EditorDialog.tsx'
@@ -185,7 +185,7 @@ function TaskCard({ boardId, locked, columns, columnCards, onMove, onArchived, o
               { label: t('card.menu.copyFile'), run: () => onCopy(card.id) },
               { label: t('card.menu.copyPath'), run: () => void fileAction(() => navigator.clipboard.writeText(card.path), t('card.feedback.pathCopied')) },
               { label: t('card.menu.copyLink'), run: () => void fileAction(
-                () => navigator.clipboard.writeText(withUrlParam(location.href, 'card', card.id).href), t('card.feedback.linkCopied'),
+                () => navigator.clipboard.writeText(cardUrl(location.href, boardId, card.id).href), t('card.feedback.linkCopied'),
               ) },
             ] },
             ...moveActions,

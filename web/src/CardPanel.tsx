@@ -9,7 +9,7 @@ import PriorityPicker from './PriorityPicker.tsx'
 import StatusMark from './StatusMark.tsx'
 import AssigneePicker from './AssigneePicker.tsx'
 import { keepFocus, useBackdropDismiss } from './useBackdropDismiss.ts'
-import { bodyPatch, editDraft, fieldPatch, withUrlParam } from './cardPanel.ts'
+import { bodyPatch, cardUrl, editDraft, fieldPatch } from './cardPanel.ts'
 import type { TaskDraft } from './cardPanel.ts'
 import { handoffRange } from './handoff.ts'
 import type { HandoffRange } from './handoff.ts'
@@ -232,7 +232,7 @@ export default function CardPanel({
         <ActionMenu label={t('card.menu.label')} className="icon-button" groups={[
           { actions: [
             { label: t('card.menu.copyId'), run: () => void copy(id) },
-            { label: t('card.menu.copyLink'), run: () => void copy(withUrlParam(location.href, 'card', id).href) },
+            { label: t('card.menu.copyLink'), run: () => void copy(cardUrl(location.href, board.id, id).href) },
             ...(path ? [{ label: t('card.menu.copyPath'), run: () => void copy(path) }] : []),
             ...(!locked && !missing && task ? [
               { label: t('card.menu.openEditor'), disabled: action !== null || saving !== null, run: () => void runAction('open') },

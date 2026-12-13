@@ -16,6 +16,7 @@ export interface BoardList {
 export interface BoardSettingsData {
   version: string
   read_only: boolean
+  default_board: string | null
   boards: (BoardSummary & { task_count: number })[]
 }
 
@@ -283,6 +284,7 @@ export interface Preferences {
   language?: 'en'
   reduce_motion?: boolean
   edit_locked?: boolean
+  home_board?: string | null
   default_view?: Record<string, 'board' | 'table'>
   hidden_columns?: Record<string, string[]>
   hidden_fields?: Record<string, string[]>

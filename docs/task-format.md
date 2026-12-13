@@ -137,6 +137,7 @@ priorities:
   - medium
   - low
 areas: [Platform, Website]
+default_board: main            # optional CLI board ID
 boards:
   - id: main
     path: .tasklode/boards/main
@@ -165,6 +166,8 @@ A column can only be deleted when no task file uses it (archived ones included).
 Columns can declare `in_progress: true` for claim or `review: true` for handoff badges. Tasklode also recognizes the conventional IDs `in-progress` and `review` or the names **In progress** and **Review**.
 
 The CLI skips `done_statuses` when choosing work with `next`. When the key is absent, it skips `done` and `cancelled`. Set the list with `tasklode config done-statuses [STATUS...]`. With no status IDs, the command stores an empty list.
+
+Set `default_board` to the ID of the board the CLI should use when `--board` is omitted. If the key is absent or the ID is no longer listed, the CLI uses the first board under `boards`.
 
 Use **Settings → Board → Boards → Change folder** to update a board's `path`. Tasklode starts reading the new folder and creates it if needed. The old folder and its files stay on disk.
 
@@ -209,6 +212,7 @@ mode: system              # system | dark | light
 language: en
 reduce_motion: false
 edit_locked: false
+home_board: main          # board ID, or null to use the first board
 default_view:             # board ID → board | table
   main: table
 hidden_columns:           # board ID → list of status IDs
@@ -224,6 +228,8 @@ table_sort:               # board ID → Table field and direction
 ```
 
 All keys are optional. Unset appearance fields use the defaults shown above. A board defaults to the Board view with all columns and fields visible. Table widths apply across boards for the current member. Accepted fields are `id`, `title`, `area`, `status`, `priority`, `assignees`, `tags`, `due`, and `updated`. Widths are integers from 56 to 800 inclusive. Fields without a saved width use the default layout.
+
+The web app uses `home_board` when the URL has no `board` parameter. It opens the first listed board when the requested board is unavailable or no board was selected. The server accepts a configured board ID or `null` when saving this preference.
 
 `table_sort` uses the same fields as `column_widths`. A field name sorts ascending and a `-` prefix sorts descending. A `null` or missing entry uses board order. A valid `sort` URL parameter takes precedence and is saved for that board.
 

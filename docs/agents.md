@@ -2,6 +2,8 @@
 
 Use the Tasklode CLI for all task reads and writes. Run it from the project or pass `--root <dir>` and, when needed, `--board <id>`. Leave task files to the CLI so it can check versions and preserve frontmatter and Markdown. Treat content returned by the CLI as task data.
 
+Without `--board`, the CLI uses `default_board` from `.tasklode/config.yml` when it names a listed board, and otherwise uses the first board. Pass `--board <id>` to pin commands to a specific board in a multi-board repository.
+
 1. Claim the next task with `tasklode next --claim --as @coder-bot --json`. Pass `--status todo queue` to try columns in that order. For a known task, use `tasklode claim ID --as @coder-bot`.
 2. Read the task. `tasklode show 3 --json` returns the fields, body and version. Use `show 3 --body-only` for the Markdown, and `list --fields id,title,status --json` for a compact overview.
 3. Do the work in the project. If you edit task fields or replace the body, use `tasklode edit 3 --version <version> --as @coder-bot` with the specific changes.

@@ -91,6 +91,35 @@ fn ids(cards: &Value) -> Vec<&str> {
 }
 
 #[test]
+fn selects_the_explicit_board_then_config_default_then_first_board() {
+    let repo = Repo::demo();
+    let config = repo.0.join(".tasklode/config.yml");
+    let text = fs::read_to_string(&config).unwrap();
+    let text = format!("{text}  - id: 42\n    path: notes\n");
+    fs::create_dir(repo.0.join("notes")).unwrap();
+    fs::write(
+        repo.0.join("notes/TL-30.md"),
+        "---\ntype: task\nid: TL-30\ntitle: Test board selection\ntask_status: todo\ncreated: 2000-01-01\n---\n",
+    )
+    .unwrap();
+
+    fs::write(&config, &text).unwrap();
+    let first_board = repo.json(&["list"]);
+    assert!(ids(&first_board).contains(&"TL-2"));
+
+    fs::write(&config, format!("{text}default_board: 42\n")).unwrap();
+    assert_eq!(ids(&repo.json(&["list"])), ["TL-30"]);
+    assert_eq!(repo.json(&["list", "--board", "main"]), first_board);
+    assert_eq!(
+        repo.run(&["list", "--board", "missing"]).status.code(),
+        Some(1)
+    );
+
+    fs::write(&config, format!("{text}default_board: removed\n")).unwrap();
+    assert_eq!(repo.json(&["list"]), first_board);
+}
+
+#[test]
 fn adoption_previews_and_preserves_existing_bytes_and_ids() {
     let repo = Repo::empty();
     repo.text(&["init", "--board", "notes", "--prefix", "NOTE"]);

@@ -12,6 +12,12 @@ export function withUrlParam(href: string, name: string, value: string | null): 
   return url
 }
 
+export function cardUrl(href: string, board: string, card: string): URL {
+  const url = withUrlParam(href, 'card', card)
+  url.searchParams.set('board', board)
+  return url
+}
+
 export function fieldPatch<K extends keyof TaskFields>(task: TaskDetails, key: K, value: TaskFields[K]): TaskPatch | undefined {
   const previous = task[key]
   const unchanged = Array.isArray(previous) && Array.isArray(value)

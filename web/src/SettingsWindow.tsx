@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { changePerson, getAbout } from './api.ts'
-import type { BoardUser, Preferences } from './api.ts'
+import type { BoardSummary, BoardUser, Preferences } from './api.ts'
 import type { usePreferences } from './preferences.ts'
 import { CloseIcon } from './icons.tsx'
 import { MemberForm } from './PeopleManager.tsx'
@@ -133,15 +133,19 @@ export function AppearanceSettings({ prefs, disabled, onChange }: {
   )
 }
 
-export function ProfileSettings({ profile, users, disabled, onSaved }: {
+export function ProfileSettings({ profile, users, boards, disabled, preferencesDisabled, onSaved }: {
   profile: ReturnType<typeof usePreferences>
   users: BoardUser[]
+  boards: BoardSummary[]
   disabled: boolean
+  preferencesDisabled: boolean
   onSaved: () => void
 }) {
   const [action, setAction] = useState<'add' | 'email'>()
   const user = users.find(({ id }) => id === profile.identity?.user)
   const source = profile.identity?.source
+  const homeBoard = profile.prefs.home_board ?? ''
+  const missingHomeBoard = homeBoard !== '' && !boards.some(({ id }) => id === homeBoard)
   return (
     <>
       {profile.identity ? <dl className="settings-facts">
@@ -162,6 +166,15 @@ export function ProfileSettings({ profile, users, disabled, onSaved }: {
         <button type="button" disabled={disabled || !user} onClick={() => setAction('email')}>{t('settings.setEmail')}</button>
         <button type="button" disabled={disabled} onClick={() => setAction('add')}>{t('settings.addYourself')}</button>
       </div>
+      <label className="editor-field settings-profile-pick">
+        {t('settings.homeBoard')}
+        <select value={homeBoard} disabled={preferencesDisabled || (boards.length === 0 && !missingHomeBoard)}
+          onChange={(event) => profile.change({ home_board: event.target.value || null })}>
+          <option value="">{t('settings.firstBoard')}</option>
+          {missingHomeBoard && <option value={homeBoard} disabled>{t('settings.unavailableHomeBoard', { id: homeBoard })}</option>}
+          {boards.map(({ id }) => <option key={id} value={id}>{id}</option>)}
+        </select>
+      </label>
       {action === 'add' && <MemberForm disabled={disabled} onClose={() => setAction(undefined)}
         onSaved={(id) => {
           profile.chooseBrowser(id)
