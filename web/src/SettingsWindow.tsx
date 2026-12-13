@@ -129,6 +129,30 @@ export function AppearanceSettings({ prefs, disabled, onChange }: {
         <input type="checkbox" checked={prefs.reduce_motion === true}
           onChange={(event) => onChange({ reduce_motion: event.target.checked })} />
       </label>
+      <label className="settings-option">{t('settings.cardOpen')}
+        <select value={prefs.card_open ?? 'double_click'} onChange={(event) => {
+          onChange({ card_open: event.target.value === 'single_click' ? 'single_click' : 'double_click' })
+        }}>
+          <option value="double_click">{t('settings.cardOpenDoubleClick')}</option>
+          <option value="single_click">{t('settings.cardOpenSingleClick')}</option>
+        </select>
+      </label>
+      <label className="settings-option">
+        <span>{t('settings.shortcuts')}<small>{t('settings.shortcutsHelp')}</small></span>
+        <input type="checkbox" checked={prefs.shortcuts_enabled !== false}
+          onChange={(event) => onChange({ shortcuts_enabled: event.target.checked })} />
+      </label>
+      <label className="settings-option">
+        <span>{t('settings.activityDisplay')}<small>{t('settings.activityDisplayHelp')}</small></span>
+        <select value={prefs.activity_display ?? 'highlight_and_label'} onChange={(event) => {
+          const value = event.target.value
+          onChange({ activity_display: value === 'label' || value === 'off' ? value : 'highlight_and_label' })
+        }}>
+          <option value="highlight_and_label">{t('settings.activityHighlightAndLabel')}</option>
+          <option value="label">{t('settings.activityLabelOnly')}</option>
+          <option value="off">{t('settings.activityOff')}</option>
+        </select>
+      </label>
     </fieldset>
   )
 }

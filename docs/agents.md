@@ -11,7 +11,7 @@ Without `--board`, the CLI uses `default_board` from `.tasklode/config.yml` when
 
 Every task ID argument accepts `3`, `'#3'` or `TL-3` for the default prefix. Use the full ID from CLI output for references. With `--json`, parse stdout as one JSON value and read diagnostics on stderr. Exit `0` means success, `1` means an invalid or refused operation (including `next` with no task), `2` means invalid CLI syntax or an existing config during `init`, and `3` means a file or claim conflict. Choose another task if a claim returns `3`. For other conflicts, read the task again and review the change before retrying.
 
-Card fields, Table columns, and the task ID display in **View** are [personal web preferences](task-format.md#8-preferencesidyml). Read task files or CLI output for the full task record.
+Card fields, Table columns, and the task ID display in **View** are [personal web preferences](task-format.md#8-preferencesidyml). **Settings → Appearance** also stores personal choices for opening cards, using app shortcuts, and showing card activity. Read task files or CLI output for the full task record.
 
 Use your registered `@user` from `users.yml` with `--as` for writes. Tasklode records it as `updated_by` when it timestamps a task change and uses it as the author of notes. The project maintainer can register the ID with `tasklode user add @coder-bot --kind agent`.
 

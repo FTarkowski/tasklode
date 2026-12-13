@@ -217,6 +217,9 @@ theme: tasklode           # tasklode | github
 mode: system              # system | dark | light
 language: en
 reduce_motion: false
+card_open: double_click      # double_click | single_click
+shortcuts_enabled: true     # true | false
+activity_display: highlight_and_label # highlight_and_label | label | off
 edit_locked: false
 home_board: main          # board ID, or null to use the first board
 default_view:             # board ID → board | table
@@ -237,6 +240,8 @@ table_sort:               # board ID → Table field and direction
 ```
 
 All keys are optional. Unset appearance fields use the defaults shown above. A board defaults to the Board view with all status columns visible. Table widths apply across boards for the current member. Accepted fields are `id`, `title`, `area`, `status`, `priority`, `assignees`, `tags`, `due`, and `updated`. Widths are integers from 56 to 800 inclusive. Fields without a saved width use the default layout.
+
+Set `card_open` in **Settings → Appearance** to choose how pointer clicks open Board cards and Table rows. Keyboard activation and touch taps work in both modes. Set `shortcuts_enabled` to `false` to disable `/` for the filter and Ctrl/Cmd+C/V for copying and pasting cards. Keyboard navigation and menu actions remain available. Set `activity_display` to `label` to show recent external changes on Board cards with a label alone, or `off` to hide the activity. The default shows a label and a brief outline, subject to reduced motion.
 
 The web app uses `home_board` when the URL has no `board` parameter. It opens the first listed board when the requested board is unavailable or no board was selected. The server accepts a configured board ID or `null` when saving this preference.
 

@@ -989,6 +989,10 @@ button.danger-action {
     content: '';
   }
 
+  .columns:not([data-activity-highlight]) .card-activity::before {
+    visibility: hidden;
+  }
+
   @keyframes card-activity-highlight-out {
     from { opacity: 1; }
     to { opacity: 0; }

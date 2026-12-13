@@ -52,7 +52,7 @@ The right side of the top bar holds the Git indicator, edit padlock, invalid-fil
 
 The visible board refreshes when task files, board settings, or users change on disk. Updates wait until a drag or save finishes. The board stays on screen and keeps its filter, hidden columns, selection, and scroll position. Background tabs pause updates and resume when visible. If the connection drops, the top bar shows **Offline** while Tasklode retries.
 
-When an existing card's file version changes between loads of the same board, a short accent outline draws attention to it. The bottom-right of its metadata row shows `@member · just now` when the update includes attribution, or `changed on disk` otherwise. The label fades out after about a minute. Changes by the current browser user are excluded. Both the system reduced-motion setting and the **Reduce motion** preference show the label without animation and remove it when it expires.
+By default, when an existing Board card's file version changes between loads of the same board, a short accent outline draws attention to it. The bottom-right of its metadata row shows `@member · just now` when the update includes attribution, or `changed on disk` otherwise. The label fades out after about a minute. Changes by the current browser user are excluded. Set **Card activity** to **Label only** to hide the outline or **Off** to hide both. Both the system reduced-motion setting and the **Reduce motion** preference show the label without animation when activity is enabled and remove it when it expires.
 
 ### Column controls
 
@@ -76,7 +76,7 @@ The gear opens a centered window up to 960 × 680 px with a 24 px margin and a l
 The URL records the open section in `?settings=profile|appearance|members|board|git|about`.
 
 - **Profile** shows the current member and whether Git email or the browser selection provided it. Pick a browser fallback, set a member's Git email, or add yourself to the registry. **Home board** chooses which board opens when the URL has no `board` parameter. Choose **First board** to use the list order. A link or preference pointing to a missing board also opens the first board.
-- **Appearance** controls theme, light/dark mode, English, and reduced motion. The reduced-motion preference disables the priority ripple and non-essential animations even when the OS permits motion.
+- **Appearance** controls theme, light/dark mode, English, and reduced motion. The reduced-motion preference disables the priority ripple and non-essential animations even when the OS permits motion. **Open cards with** chooses single-click or double-click for Board cards and Table rows. **Keyboard shortcuts** controls `/` and card copy and paste shortcuts. **Card activity** controls how Board cards show recent external changes.
 - **Members** shows the ID, name, email, kind, and task count across all boards, including archived tasks. Search by ID, name or email and filter humans or agents. Add or edit a member in the side form. Change ID updates assignments. Remove asks before clearing them. The task-count link closes settings and filters the current board with `assignee:@id`. **Manage members…** at the bottom of the assignee picker opens this section.
 - **Board** edits shared boards, columns, priorities, areas, and the ID prefix. Priority rename and removal update task assignments. Deleting a column requires that no task uses it.
   - **Boards** shows each board's ID, repository-relative folder, and task count, including archived tasks. **CLI default** marks the board used without `--board`. Set `default_board` in `.tasklode/config.yml` to choose that board. Use **Add board** to choose an ID and folder. Use the row menu to rename the ID, **Change folder**, or remove the board. Adding a board or changing its folder creates the selected folder if needed. Changing folders leaves existing files in place. The removal dialog confirms that the folder and files stay on disk. A comment inside the boards list can block a change that would drop it.
@@ -94,7 +94,7 @@ The board card's **⋯** button has a transparent background and a visible keybo
 
 **Copy file** remembers the source card in the current Board view. **Paste file** in a column's menu creates a new Markdown file in the board folder and gives it that column's status and a fresh ID. The title ends in ` - Copy`, then ` - Copy (2)` and so on when the destination already has the previous title. Each paste copies the current source body, tags, assignees and other task data. The copy starts with a new creation date and no rank. If a member is active, the copy records them as the author of the update.
 
-**Ctrl+C** copies the selected card. **Ctrl+V** pastes into the column under the pointer or the focused column. Text selections and text fields keep their usual clipboard shortcuts.
+When **Keyboard shortcuts** is enabled, **Ctrl/Cmd+C** copies the selected card and **Ctrl/Cmd+V** pastes into the column under the pointer or the focused column. Text selections and text fields keep their usual clipboard shortcuts.
 
 ### Moving cards
 
@@ -106,7 +106,7 @@ The padlock in the top bar locks editing for this profile: no dragging, no addin
 
 ### Filter bar
 
-An input beside **View** under the view tabs filters both views (press `/` to focus, `Esc` to clear). Free words match ID, task number, title, area, tags and assignees; fields narrow it down: `tag:ui`, `assignee:@anna`, `priority:high`, `status:review`, `area:platform`, `due:overdue`, `due:none`; a leading `-` negates (`-tag:ui`); values with spaces go in quotes. The query is kept in the URL (`?q=`), so a filtered board can be shared as a link.
+An input beside **View** under the view tabs filters both views. With **Keyboard shortcuts** enabled, press `/` to focus it. Press `Esc` in the focused input to clear it. Free words match ID, task number, title, area, tags and assignees; fields narrow it down: `tag:ui`, `assignee:@anna`, `priority:high`, `status:review`, `area:platform`, `due:overdue`, `due:none`; a leading `-` negates (`-tag:ui`); values with spaces go in quotes. The query is kept in the URL (`?q=`), so a filtered board can be shared as a link.
 
 An unquoted `#3` or `TL-3` matches the task number or full ID exactly, regardless of case.
 
@@ -120,7 +120,7 @@ Table lists one row per task, including tasks in columns hidden from Board. By d
 
 Drag the right edge of a table header to resize its column. With the resize handle focused, Left and Right adjust the width. Double-click the handle or press Enter to fit the header and the rows matching the current filter. Widths range from 56 to 800 CSS pixels and follow the current member across boards. With no member, the browser remembers them locally.
 
-Click a row to select it and double-click or press Enter to open the edit window. One tap opens it on touch. Up and Down move the selection. Live updates retain the selected task by ID while it remains visible and keep the current sort.
+By default, click a row to select it and double-click to open the edit window. Choose **Single-click** to select and open it with one click. Enter or a touch tap opens the row in either mode. Up and Down move the selection. Live updates retain the selected task by ID while it remains visible and keep the current sort.
 
 Select a column header to sort ascending, descending, then return to board order (column order, then rank). Status uses column order and priority uses the configured priority order. When sorting by **Area**, **Due**, or **Updated**, empty values stay last in both directions. Ties keep board order.
 
@@ -132,7 +132,7 @@ When the board has archived tasks, **Archived** beside the view tabs shows their
 
 ### Edit window
 
-Click a card once to select and focus it. Click empty board space to clear the selection. Double-click a card or press Enter while it has focus to open the edit window. On touch, tap once to open it and press and hold to drag.
+By default, click a card once to select and focus it and double-click to open the edit window. Choose **Single-click** to select and open it with one click. Click empty board space to clear the selection. Press Enter while a card has focus to open it in either mode. On touch, tap once to open it and press and hold to drag.
 
 The centered modal has a dimmed backdrop and a header with the ID, file path, and **⋯ Card actions**. The title spans the top. Below it, the Markdown body sits to the left of the task fields (status, priority, assignees, tags, due date, and timestamps). On screens narrower than 600 px, the window fills the screen and the fields come before the body.
 

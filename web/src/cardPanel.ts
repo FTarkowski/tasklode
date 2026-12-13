@@ -1,8 +1,8 @@
-import type { TaskDetails, TaskFields, TaskPatch } from './api.ts'
+import type { CardOpen, TaskDetails, TaskFields, TaskPatch } from './api.ts'
 
-export function opensCard(clickCount: number, pointerType: string, coarsePointer: boolean, sameCard: boolean): boolean {
+export function opensCard(clickCount: number, pointerType: string, coarsePointer: boolean, sameCard: boolean, cardOpen: CardOpen = 'double_click'): boolean {
   if (clickCount === 0 || pointerType === 'touch' || (pointerType !== 'mouse' && coarsePointer)) return true
-  return clickCount === 2 && sameCard
+  return cardOpen === 'single_click' || (clickCount === 2 && sameCard)
 }
 
 export function withUrlParam(href: string, name: string, value: string | null): URL {

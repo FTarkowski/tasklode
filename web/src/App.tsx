@@ -111,6 +111,7 @@ export default function App() {
   const profile = usePreferences(gitRefresh, snapshot?.fingerprint, readOnly)
   const personal = Boolean(profile.identity?.user)
   const { prefs } = profile
+  const shortcutsEnabled = prefs.shortcuts_enabled !== false
   const canSelectBoard = preferredBoardId !== null || profile.ready || Boolean(profile.error)
   const homeBoard = preferredBoardId === null && profile.ready ? prefs.home_board : undefined
 
@@ -276,6 +277,13 @@ export default function App() {
       if (section) setSettings(section)
     }
 
+    window.addEventListener('popstate', syncUrl)
+    return () => window.removeEventListener('popstate', syncUrl)
+  }, [])
+
+  useEffect(() => {
+    if (!shortcutsEnabled) return
+
     function focusFilter(event: KeyboardEvent) {
       if (event.key !== '/' || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return
       const target = event.target
@@ -288,12 +296,8 @@ export default function App() {
     }
 
     window.addEventListener('keydown', focusFilter)
-    window.addEventListener('popstate', syncUrl)
-    return () => {
-      window.removeEventListener('keydown', focusFilter)
-      window.removeEventListener('popstate', syncUrl)
-    }
-  }, [])
+    return () => window.removeEventListener('keydown', focusFilter)
+  }, [shortcutsEnabled])
 
   useLayoutEffect(() => {
     const previous = previouslyOpen.current
@@ -550,7 +554,7 @@ export default function App() {
             ref={filterRef}
             type="search"
             aria-label={t('filter.label')}
-            aria-keyshortcuts="/"
+            aria-keyshortcuts={shortcutsEnabled ? '/' : undefined}
             placeholder={t('filter.label')}
             spellCheck={false}
             value={query}
@@ -606,6 +610,9 @@ export default function App() {
                 hidden={hidden}
                 cardFields={cardFields}
                 idDisplay={prefs.task_id_display}
+                cardOpen={prefs.card_open}
+                shortcutsEnabled={shortcutsEnabled}
+                activityDisplay={prefs.activity_display}
                 highlightedId={highlightedId}
                 activity={snapshot?.activity}
                 currentUser={profile.identity?.user}
@@ -629,6 +636,7 @@ export default function App() {
                 sort={sort}
                 fields={visibleTableColumns(tableOrder, hiddenFields)}
                 idDisplay={prefs.task_id_display}
+                cardOpen={prefs.card_open}
                 columnWidths={prefs.column_widths}
                 highlightedId={highlightedId}
                 onResize={profile.ready ? (field, width) => profile.change({ column_widths: { [field]: width } }) : undefined}

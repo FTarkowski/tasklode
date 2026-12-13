@@ -38,6 +38,13 @@ equal(opensCard(1, '', true, false), true)
 equal(opensCard(1, 'mouse', true, true), false)
 equal(opensCard(2, 'mouse', false, true), true)
 equal(opensCard(2, 'mouse', false, false), false)
+equal(opensCard(1, 'mouse', false, false, 'double_click'), false)
+equal(opensCard(1, 'mouse', true, false, 'single_click'), true)
+equal(opensCard(2, 'mouse', false, false, 'single_click'), true)
+equal(opensCard(1, 'pen', false, false, 'single_click'), true)
+equal(opensCard(0, 'mouse', false, false, 'single_click'), true)
+equal(opensCard(1, 'touch', false, false, 'single_click'), true)
+equal(opensCard(1, '', true, false, 'single_click'), true)
 
 const draft = editDraft(task, null, 'body', 'Local edit')
 const external = { ...task, body: 'External edit', version: '789def' }
@@ -45,4 +52,4 @@ equal(editDraft(external, draft, 'title', 'Local title'), { base: task, body: 'L
 equal(draft && bodyPatch(draft.base, draft.body ?? ''), { version: task.version, body: 'Local edit' })
 equal(editDraft(external, draft, 'body', '\nLine\n'), null)
 
-console.log('Card panel checks passed (24 assertions).')
+console.log('Card panel checks passed (31 assertions).')

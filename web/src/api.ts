@@ -286,11 +286,17 @@ export interface Identity {
   source: 'git' | 'browser' | null
 }
 
+export type CardOpen = 'double_click' | 'single_click'
+export type ActivityDisplay = 'highlight_and_label' | 'label' | 'off'
+
 export interface Preferences {
   theme?: 'tasklode' | 'github'
   mode?: 'system' | 'dark' | 'light'
   language?: 'en'
   reduce_motion?: boolean
+  card_open?: CardOpen
+  shortcuts_enabled?: boolean
+  activity_display?: ActivityDisplay
   edit_locked?: boolean
   home_board?: string | null
   default_view?: Record<string, 'board' | 'table'>

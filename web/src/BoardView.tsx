@@ -2,7 +2,7 @@ import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState 
 import { DragDropProvider, DragOverlay, useDroppable } from '@dnd-kit/react'
 import { useSortable } from '@dnd-kit/react/sortable'
 import { archiveColumn, archiveTask, copyTask, deleteStatus, moveStatus, openTaskFile } from './api.ts'
-import type { Board, BoardColumn as Column, Card, CardMove, MoveDirection } from './api.ts'
+import type { ActivityDisplay, Board, BoardColumn as Column, Card, CardMove, CardOpen, MoveDirection } from './api.ts'
 import ActionMenu from './ActionMenu.tsx'
 import { displayTaskId, formatUpdated, localDate } from './cardDisplay.ts'
 import { dropSlot, resolveCardMove } from './cardMove.ts'
@@ -421,13 +421,17 @@ function BoardColumn({
 }
 
 export default function BoardView({
-  board, query, hidden, cardFields, idDisplay, highlightedId, activity, currentUser, locked, dragDisabled, onDragChange, onSaved, onHide, onMove, onOpenCard, removalFocus,
+  board, query, hidden, cardFields, idDisplay, cardOpen, shortcutsEnabled, activityDisplay = 'highlight_and_label',
+  highlightedId, activity, currentUser, locked, dragDisabled, onDragChange, onSaved, onHide, onMove, onOpenCard, removalFocus,
 }: {
   board: Board
   query: string
   hidden: string[]
   cardFields: CardField[]
   idDisplay?: TaskIdDisplay
+  cardOpen?: CardOpen
+  shortcutsEnabled: boolean
+  activityDisplay?: ActivityDisplay
   highlightedId?: string
   activity?: ReadonlyMap<string, CardActivity>
   currentUser?: string | null
@@ -514,7 +518,7 @@ export default function BoardView({
   useEffect(() => {
     function clipboardShortcut(event: KeyboardEvent) {
       if (event.key === 'Tab') hoveredColumn.current = undefined
-      if (event.defaultPrevented || event.repeat || !(event.ctrlKey || event.metaKey) ||
+      if (!shortcutsEnabled || event.defaultPrevented || event.repeat || !(event.ctrlKey || event.metaKey) ||
         event.altKey || event.shiftKey || preview || !(event.target instanceof Element) ||
         event.target.closest('input, textarea, select, [contenteditable], dialog, [popover]') ||
         document.querySelector('dialog[open], [popover]:popover-open') ||
@@ -544,7 +548,7 @@ export default function BoardView({
     if (!canOpenCard(clickCount > 0)) return
 
     const coarsePointer = matchMedia('(pointer: coarse)').matches
-    const open = opensCard(clickCount, pointerType.current, coarsePointer, firstClick.current === id)
+    const open = opensCard(clickCount, pointerType.current, coarsePointer, firstClick.current === id, cardOpen)
     firstClick.current = !open && clickCount === 1 ? id : null
     setSelectedId(id)
     element.focus({ preventScroll: true })
@@ -559,6 +563,7 @@ export default function BoardView({
       }}
     >
       <div className="columns" ref={boardRef} role="region" aria-label={t('board.columns', { id: board.id })}
+        data-activity-highlight={activityDisplay === 'highlight_and_label' || undefined}
         tabIndex={-1} data-dragging={preview !== null} onScrollCapture={updateAfterScroll}
         onPointerMove={(event) => {
           if (event.target instanceof Element) {
@@ -589,7 +594,7 @@ export default function BoardView({
             today={today}
             presentation={presentation}
             highlightedId={highlightedId}
-            activity={activity}
+            activity={activityDisplay === 'off' ? undefined : activity}
             currentUser={currentUser}
             selectedId={selectedId}
             locked={locked}

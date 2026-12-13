@@ -54,6 +54,12 @@ pub struct Preferences {
     #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "present")]
     pub reduce_motion: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "present")]
+    pub card_open: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "present")]
+    pub shortcuts_enabled: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "present")]
+    pub activity_display: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "present")]
     pub edit_locked: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "present")]
     pub home_board: Option<Option<String>>,
@@ -104,6 +110,12 @@ impl Preferences {
             ("theme", self.theme, &mut current.theme),
             ("mode", self.mode, &mut current.mode),
             ("language", self.language, &mut current.language),
+            ("card_open", self.card_open, &mut current.card_open),
+            (
+                "activity_display",
+                self.activity_display,
+                &mut current.activity_display,
+            ),
             (
                 "task_id_display",
                 self.task_id_display,
@@ -122,6 +134,11 @@ impl Preferences {
                 &mut current.reduce_motion,
             ),
             ("edit_locked", self.edit_locked, &mut current.edit_locked),
+            (
+                "shortcuts_enabled",
+                self.shortcuts_enabled,
+                &mut current.shortcuts_enabled,
+            ),
         ] {
             if let Some(value) = value {
                 set(key, value.to_string())?;
@@ -210,6 +227,16 @@ impl Preferences {
         allowed("mode", self.mode.as_deref(), &["system", "dark", "light"])?;
         allowed("language", self.language.as_deref(), &["en"])?;
         allowed(
+            "card_open",
+            self.card_open.as_deref(),
+            &["double_click", "single_click"],
+        )?;
+        allowed(
+            "activity_display",
+            self.activity_display.as_deref(),
+            &["highlight_and_label", "label", "off"],
+        )?;
+        allowed(
             "task_id_display",
             self.task_id_display.as_deref(),
             &["short", "full"],
@@ -287,6 +314,9 @@ impl Preferences {
             mode: string("mode")?,
             language: string("language")?,
             reduce_motion: boolean("reduce_motion")?,
+            card_open: string("card_open")?,
+            shortcuts_enabled: boolean("shortcuts_enabled")?,
+            activity_display: string("activity_display")?,
             edit_locked: boolean("edit_locked")?,
             home_board: match get("home_board") {
                 Some(Yaml::Value(Scalar::Null)) => Some(None),
@@ -417,6 +447,63 @@ fn read(path: &Path) -> Result<Option<String>, WriteError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn interaction_preferences_round_trip_and_merge() {
+        let root = crate::tempdir::Dir::new();
+        let path = preference_path(&root.0, "@sample").unwrap();
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let initial = "# personal\r\ncard_open: double_click # pointer\r\nunknown: [one, two]\r\n";
+        fs::write(&path, initial).unwrap();
+        let patch: Preferences = serde_json::from_str(
+            r#"{"card_open":"single_click","shortcuts_enabled":false,"activity_display":"label"}"#,
+        )
+        .unwrap();
+        let saved = patch.save(&root.0, "@sample").unwrap();
+        assert_eq!(Preferences::load(&root.0, "@sample").unwrap(), saved);
+        assert_eq!(
+            serde_json::to_value(&saved).unwrap(),
+            serde_json::json!({
+                "card_open": "single_click", "shortcuts_enabled": false, "activity_display": "label"
+            }),
+        );
+        let expected = "# personal\r\ncard_open: single_click # pointer\r\nunknown: [one, two]\r\nactivity_display: label\r\nshortcuts_enabled: false\r\n";
+        assert_eq!(fs::read_to_string(&path).unwrap(), expected);
+
+        for request in [
+            r#"{"card_open":"hover"}"#,
+            r#"{"activity_display":"blink"}"#,
+        ] {
+            let patch: Preferences = serde_json::from_str(request).unwrap();
+            assert!(matches!(
+                patch.save(&root.0, "@sample"),
+                Err(WriteError::Invalid(_))
+            ));
+        }
+        for request in [
+            r#"{"card_open":null}"#,
+            r#"{"shortcuts_enabled":"false"}"#,
+            r#"{"activity_display":false}"#,
+        ] {
+            assert!(serde_json::from_str::<Preferences>(request).is_err());
+        }
+        for yaml in [
+            "card_open: hover",
+            "shortcuts_enabled: \"false\"",
+            "activity_display: blink",
+        ] {
+            assert!(Preferences::parse(yaml).is_err());
+        }
+        assert_eq!(fs::read_to_string(&path).unwrap(), expected);
+
+        let patch: Preferences = serde_json::from_str(r#"{"activity_display":"off"}"#).unwrap();
+        let updated = patch.save(&root.0, "@sample").unwrap();
+        assert_eq!(Preferences::load(&root.0, "@sample").unwrap(), updated);
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            expected.replace("activity_display: label", "activity_display: \"off\"")
+        );
+    }
 
     #[test]
     fn field_preferences_round_trip_in_order_and_reject_invalid_patches() {

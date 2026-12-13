@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
-import type { Board } from './api.ts'
+import type { Board, CardOpen } from './api.ts'
 import { clampColumnWidth, defaultColumnWidths, maxColumnWidth, minColumnWidth } from './columnWidths.ts'
 import type { ColumnWidths } from './columnWidths.ts'
 import { displayTaskId, formatUpdated, localDate } from './cardDisplay.ts'
@@ -16,12 +16,13 @@ import { t } from './i18n/index.ts'
 import { pinnedTableColumns } from './viewFields.ts'
 import type { TaskIdDisplay } from './viewFields.ts'
 
-export default function TableView({ board, query, sort, fields, idDisplay, columnWidths, highlightedId, onResize, onSortChange, onClearFilter, onOpenCard }: {
+export default function TableView({ board, query, sort, fields, idDisplay, cardOpen, columnWidths, highlightedId, onResize, onSortChange, onClearFilter, onOpenCard }: {
   board: Board
   query: string
   sort: TableSort
   fields: TableField[]
   idDisplay?: TaskIdDisplay
+  cardOpen?: CardOpen
   columnWidths?: ColumnWidths
   highlightedId?: string
   onResize?: (field: TableField, width: number) => void
@@ -183,7 +184,7 @@ export default function TableView({ board, query, sort, fields, idDisplay, colum
                 className={highlightedId === card.id ? 'highlighted-card' : undefined}
                 aria-selected={selectedId === card.id}
                 onClick={(event) => {
-                  const open = opensCard(event.detail, pointerType.current, matchMedia('(pointer: coarse)').matches, firstClick.current === card.id)
+                  const open = opensCard(event.detail, pointerType.current, matchMedia('(pointer: coarse)').matches, firstClick.current === card.id, cardOpen)
                   firstClick.current = !open && event.detail === 1 ? card.id : null
                   setSelectedId(card.id)
                   event.currentTarget.querySelector('button')?.focus({ preventScroll: true })
