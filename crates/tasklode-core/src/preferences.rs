@@ -16,6 +16,18 @@ use crate::{
     users::valid_id,
 };
 
+const TABLE_FIELDS: &[&str] = &[
+    "id",
+    "title",
+    "area",
+    "status",
+    "priority",
+    "assignees",
+    "tags",
+    "due",
+    "updated",
+];
+
 #[derive(Debug, Default, PartialEq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Preferences {
@@ -37,6 +49,8 @@ pub struct Preferences {
     pub hidden_fields: BTreeMap<String, Vec<String>>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub column_widths: BTreeMap<String, u16>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub table_sort: BTreeMap<String, Option<String>>,
 }
 
 impl Preferences {
@@ -118,6 +132,16 @@ impl Preferences {
                 render_map(&current.column_widths, u16::to_string),
             )?;
         }
+        if !self.table_sort.is_empty() {
+            current.table_sort.extend(self.table_sort);
+            set(
+                "table_sort",
+                render_map(&current.table_sort, |sort| match sort {
+                    Some(sort) => quote(sort),
+                    None => "null".into(),
+                }),
+            )?;
+        }
         if text != before.as_deref().unwrap_or("") {
             let dir = path.parent().expect("preferences directory");
             fs::create_dir_all(dir).map_err(|error| settings_error(dir, &error))?;
@@ -144,22 +168,17 @@ impl Preferences {
             allowed("default_view", Some(view), &["board", "table"])?;
         }
         for (field, width) in &self.column_widths {
-            if ![
-                "id",
-                "title",
-                "area",
-                "status",
-                "priority",
-                "assignees",
-                "tags",
-                "due",
-                "updated",
-            ]
-            .contains(&field.as_str())
-                || !(56..=800).contains(width)
-            {
+            if !TABLE_FIELDS.contains(&field.as_str()) || !(56..=800).contains(width) {
                 return Err(WriteError::Invalid(
                     "column_widths must map table fields to integer widths from 56 to 800 pixels"
+                        .into(),
+                ));
+            }
+        }
+        for sort in self.table_sort.values().flatten() {
+            if !TABLE_FIELDS.contains(&sort.strip_prefix('-').unwrap_or(sort)) {
+                return Err(WriteError::Invalid(
+                    "table_sort must map board IDs to table fields, optionally prefixed with '-', or null"
                         .into(),
                 ));
             }
@@ -203,6 +222,11 @@ impl Preferences {
                 _ => None,
             })
             .ok_or_else(|| invalid("column_widths"))?,
+            table_sort: parse_map(get("table_sort"), |value| match value {
+                Yaml::Value(Scalar::Null) => Some(None),
+                _ => yaml_string(value).map(Some),
+            })
+            .ok_or_else(|| invalid("table_sort"))?,
         };
         prefs.validate()?;
         Ok(prefs)
@@ -371,6 +395,43 @@ mod tests {
         assert_eq!(
             fs::read_to_string(&path).unwrap(),
             "# personal\r\ncolumn_widths: {tags: 56, title: 240} # pixels\r\nunknown: [one, two]\r\n"
+        );
+    }
+
+    #[test]
+    fn table_sort_patches_merge_and_preserve_other_preferences() {
+        let root = crate::tempdir::Dir::new();
+        let path = preference_path(&root.0, "@sample").unwrap();
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(
+            &path,
+            "# personal\r\ntheme: github\r\ntable_sort: {main: title} # sort\r\nunknown: [one, two]\r\n",
+        )
+        .unwrap();
+
+        let patch = |board: &str, sort: Option<&str>| Preferences {
+            table_sort: BTreeMap::from([(board.into(), sort.map(str::to_owned))]),
+            ..Preferences::default()
+        };
+        patch("other", Some("-due"))
+            .save(&root.0, "@sample")
+            .unwrap();
+        let saved = patch("main", None).save(&root.0, "@sample").unwrap();
+        assert_eq!(
+            saved.table_sort,
+            BTreeMap::from([("main".into(), None), ("other".into(), Some("-due".into()))])
+        );
+        assert_eq!(Preferences::load(&root.0, "@sample").unwrap(), saved);
+        assert!(
+            patch("main", Some("--title"))
+                .save(&root.0, "@sample")
+                .is_err()
+        );
+        assert!(Preferences::parse("table_sort: {main: false}").is_err());
+        assert!(Preferences::parse("table_sort: {main: unknown}").is_err());
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            "# personal\r\ntheme: github\r\ntable_sort: {main: null, other: \"-due\"} # sort\r\nunknown: [one, two]\r\n"
         );
     }
 }

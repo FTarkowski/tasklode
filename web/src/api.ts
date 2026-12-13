@@ -1,6 +1,7 @@
 import { t } from './i18n/index.ts'
 import type { ColumnWidths } from './columnWidths.ts'
 import type { LocalCardChange } from './liveReload.ts'
+import type { TableSort } from './tableSort.ts'
 
 export interface BoardSummary {
   id: string
@@ -286,6 +287,7 @@ export interface Preferences {
   hidden_columns?: Record<string, string[]>
   hidden_fields?: Record<string, string[]>
   column_widths?: ColumnWidths
+  table_sort?: Record<string, TableSort>
 }
 
 function profileQuery(browser: string | null, user?: string) {

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import type { BoardColumn, Card } from './api.ts'
 import { formatUpdated, taskNumber } from './cardDisplay.ts'
 import { clampColumnWidth, readColumnWidths } from './columnWidths.ts'
-import { nextTableSort, parseTableSort, sortTableCards } from './tableSort.ts'
+import { nextTableSort, parseTableSort, resolveTableSort, sortTableCards } from './tableSort.ts'
 import type { TableSort } from './tableSort.ts'
 
 function card(id: string, fields: Partial<Card>): Card {
@@ -66,6 +66,22 @@ for (const [actual, expected] of sortCases) {
   if (actual !== expected) throw new Error(`Expected sort ${expected}, got ${actual}.`)
 }
 
+const savedSorts: Record<string, TableSort> = { main: 'title', other: '-priority', reset: null }
+const resolutionCases: [string | null, string, TableSort, TableSort][] = [
+  ['-due', 'main', null, '-due'],
+  ['created', 'main', null, 'title'],
+  [null, 'main', null, 'title'],
+  [null, 'other', null, '-priority'],
+  [null, 'new', null, null],
+  [null, 'new', 'status', 'status'],
+  [null, 'reset', 'status', null],
+  [null, 'constructor', null, null],
+]
+for (const [url, id, local, expected] of resolutionCases) {
+  assert.equal(resolveTableSort(parseTableSort(url) ?? undefined, id, savedSorts, local).sort, expected)
+}
+assert.equal(resolveTableSort(null, 'main', savedSorts, null).sort, null)
+
 const now = Date.parse('2026-12-11T12:00:00Z')
 const dates = [
   ['2026-12-11T12:00:00+02:00', '2h ago'],
@@ -89,4 +105,4 @@ assert.deepEqual(readColumnWidths('{"title":240,"status":56,"tags":900,"due":60.
 assert.deepEqual(readColumnWidths('[invalid'), {})
 assert.deepEqual(readColumnWidths(null), {})
 
-console.log(`Table sort, number, date, and width checks passed (${cases.length + sortCases.length + dates.length + 9} cases).`)
+console.log(`Table sort, number, date, and width checks passed (${cases.length + sortCases.length + resolutionCases.length + dates.length + 10} cases).`)

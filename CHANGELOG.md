@@ -4,6 +4,9 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+- Remember each board's Table sort in personal preferences and save valid sort overrides from shared links.
+
 ## [0.0.3] — downloadable binaries
 
 ### Added

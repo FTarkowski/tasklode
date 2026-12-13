@@ -51,6 +51,7 @@ export function mergePreferences(previous: Preferences, patch: Preferences): Pre
   if (patch.hidden_columns) result.hidden_columns = { ...previous.hidden_columns, ...patch.hidden_columns }
   if (patch.hidden_fields) result.hidden_fields = { ...previous.hidden_fields, ...patch.hidden_fields }
   if (patch.column_widths) result.column_widths = { ...previous.column_widths, ...patch.column_widths }
+  if (patch.table_sort) result.table_sort = { ...previous.table_sort, ...patch.table_sort }
   return result
 }
 

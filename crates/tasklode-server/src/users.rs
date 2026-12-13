@@ -191,6 +191,8 @@ mod tests {
             json!({"column_widths":{"tags":55}}),
             json!({"column_widths":{"title":100.5}}),
             json!({"column_widths":{"unknown":100}}),
+            json!({"table_sort":{"main":"-unknown"}}),
+            json!({"table_sort":{"main":2}}),
             json!({"unexpected":1}),
         ] {
             assert_eq!(
@@ -202,6 +204,7 @@ mod tests {
         let patch = Some(json!({
             "theme":"github", "mode":"dark", "hidden_columns":{"main":["todo"]},
             "column_widths":{"title":240},
+            "table_sort":{"main":"-due","other":null},
         }));
         assert_eq!(
             request(&app, Method::PUT, endpoint, patch.clone()).await.0,
@@ -215,7 +218,7 @@ mod tests {
         );
         assert_eq!(
             fs::read_to_string(root.0.join(".tasklode/preferences/fallback.yml")).unwrap(),
-            "theme: github\nmode: dark\nhidden_columns: {main: [todo]}\ncolumn_widths: {title: 240}\n"
+            "theme: github\nmode: dark\nhidden_columns: {main: [todo]}\ncolumn_widths: {title: 240}\ntable_sort: {main: \"-due\", other: null}\n"
         );
         let read_only = router(root.0.clone(), 4280, true);
         assert_eq!(

@@ -25,6 +25,17 @@ export function parseTableSort(value: string | null): TableSort {
   return field && value === `-${field}` ? `-${field}` : field ?? null
 }
 
+export function resolveTableSort(
+  override: TableSort | undefined,
+  boardId: string | undefined,
+  byBoard: Record<string, TableSort> | undefined,
+  local: TableSort,
+) {
+  const saved = boardId !== undefined && byBoard && Object.hasOwn(byBoard, boardId)
+    ? byBoard[boardId] ?? null : local
+  return { sort: override === undefined ? saved : override, saved }
+}
+
 export function nextTableSort(sort: TableSort, field: TableField): TableSort {
   if (sort === field) return `-${field}`
   return sort === `-${field}` ? null : field

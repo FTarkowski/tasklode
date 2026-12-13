@@ -218,9 +218,14 @@ hidden_fields:            # view and board ID → list of hidden fields
 column_widths:            # Table field → width in CSS pixels
   title: 280
   status: 144
+table_sort:               # board ID → Table field and direction
+  main: "-due"
+  other: null
 ```
 
 All keys are optional. Unset appearance fields use the defaults shown above. A board defaults to the Board view with all columns and fields visible. Table widths apply across boards for the current member. Accepted fields are `id`, `title`, `area`, `status`, `priority`, `assignees`, `tags`, `due`, and `updated`. Widths are integers from 56 to 800 inclusive. Fields without a saved width use the default layout.
+
+`table_sort` uses the same fields as `column_widths`. A field name sorts ascending and a `-` prefix sorts descending. A `null` or missing entry uses board order. A valid `sort` URL parameter takes precedence and is saved for that board.
 
 The server updates only supplied keys, board entries, and column widths, preserves unknown top-level keys, and uses an atomic write with a check for concurrent changes. Without a current member, the browser stores preferences locally. The current filter, sort, open card, and settings section are part of the URL.
 

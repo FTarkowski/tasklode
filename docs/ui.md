@@ -124,7 +124,7 @@ Click a row to select it and double-click or press Enter to open the edit window
 
 Select a column header to sort ascending, descending, then return to board order (column order, then rank). Status uses column order and priority uses the configured priority order. When sorting by **Area**, **Due**, or **Updated**, empty values stay last in both directions. Ties keep board order.
 
-The URL uses `?view=table` for Table and omits the view parameter for Board. Without a view parameter, the app uses the last tab selected for that board, with Board as the initial default. Table sorting uses `sort=priority` for ascending or `sort=-due` for descending. Default sorting omits `sort`. A link can combine these parameters with `q` and `card`, for example `?view=table&sort=-due&q=priority%3Ahigh&card=TL-3`.
+The URL uses `?view=table` for Table and omits the view parameter for Board. Without a view parameter, the app uses the last tab selected for that board, with Board as the initial default. Each board remembers its Table sort for the current member. A valid URL sort, such as `sort=priority` for ascending or `sort=-due` for descending, takes precedence and is saved for that board. With neither a valid URL sort nor a saved sort, Table uses board order and omits `sort`. A link can combine these parameters with `q` and `card`, for example `?view=table&sort=-due&q=priority%3Ahigh&card=TL-3`.
 
 ### Archived tasks
 
