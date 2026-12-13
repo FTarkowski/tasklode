@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+- Choose single-click or double-click to open tasks, toggle keyboard shortcuts, and set how external changes appear on Board cards in **Settings → Appearance**.
+- Choose and reorder card fields and Table columns, hide the Table ID column, and switch between short and full task IDs in **View**.
+- Remember each board's Table sort in personal preferences and save valid sort overrides from shared links.
+- Choose a home board in **Settings → Profile**. Set `default_board` in `config.yml` to choose the CLI default, shown in **Settings → Board → Boards**.
+- Set the search order for `next` and `next --claim` and the target column for `handoff` in **Settings → Board → Agent queue** or `config.yml`.
+
 ## [0.0.3] — downloadable binaries
 
 ### Added

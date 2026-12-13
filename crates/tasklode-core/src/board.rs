@@ -18,6 +18,8 @@ pub struct Config {
     /// Columns in board order.
     pub statuses: Vec<Status>,
     pub boards: Vec<BoardDef>,
+    /// Optional board ID used by CLI commands that target one board.
+    pub default_board: Option<String>,
     pub fields: FieldMapping,
     /// Prefix of new task IDs (`id_prefix`, default `TL`).
     pub id_prefix: String,
@@ -27,7 +29,57 @@ pub struct Config {
     pub priority_animations: HashMap<String, bool>,
     pub areas: Vec<String>,
     pub done_statuses: Vec<String>,
+    pub agent_queue: AgentQueue,
+    pub(crate) config_version: String,
     pub(crate) actor: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct AgentQueue {
+    pub columns: Option<Vec<String>>,
+    pub status: Option<String>,
+}
+
+impl AgentQueue {
+    fn parse(doc: &Yaml) -> Result<Self, String> {
+        let setting = |section, key| {
+            let Some(mapping) = get(doc, section) else {
+                return Ok(None);
+            };
+            if !mapping.is_mapping() {
+                return Err(format!("`{section}` must be a mapping"));
+            }
+            Ok(get(mapping, key))
+        };
+        Ok(Self {
+            columns: setting("next", "columns")?
+                .map(|value| {
+                    strings(Some(value)).ok_or("`next.columns` must be a list of status IDs")
+                })
+                .transpose()?,
+            status: setting("handoff", "status")?
+                .map(|value| scalar(value).ok_or("`handoff.status` must be a status ID"))
+                .transpose()?,
+        })
+    }
+
+    pub(crate) fn validate(&self, statuses: &[Status]) -> Result<(), String> {
+        let mut seen = HashSet::new();
+        for id in self.columns.iter().flatten() {
+            if !statuses.iter().any(|column| column.id == *id) {
+                return Err(format!("`next.columns`: unknown status `{id}`"));
+            }
+            if !seen.insert(id) {
+                return Err(format!("`next.columns`: status `{id}` is listed twice"));
+            }
+        }
+        if let Some(id) = &self.status
+            && !statuses.iter().any(|column| column.id == *id)
+        {
+            return Err(format!("`handoff.status`: unknown status `{id}`"));
+        }
+        Ok(())
+    }
 }
 
 /// Effective frontmatter keys, shared by every interface.
@@ -203,6 +255,8 @@ pub struct Board {
     pub id_prefix: String,
     pub fields: FieldMapping,
     pub columns: Vec<Status>,
+    pub agent_queue: AgentQueue,
+    pub config_version: String,
     pub priorities: Vec<String>,
     pub priority_colors: HashMap<String, String>,
     pub priority_animations: HashMap<String, bool>,
@@ -361,6 +415,8 @@ impl Config {
         }) {
             return Err("`areas` must contain distinct, non-empty names without leading or trailing whitespace".into());
         }
+        let agent_queue = AgentQueue::parse(doc)?;
+        agent_queue.validate(&statuses)?;
         Ok(Self {
             name: get(doc, "name")
                 .and_then(Yaml::as_str)
@@ -369,6 +425,13 @@ impl Config {
                 .map(str::to_owned),
             statuses,
             boards,
+            default_board: get(doc, "default_board")
+                .map(|value| {
+                    scalar(value)
+                        .filter(|id| !id.is_empty())
+                        .ok_or("`default_board` must be a board ID")
+                })
+                .transpose()?,
             fields,
             id_prefix: text_of(doc, "id_prefix").unwrap_or_else(|| "TL".into()),
             priorities,
@@ -379,8 +442,17 @@ impl Config {
                 None => vec!["done".into(), "cancelled".into()],
                 value => strings(value).ok_or("`done_statuses` must be a list")?,
             },
+            agent_queue,
+            config_version: version(text.as_bytes()),
             actor: None,
         })
+    }
+
+    pub fn default_board_id(&self) -> Option<&str> {
+        self.default_board
+            .as_deref()
+            .filter(|id| self.boards.iter().any(|board| board.id == *id))
+            .or_else(|| self.boards.first().map(|board| board.id.as_str()))
     }
 
     /// Every task file of a board, archived ones included, before duplicate checks.
@@ -511,6 +583,8 @@ impl Config {
                 })
                 .collect(),
             priorities: self.priorities.clone(),
+            agent_queue: self.agent_queue.clone(),
+            config_version: self.config_version.clone(),
             priority_colors: self.priority_colors.clone(),
             priority_animations: self.priority_animations.clone(),
             priority_defaults: HashMap::from(PRIORITY_DEFAULTS),
@@ -929,6 +1003,37 @@ mod tests {
         let mapped = format!("{CONFIG}fields:\n  status: state\n");
         assert_eq!(parse_config(&mapped).unwrap().fields.status, "state");
         assert!(parse_config("boards: []").is_err());
+    }
+
+    #[test]
+    fn validates_agent_queue_config() {
+        assert_eq!(
+            parse_config(CONFIG).unwrap().agent_queue,
+            AgentQueue::default()
+        );
+        for yaml in [
+            "next: null\nhandoff: null",
+            "next: {columns: null}\nhandoff: {status: null}",
+        ] {
+            assert_eq!(
+                parse_config(&format!("{CONFIG}{yaml}"))
+                    .unwrap()
+                    .agent_queue,
+                AgentQueue::default()
+            );
+        }
+        for (yaml, key) in [
+            ("next: todo", "next"),
+            ("next: {columns: todo}", "next.columns"),
+            ("next: {columns: [todo, todo]}", "next.columns"),
+            ("next: {columns: [missing]}", "next.columns"),
+            ("handoff: [todo]", "handoff"),
+            ("handoff: {status: [todo]}", "handoff.status"),
+            ("handoff: {status: missing}", "handoff.status"),
+        ] {
+            let error = parse_config(&format!("{CONFIG}{yaml}")).unwrap_err();
+            assert!(error.contains(&format!("`{key}`")), "{error}");
+        }
     }
 
     #[test]

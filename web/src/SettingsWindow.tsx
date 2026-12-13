@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { changePerson, getAbout } from './api.ts'
-import type { BoardUser, Preferences } from './api.ts'
+import type { BoardSummary, BoardUser, Preferences } from './api.ts'
 import type { usePreferences } from './preferences.ts'
 import { CloseIcon } from './icons.tsx'
 import { MemberForm } from './PeopleManager.tsx'
@@ -129,19 +129,47 @@ export function AppearanceSettings({ prefs, disabled, onChange }: {
         <input type="checkbox" checked={prefs.reduce_motion === true}
           onChange={(event) => onChange({ reduce_motion: event.target.checked })} />
       </label>
+      <label className="settings-option">{t('settings.cardOpen')}
+        <select value={prefs.card_open ?? 'double_click'} onChange={(event) => {
+          onChange({ card_open: event.target.value === 'single_click' ? 'single_click' : 'double_click' })
+        }}>
+          <option value="double_click">{t('settings.cardOpenDoubleClick')}</option>
+          <option value="single_click">{t('settings.cardOpenSingleClick')}</option>
+        </select>
+      </label>
+      <label className="settings-option">
+        <span>{t('settings.shortcuts')}<small>{t('settings.shortcutsHelp')}</small></span>
+        <input type="checkbox" checked={prefs.shortcuts_enabled !== false}
+          onChange={(event) => onChange({ shortcuts_enabled: event.target.checked })} />
+      </label>
+      <label className="settings-option">
+        <span>{t('settings.activityDisplay')}<small>{t('settings.activityDisplayHelp')}</small></span>
+        <select value={prefs.activity_display ?? 'highlight_and_label'} onChange={(event) => {
+          const value = event.target.value
+          onChange({ activity_display: value === 'label' || value === 'off' ? value : 'highlight_and_label' })
+        }}>
+          <option value="highlight_and_label">{t('settings.activityHighlightAndLabel')}</option>
+          <option value="label">{t('settings.activityLabelOnly')}</option>
+          <option value="off">{t('settings.activityOff')}</option>
+        </select>
+      </label>
     </fieldset>
   )
 }
 
-export function ProfileSettings({ profile, users, disabled, onSaved }: {
+export function ProfileSettings({ profile, users, boards, disabled, preferencesDisabled, onSaved }: {
   profile: ReturnType<typeof usePreferences>
   users: BoardUser[]
+  boards: BoardSummary[]
   disabled: boolean
+  preferencesDisabled: boolean
   onSaved: () => void
 }) {
   const [action, setAction] = useState<'add' | 'email'>()
   const user = users.find(({ id }) => id === profile.identity?.user)
   const source = profile.identity?.source
+  const homeBoard = profile.prefs.home_board ?? ''
+  const missingHomeBoard = homeBoard !== '' && !boards.some(({ id }) => id === homeBoard)
   return (
     <>
       {profile.identity ? <dl className="settings-facts">
@@ -162,6 +190,15 @@ export function ProfileSettings({ profile, users, disabled, onSaved }: {
         <button type="button" disabled={disabled || !user} onClick={() => setAction('email')}>{t('settings.setEmail')}</button>
         <button type="button" disabled={disabled} onClick={() => setAction('add')}>{t('settings.addYourself')}</button>
       </div>
+      <label className="editor-field settings-profile-pick">
+        {t('settings.homeBoard')}
+        <select value={homeBoard} disabled={preferencesDisabled || (boards.length === 0 && !missingHomeBoard)}
+          onChange={(event) => profile.change({ home_board: event.target.value || null })}>
+          <option value="">{t('settings.firstBoard')}</option>
+          {missingHomeBoard && <option value={homeBoard} disabled>{t('settings.unavailableHomeBoard', { id: homeBoard })}</option>}
+          {boards.map(({ id }) => <option key={id} value={id}>{id}</option>)}
+        </select>
+      </label>
       {action === 'add' && <MemberForm disabled={disabled} onClose={() => setAction(undefined)}
         onSaved={(id) => {
           profile.chooseBrowser(id)

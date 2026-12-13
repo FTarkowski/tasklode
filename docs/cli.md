@@ -7,7 +7,7 @@ Run `tasklode` in a Tasklode repository or pass `--root`. The CLI reads and writ
 | Option | Default and behavior |
 |---|---|
 | `--root <dir>` | Walk up from the current directory and use the first directory containing `.tasklode/`. `init` defaults to the current directory. |
-| `--board <id>` | Use the first board listed in `config.yml`. With `init`, pass a folder instead. `adopt` selects its board by the folder argument. `validate` and `serve` use all boards. |
+| `--board <id>` | Select a board explicitly. If omitted, use `default_board` from `config.yml` or the first listed board when that setting is absent or points to a missing board. With `init`, pass a folder instead. `adopt` selects its board by the folder argument. `validate` and `serve` use all boards. |
 | `--json` | Print one JSON value to stdout. Diagnostics go to stderr. |
 | `--as @user` | Attribute a writing command to an ID from `users.yml`. When a task changes, the CLI records `updated_by` alongside `updated`. It also uses the ID as the note author. |
 
@@ -16,6 +16,8 @@ Global options may appear before or after a command. Run `tasklode <command> --h
 ## Task ID arguments
 
 Every `ID` argument, including `move --before`, accepts `3`, `'#3'`, or the full ID `TL-3` with a case-insensitive prefix. Quote `'#3'` in the shell to pass it as an argument. An unknown or ambiguous ID gives `error: no task` with the supplied argument. Output uses the full ID as stored in the task file.
+
+The [personal display and interaction preferences](task-format.md#8-preferencesidyml) apply to the web views. CLI input and output use the ID forms above.
 
 ## Commands
 
@@ -26,7 +28,7 @@ Every `ID` argument, including `move --before`, accepts `3`, `'#3'`, or the full
 | `import FILE --format gfm\|csv\|todotxt [--dry-run] [--status S]` | Create one task per item on the selected board. Use `--dry-run` to preview counts, duplicates and unmapped items. See [Import a list](#import-a-list). |
 | `list` | Show active cards in column and rank order. Repeat `--status S` to match any of those statuses. Combine with exact `--assignee @x`, `--tag t` and `--priority p` filters. Use `--archived` to see only archived cards. Use `--fields id,title,status` for just those columns. The table limits titles to the available terminal width, or 60 characters when redirected. |
 | `show ID` | Show an active task's fields and plain Markdown body. Use the JSON `version` to make a later edit conditional. `--fields id,title,status` selects specific fields. `--body-only` prints the Markdown body exactly when redirected. |
-| `next` | Show one active task. With no flags, use the first configured column outside `done_statuses`. Pass `--status todo review` (or repeat `--status`) to try those columns in the supplied order, skipping done columns. In the first column with a match, choose by configured priority order, then rank and task number. Unlisted or missing priorities sort after configured values. `--assignee @x` filters by an exact ID. Use `--fields id,title,status` to select output fields as with `show`. With no match, print `error: no task` to stderr and exit 1. Add `--claim --as @member` to claim the selected task before returning it. |
+| `next` | Show one active task. Search `next.columns` from `config.yml` in order, or search only the first non-done column if the setting is absent. Pass `--status todo review` (or repeat `--status`) to override the list. Columns in `done_statuses` are skipped. In the first column with a match, choose by configured priority order, then rank and task number. Unlisted or missing priorities sort after configured values. `--assignee @x` filters by an exact ID. Use `--fields id,title,status` to select output fields as with `show`. With no match, print `error: no task` to stderr and exit 1. Add `--claim --as @member` to claim the selected task before returning it. |
 | `claim ID --as @member` | Assign yourself and move an active task into progress in one version-checked write. |
 | `handoff ID --as @member [--status S]` | Replace or add the `## Handoff` section and move the task in one version-checked write. Repeat `--done TEXT`, `--checked TEXT`, `--not-checked TEXT`, and `--ask TEXT` for several entries. Every entry must be one non-empty line. |
 | `new --title T` | Create a task in the first column by default. Set `--status S`, `--area AREA`, `--priority p`, repeatable `--assignee @x` and `--tag t`, `--due YYYY-MM-DD`, and the Markdown body. Prints the assigned ID and file path. |
@@ -81,7 +83,9 @@ tasklode import TODO.md --format gfm --board main --as @migration-helper
 
 `claim` and `next --claim` require a registered `--as` member. They move the task to the first non-done column after its current one that has `in_progress: true`, the ID `in-progress`, or the name `In progress` (case-insensitive). If no column qualifies, they use the second configured column if it is non-done. A task in a done column or a board without a suitable target is refused. A task with assignees already in an in-progress column, including the fallback when it applies, returns exit 3, as does a conflicting file change. Existing assignees are kept when a claim succeeds. Choose another task after a claim conflict.
 
-`handoff` moves the task to the column immediately after its current one. Use `--status S` to send it elsewhere, keep it in its current column, or hand it off from the last column. Pass each outcome, check, skipped check and decision as a separate flag. A second handoff replaces the previous section. The rest of the Markdown body stays byte-for-byte unchanged.
+`next --claim` selects work using the same ordered queue as `next`. Set `columns: []` under `next` to select no work by default. Use `claim ID` to select a task by ID.
+
+`handoff` moves the task to `handoff.status` from `config.yml`. Without that setting, it moves to the column immediately after its current one. Pass `--status S` to override the destination, including when you want to keep the current column. From the last column, either a configured target or `--status` is required. Pass each outcome, check, skipped check and decision as a separate flag. A second handoff replaces the previous section. The rest of the Markdown body stays byte-for-byte unchanged.
 
 ```bash
 tasklode next --claim --as @coder-bot --json

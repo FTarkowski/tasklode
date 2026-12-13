@@ -91,7 +91,11 @@ export default function BoardManager({ refresh, disabled, onChanged }: {
         <ul className="settings-list board-settings-list">
           {settings.boards.map(({ id, path, task_count }) => (
             <li key={id}>
-              <div><strong>{id}</strong><p><code>{path}</code></p></div>
+              <div>
+                <strong>{id}</strong>
+                {id === settings.default_board && <span className="settings-meta">{' · '}{t('boardSettings.default')}</span>}
+                <p><code>{path}</code></p>
+              </div>
               <span className="settings-meta">{t(task_count === 1 ? 'boardSettings.taskCount.one' : 'boardSettings.taskCount.other', { count: task_count })}</span>
               {canEdit && <ActionMenu className="icon-button" label={t('boardSettings.actions', { id })}
                 groups={[{ actions: [

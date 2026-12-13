@@ -240,6 +240,7 @@
 
 .settings-facts dt { color: var(--muted); }
 .settings-facts dd { margin: 0; }
+.settings-order { margin: 0; padding-inline-start: 1.5em; }
 .settings-profile-pick { max-inline-size: 340px; }
 .settings-doc-links { padding-inline-start: 18px; }
 

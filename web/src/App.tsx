@@ -15,18 +15,20 @@ import { localList, readLocal, saveLocal, usePreferences } from './preferences.t
 import { SettingsNavigation, settingsFromUrl } from './settingsNavigation.ts'
 import type { SettingsSection } from './settingsNavigation.ts'
 import SettingsWindow, { AboutSettings, AppearanceSettings, ProfileSettings } from './SettingsWindow.tsx'
-import { withUrlParam } from './cardPanel.ts'
+import { cardUrl, withUrlParam } from './cardPanel.ts'
 import { applyCardMove } from './cardMove.ts'
+import { selectBoard } from './boardSelection.ts'
 import { AlertIcon, ChevronDownIcon, LockIcon, SearchIcon, SettingsIcon } from './icons.tsx'
 import { deferReload, detectCardActivity, retryDelay } from './liveReload.ts'
 import type { CardActivity } from './liveReload.ts'
-import { parseTableSort } from './tableSort.ts'
+import { parseTableSort, resolveTableSort } from './tableSort.ts'
 import type { TableSort } from './tableSort.ts'
 import TableView from './TableView.tsx'
 import StatusMark from './StatusMark.tsx'
 import ViewOptions from './ViewOptions.tsx'
 import ViewTabs from './ViewTabs.tsx'
 import type { View } from './ViewTabs.tsx'
+import { resolveCardFields, resolveTableColumns, visibleTableColumns } from './viewFields.ts'
 import { t } from './i18n/index.ts'
 
 type Snapshot = {
@@ -57,6 +59,10 @@ function viewFromUrl(params: URLSearchParams): View | null {
 
 function viewStorageKey(boardId: string): string {
   return `tasklode-view:${boardId}`
+}
+
+function tableSortStorageKey(boardId: string): string {
+  return `tasklode-table-sort:${boardId}`
 }
 
 function pause(ms: number, signal: AbortSignal): Promise<void> {
@@ -90,7 +96,9 @@ export default function App() {
   const [query, setQuery] = useState(queryFromUrl)
   const [cardId, setCardId] = useState(() => new URLSearchParams(location.search).get('card'))
   const [viewParam, setViewParam] = useState(() => viewFromUrl(new URLSearchParams(location.search)))
-  const [sort, setSort] = useState(() => parseTableSort(new URLSearchParams(location.search).get('sort')))
+  const [sortOverride, setSortOverride] = useState<TableSort | undefined>(
+    () => parseTableSort(new URLSearchParams(location.search).get('sort')) ?? undefined,
+  )
   const previouslyOpen = useRef<string | null>(null)
   const closingCard = useRef(false)
   const [highlighted, setHighlighted] = useState<{ boardId: string; id: string } | null>(null)
@@ -99,7 +107,16 @@ export default function App() {
   const problemsId = useId()
   const problemsHeadingId = useId()
 
+  const readOnly = snapshot?.board?.read_only === true
+  const profile = usePreferences(gitRefresh, snapshot?.fingerprint, readOnly)
+  const personal = Boolean(profile.identity?.user)
+  const { prefs } = profile
+  const shortcutsEnabled = prefs.shortcuts_enabled !== false
+  const canSelectBoard = preferredBoardId !== null || profile.ready || Boolean(profile.error)
+  const homeBoard = preferredBoardId === null && profile.ready ? prefs.home_board : undefined
+
   useEffect(() => {
+    if (!canSelectBoard) return
     let active: AbortController | undefined
     let fingerprint: string | undefined
 
@@ -123,7 +140,7 @@ export default function App() {
             let next: Snapshot | { error: string }
             try {
               const { boards: options, project_name: projectName } = await getBoards(signal)
-              const chosen = options.find(({ id }) => id === preferredBoardId) ?? options[0]
+              const chosen = selectBoard(options, preferredBoardId, homeBoard)
               const board = chosen && { ...await getBoard(chosen.id, signal), path: chosen.path }
               next = { options, board, projectName, fingerprint: latest }
             } catch (error) {
@@ -174,7 +191,7 @@ export default function App() {
       active?.abort()
       document.removeEventListener('visibilitychange', visibilityChanged)
     }
-  }, [preferredBoardId, boardRevision])
+  }, [canSelectBoard, preferredBoardId, homeBoard, boardRevision])
 
   const projectName = snapshot?.projectName
   useEffect(() => {
@@ -182,7 +199,7 @@ export default function App() {
   }, [projectName])
 
   const options = snapshot?.options ?? []
-  const chosenBoard = options.find(({ id }) => id === preferredBoardId) ?? options[0]
+  const chosenBoard = canSelectBoard ? selectBoard(options, preferredBoardId, homeBoard) : undefined
   const boardId = chosenBoard?.id
   const boardContentKey = JSON.stringify([boardId, chosenBoard?.path])
   const loadedBoard = snapshot?.board?.id === boardId ? snapshot?.board : undefined
@@ -190,15 +207,16 @@ export default function App() {
     if (!loadedBoard || pendingMove?.boardId !== loadedBoard.id) return loadedBoard
     return { ...loadedBoard, cards: applyCardMove(loadedBoard.cards, pendingMove.move) }
   }, [loadedBoard, pendingMove])
-  const readOnly = board?.read_only === true
-  const profile = usePreferences(gitRefresh, snapshot?.fingerprint, readOnly)
-  const personal = Boolean(profile.identity?.user)
-  const { prefs } = profile
   const savedView = boardId !== undefined && Object.hasOwn(prefs.default_view ?? {}, boardId)
     ? prefs.default_view?.[boardId] : undefined
   const defaultView = savedView ?? (boardId !== undefined && !personal && readLocal(viewStorageKey(boardId)) === 'table'
     ? 'table' : 'board')
   const view = viewParam ?? defaultView ?? 'board'
+  const localSort = boardId !== undefined && profile.identity?.user === null
+    ? parseTableSort(readLocal(tableSortStorageKey(boardId))) : null
+  const { sort, saved: savedSort } = resolveTableSort(
+    sortOverride, boardId, profile.ready ? prefs.table_sort : undefined, localSort,
+  )
   const editLocked = prefs.edit_locked === true
   const locked = editLocked || readOnly || (profile.identity === null && !profile.error)
   const gitCommit = useGitCommit(git, locked || !board, offline)
@@ -226,6 +244,25 @@ export default function App() {
     history.pushState({ tasklodeCard: id }, '', url)
   }, [])
 
+  useLayoutEffect(() => {
+    if (boardId === undefined || (!profile.ready && sortOverride === undefined)) return
+    const url = new URL(location.href)
+    if (url.searchParams.get('sort') !== sort) {
+      history.replaceState(history.state, '', withUrlParam(url.href, 'sort', sort))
+    }
+  }, [boardId, profile.ready, sort, sortOverride])
+
+  useEffect(() => {
+    if (!board || !profile.ready || sortOverride === undefined) return
+    if (sortOverride !== savedSort) {
+      profile.change({ table_sort: { [board.id]: sortOverride } })
+      if (!personal) saveLocal(tableSortStorageKey(board.id), sortOverride)
+    }
+    // The preference now owns the sort. Consume the URL or click override once.
+    // eslint-disable-next-line react/set-state-in-effect
+    setSortOverride(undefined)
+  }, [board, personal, profile, savedSort, sortOverride])
+
   useEffect(() => {
     function syncUrl() {
       closingCard.current = false
@@ -234,11 +271,18 @@ export default function App() {
       setPreferredBoardId(params.get('board'))
       setCardId(params.get('card'))
       setViewParam(viewFromUrl(params))
-      setSort(parseTableSort(params.get('sort')))
+      setSortOverride(parseTableSort(params.get('sort')) ?? undefined)
       const section = settingsFromUrl(params)
       setSettingsClosing(section === null)
       if (section) setSettings(section)
     }
+
+    window.addEventListener('popstate', syncUrl)
+    return () => window.removeEventListener('popstate', syncUrl)
+  }, [])
+
+  useEffect(() => {
+    if (!shortcutsEnabled) return
 
     function focusFilter(event: KeyboardEvent) {
       if (event.key !== '/' || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return
@@ -252,12 +296,8 @@ export default function App() {
     }
 
     window.addEventListener('keydown', focusFilter)
-    window.addEventListener('popstate', syncUrl)
-    return () => {
-      window.removeEventListener('keydown', focusFilter)
-      window.removeEventListener('popstate', syncUrl)
-    }
-  }, [])
+    return () => window.removeEventListener('keydown', focusFilter)
+  }, [shortcutsEnabled])
 
   useLayoutEffect(() => {
     const previous = previouslyOpen.current
@@ -304,6 +344,7 @@ export default function App() {
 
   function memberLink(id: string) {
     const url = withUrlParam(location.href, 'q', `assignee:${id}`)
+    if (boardId !== undefined) url.searchParams.set('board', boardId)
     url.searchParams.delete('settings')
     url.searchParams.delete('card')
     return url.href
@@ -367,21 +408,19 @@ export default function App() {
   const viewFieldsKey = `tasklode-view-fields:${view}:${boardId}`
   const preferenceView = `${view}:${boardId}`
   const hiddenFields = prefs.hidden_fields?.[preferenceView] ?? (personal ? [] : localList(viewFieldsKey))
+  const cardFields = resolveCardFields(prefs.card_fields, hiddenFields)
+  const tableOrder = resolveTableColumns(prefs.table_column_order)
 
-  function toggleField(field: string) {
+  function toggleTableField(field: string) {
     const next = hiddenFields.includes(field) ? hiddenFields.filter((item) => item !== field) : [...hiddenFields, field]
     profile.change({ hidden_fields: { [preferenceView]: next } })
     if (!personal) saveLocal(viewFieldsKey, JSON.stringify(next))
   }
 
-  function updateSort(next: TableSort) {
-    setSort(next)
-    history.replaceState(history.state, '', withUrlParam(location.href, 'sort', next))
-  }
-
   function openCard(id: string) {
-    if (new URLSearchParams(location.search).has('card')) return
-    history.pushState({ tasklodeCard: id }, '', withUrlParam(location.href, 'card', id))
+    if (boardId === undefined || new URLSearchParams(location.search).has('card')) return
+    history.pushState({ tasklodeCard: id }, '', cardUrl(location.href, boardId, id))
+    setPreferredBoardId(boardId)
     setCardId(id)
   }
 
@@ -406,6 +445,7 @@ export default function App() {
   }
 
   const sharedDisabled = locked || offline || !board
+  const preferencesDisabled = !profile.ready || (personal && (readOnly || offline))
   return (
     <SettingsNavigation value={showSettings}>
     <PriorityColors value={board}>
@@ -428,11 +468,13 @@ export default function App() {
                     value={boardId}
                     onChange={(event) => {
                       const id = event.target.value
-                      const url = withUrlParam(location.href, 'board', id === options[0]?.id ? null : id)
+                      const url = withUrlParam(location.href, 'board', id)
                       url.searchParams.delete('view')
+                      url.searchParams.delete('sort')
                       history.replaceState(history.state, '', url)
                       setPreferredBoardId(id)
                       setViewParam(null)
+                      setSortOverride(undefined)
                     }}
                   >
                     {options.map(({ id }) => <option key={id} value={id}>{id}</option>)}
@@ -512,7 +554,7 @@ export default function App() {
             ref={filterRef}
             type="search"
             aria-label={t('filter.label')}
-            aria-keyshortcuts="/"
+            aria-keyshortcuts={shortcutsEnabled ? '/' : undefined}
             placeholder={t('filter.label')}
             spellCheck={false}
             value={query}
@@ -541,11 +583,14 @@ export default function App() {
               {hiddenLabel}
             </ActionMenu>
           )}
-        {board && <ViewOptions view={view} hiddenFields={hiddenFields} sort={sort} onToggle={toggleField} onSortChange={updateSort} />}
+        {board && <ViewOptions view={view} cardFields={cardFields} tableOrder={tableOrder}
+          hiddenFields={hiddenFields} idDisplay={prefs.task_id_display} sort={sort}
+          disabled={preferencesDisabled} error={profile.error} onRetry={profile.retry}
+          onChange={profile.change} onToggleTableField={toggleTableField} onSortChange={setSortOverride} />}
       </div>
 
-      {!snapshot && !offline && <p className="notice" role="status">{t('board.loadingList')}</p>}
-      {snapshot && !snapshot.error && boardId === undefined && <p className="notice">{t('board.empty')}</p>}
+      {(!snapshot || !canSelectBoard) && !offline && <p className="notice" role="status">{t('board.loadingList')}</p>}
+      {snapshot && canSelectBoard && !snapshot.error && boardId === undefined && <p className="notice">{t('board.empty')}</p>}
       {boardId !== undefined && !board && !snapshot?.error && !offline && <p className="notice" role="status">{t('board.loading')}</p>}
       {snapshot?.error && (
         <p className="notice error" role="alert">{t('board.loadError', { error: snapshot.error })}</p>
@@ -563,7 +608,11 @@ export default function App() {
                 onDragChange={(active) => { dragging.current = active }}
                 query={query}
                 hidden={hidden}
-                hiddenFields={hiddenFields}
+                cardFields={cardFields}
+                idDisplay={prefs.task_id_display}
+                cardOpen={prefs.card_open}
+                shortcutsEnabled={shortcutsEnabled}
+                activityDisplay={prefs.activity_display}
                 highlightedId={highlightedId}
                 activity={snapshot?.activity}
                 currentUser={profile.identity?.user}
@@ -585,11 +634,13 @@ export default function App() {
                 board={board}
                 query={query}
                 sort={sort}
-                hiddenFields={hiddenFields}
+                fields={visibleTableColumns(tableOrder, hiddenFields)}
+                idDisplay={prefs.task_id_display}
+                cardOpen={prefs.card_open}
                 columnWidths={prefs.column_widths}
                 highlightedId={highlightedId}
                 onResize={profile.ready ? (field, width) => profile.change({ column_widths: { [field]: width } }) : undefined}
-                onSortChange={updateSort}
+                onSortChange={setSortOverride}
                 onClearFilter={() => {
                   updateQuery('')
                   filterRef.current?.focus()
@@ -626,10 +677,10 @@ export default function App() {
           {profile.error && (settings === 'profile' || settings === 'appearance') && <p className="editor-error" role="alert">
             {profile.error}{' '}<button type="button" onClick={profile.retry}>{t('people.retry')}</button>
           </p>}
-          {settings === 'profile' && <ProfileSettings profile={profile} users={board?.users ?? []}
-            disabled={sharedDisabled} onSaved={refreshBoard} />}
+          {settings === 'profile' && <ProfileSettings profile={profile} users={snapshot?.board?.users ?? []}
+            boards={options} preferencesDisabled={preferencesDisabled} disabled={sharedDisabled} onSaved={refreshBoard} />}
           {settings === 'appearance' && <AppearanceSettings prefs={prefs}
-            disabled={!profile.ready || (personal && (readOnly || offline))} onChange={updateAppearance} />}
+            disabled={preferencesDisabled} onChange={updateAppearance} />}
           {settings === 'members' && <PeopleManager disabled={sharedDisabled} refresh={snapshot?.fingerprint}
             memberLink={memberLink} onFilter={filterMember} onChanged={(id, replacement) => {
               if (id && profile.browser === id) profile.chooseBrowser(replacement ?? null)
@@ -641,12 +692,14 @@ export default function App() {
             <BoardManager refresh={snapshot?.fingerprint} disabled={locked || offline} onChanged={(id, replacement) => {
               if (id !== undefined && id === boardId) {
                 const url = withUrlParam(location.href, 'board', replacement ?? null)
+                url.searchParams.delete('sort')
                 if (!replacement) {
                   url.searchParams.delete('card')
                   setCardId(null)
                 }
                 history.replaceState(history.state, '', url)
                 setPreferredBoardId(replacement ?? null)
+                setSortOverride(undefined)
               }
               refreshBoard()
             }} />

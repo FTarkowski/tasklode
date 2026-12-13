@@ -124,6 +124,11 @@ mod tests {
             std::env::temp_dir().join(format!("tasklode-server-identity-{}", std::process::id())),
         );
         fs::create_dir_all(root.0.join(".tasklode")).unwrap();
+        fs::write(
+            root.0.join(".tasklode/config.yml"),
+            "statuses: [todo]\nboards: [{id: main, path: notes}]\n",
+        )
+        .unwrap();
         fs::write(root.0.join(".tasklode/users.yml"),
             "users:\n  - id: '@git'\n    kind: human\n    email: 'Sample@example.invalid'\n  - id: '@fallback'\n    kind: agent\n").unwrap();
         let git = |args: &[&str]| {
@@ -188,9 +193,17 @@ mod tests {
             json!({"language":"pl"}),
             json!({"reduce_motion":"false"}),
             json!({"default_view":{"main":"invalid"}}),
+            json!({"home_board":false}),
+            json!({"home_board":"missing"}),
             json!({"column_widths":{"tags":55}}),
             json!({"column_widths":{"title":100.5}}),
             json!({"column_widths":{"unknown":100}}),
+            json!({"table_sort":{"main":"-unknown"}}),
+            json!({"table_sort":{"main":2}}),
+            json!({"card_fields":["id","id"]}),
+            json!({"card_fields":null}),
+            json!({"table_column_order":["updated_by"]}),
+            json!({"task_id_display":"wide"}),
             json!({"unexpected":1}),
         ] {
             assert_eq!(
@@ -201,7 +214,12 @@ mod tests {
         assert!(!root.0.join(".tasklode/preferences").exists());
         let patch = Some(json!({
             "theme":"github", "mode":"dark", "hidden_columns":{"main":["todo"]},
+            "home_board":"main",
             "column_widths":{"title":240},
+            "table_sort":{"main":"-due","other":null},
+            "card_fields":["updated_by","id"],
+            "table_column_order":["due","title","id"],
+            "task_id_display":"full",
         }));
         assert_eq!(
             request(&app, Method::PUT, endpoint, patch.clone()).await.0,
@@ -215,7 +233,7 @@ mod tests {
         );
         assert_eq!(
             fs::read_to_string(root.0.join(".tasklode/preferences/fallback.yml")).unwrap(),
-            "theme: github\nmode: dark\nhidden_columns: {main: [todo]}\ncolumn_widths: {title: 240}\n"
+            "theme: github\nmode: dark\ntask_id_display: full\nhome_board: main\nhidden_columns: {main: [todo]}\ncard_fields: [updated_by, id]\ntable_column_order: [due, title, id]\ncolumn_widths: {title: 240}\ntable_sort: {main: \"-due\", other: null}\n"
         );
         let read_only = router(root.0.clone(), 4280, true);
         assert_eq!(

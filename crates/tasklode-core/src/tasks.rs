@@ -414,7 +414,7 @@ impl Config {
         status: Option<&str>,
     ) -> Result<TaskDetails, WriteError> {
         self.require_actor("handoff")?;
-        let status = match status {
+        let status = match status.or(self.agent_queue.status.as_deref()) {
             Some(status) => {
                 self.validate_status(status)?;
                 status

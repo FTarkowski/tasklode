@@ -78,7 +78,7 @@ Command output, test results, links to commits — required by some rules before
 
 ### Task IDs
 
-The canonical form uses the repository's `id_prefix` from `config.yml` and a decimal number, for example `TL-42`. Use the full form in task fields, file names, the API, card URLs, git commit messages, and CLI output. The board and table display `#42`. See [decision 0010](decisions/0010-task-id-format.md).
+The canonical form uses the repository's `id_prefix` from `config.yml` and a decimal number, for example `TL-42`. Use the full form in task fields, file names, the API, card URLs, git commit messages, and CLI output. Board and Table default to `#42` and can show `TL-42` through a personal preference. See [decision 0013](decisions/0013-personal-task-id-display.md).
 
 ### Field notes
 
@@ -129,6 +129,10 @@ statuses:                      # columns, in board order
   - done
   - cancelled
 done_statuses: [done, cancelled]
+next:
+  columns: [queue, todo]        # eligible column IDs in search order
+handoff:
+  status: review               # target column ID
 priorities:
   - critical                   # short form, the id stored in task files
   - id: high                   # long form
@@ -137,6 +141,7 @@ priorities:
   - medium
   - low
 areas: [Platform, Website]
+default_board: main            # optional CLI board ID
 boards:
   - id: main
     path: .tasklode/boards/main
@@ -165,6 +170,10 @@ A column can only be deleted when no task file uses it (archived ones included).
 Columns can declare `in_progress: true` for claim or `review: true` for handoff badges. Tasklode also recognizes the conventional IDs `in-progress` and `review` or the names **In progress** and **Review**.
 
 The CLI skips `done_statuses` when choosing work with `next`. When the key is absent, it skips `done` and `cancelled`. Set the list with `tasklode config done-statuses [STATUS...]`. With no status IDs, the command stores an empty list.
+
+Edit `next.columns` and `handoff.status` in **Settings → Board → Agent queue** or in `.tasklode/config.yml`. Both settings apply to all boards in the repository. Use configured column IDs and list each ID at most once in `next.columns`. When `next.columns` is absent or null, `next` searches only the first non-done column in board order. An empty list selects no columns. When `handoff.status` is absent or null, `handoff` moves the task to the column immediately after its current one. Explicit `--status` flags override these settings. Clear any queue references to a column before deleting it.
+
+Set `default_board` to the ID of the board the CLI should use when `--board` is omitted. If the key is absent or the ID is no longer listed, the CLI uses the first board under `boards`.
 
 Use **Settings → Board → Boards → Change folder** to update a board's `path`. Tasklode starts reading the new folder and creates it if needed. The old folder and its files stay on disk.
 
@@ -208,19 +217,41 @@ theme: tasklode           # tasklode | github
 mode: system              # system | dark | light
 language: en
 reduce_motion: false
+card_open: double_click      # double_click | single_click
+shortcuts_enabled: true     # true | false
+activity_display: highlight_and_label # highlight_and_label | label | off
 edit_locked: false
+home_board: main          # board ID, or null to use the first board
 default_view:             # board ID → board | table
   main: table
 hidden_columns:           # board ID → list of status IDs
   main: [cancelled]
 hidden_fields:            # view and board ID → list of hidden fields
   "table:main": [tags, due]
+card_fields: [status, area, id, priority, assignees, tags, due]
+table_column_order: [id, title, area, status, priority, assignees, tags, due, updated]
+task_id_display: short    # short | full
 column_widths:            # Table field → width in CSS pixels
   title: 280
   status: 144
+table_sort:               # board ID → Table field and direction
+  main: "-due"
+  other: null
 ```
 
-All keys are optional. Unset appearance fields use the defaults shown above. A board defaults to the Board view with all columns and fields visible. Table widths apply across boards for the current member. Accepted fields are `id`, `title`, `area`, `status`, `priority`, `assignees`, `tags`, `due`, and `updated`. Widths are integers from 56 to 800 inclusive. Fields without a saved width use the default layout.
+All keys are optional. Unset appearance fields use the defaults shown above. A board defaults to the Board view with all status columns visible. Table widths apply across boards for the current member. Accepted fields are `id`, `title`, `area`, `status`, `priority`, `assignees`, `tags`, `due`, and `updated`. Widths are integers from 56 to 800 inclusive. Fields without a saved width use the default layout.
+
+Set `card_open` in **Settings → Appearance** to choose how pointer clicks open Board cards and Table rows. Keyboard activation and touch taps work in both modes. Set `shortcuts_enabled` to `false` to disable `/` for the filter and Ctrl/Cmd+C/V for copying and pasting cards. Keyboard navigation and menu actions remain available. Set `activity_display` to `label` to show recent external changes on Board cards with a label alone, or `off` to hide the activity. The default shows a label and a brief outline, subject to reduced motion.
+
+The web app uses `home_board` when the URL has no `board` parameter. It opens the first listed board when the requested board is unavailable or no board was selected. The server accepts a configured board ID or `null` when saving this preference.
+
+`table_sort` uses the same fields as `column_widths`. A field name sorts ascending and a `-` prefix sorts descending. A `null` or missing entry uses board order. A valid `sort` URL parameter takes precedence and is saved for that board.
+
+`card_fields` lists the visible card fields in order across boards. It accepts the fields shown above plus `updated` and `updated_by`. An empty list hides all eight fields. When the key is absent, cards use the order shown above. A legacy `hidden_fields` entry for `board:<board-id>` still applies to area, priority, assignees, tags, and due date.
+
+`table_column_order` uses the same fields as `column_widths`. Fields omitted from the list follow in default order. Table visibility still uses `hidden_fields` for `table:<board-id>`. Include `id` there to hide the ID on that board. The title is always visible. Both ordered lists require distinct field names.
+
+`task_id_display` controls the ID shown on cards and in Table across boards. It defaults to `short` (`#42`). Set it to `full` to show `TL-42`.
 
 The server updates only supplied keys, board entries, and column widths, preserves unknown top-level keys, and uses an atomic write with a check for concurrent changes. Without a current member, the browser stores preferences locally. The current filter, sort, open card, and settings section are part of the URL.
 

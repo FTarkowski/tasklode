@@ -1,24 +1,28 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
-import type { Board } from './api.ts'
+import type { Board, CardOpen } from './api.ts'
 import { clampColumnWidth, defaultColumnWidths, maxColumnWidth, minColumnWidth } from './columnWidths.ts'
 import type { ColumnWidths } from './columnWidths.ts'
-import { formatUpdated, localDate, taskNumber } from './cardDisplay.ts'
+import { displayTaskId, formatUpdated, localDate } from './cardDisplay.ts'
 import { opensCard } from './cardPanel.ts'
 import PriorityMark from './PriorityMark.tsx'
 import StatusMark from './StatusMark.tsx'
 import DueDate from './DueDate.tsx'
 import { createCardFilter } from './filter.ts'
 import { SortIcon } from './icons.tsx'
-import { nextTableSort, sortTableCards, tableFieldLabels, tableFields } from './tableSort.ts'
+import { nextTableSort, sortTableCards, tableFieldLabels } from './tableSort.ts'
 import type { TableField, TableSort } from './tableSort.ts'
 import { t } from './i18n/index.ts'
+import { pinnedTableColumns } from './viewFields.ts'
+import type { TaskIdDisplay } from './viewFields.ts'
 
-export default function TableView({ board, query, sort, hiddenFields, columnWidths, highlightedId, onResize, onSortChange, onClearFilter, onOpenCard }: {
+export default function TableView({ board, query, sort, fields, idDisplay, cardOpen, columnWidths, highlightedId, onResize, onSortChange, onClearFilter, onOpenCard }: {
   board: Board
   query: string
   sort: TableSort
-  hiddenFields: string[]
+  fields: TableField[]
+  idDisplay?: TaskIdDisplay
+  cardOpen?: CardOpen
   columnWidths?: ColumnWidths
   highlightedId?: string
   onResize?: (field: TableField, width: number) => void
@@ -40,16 +44,13 @@ export default function TableView({ board, query, sort, hiddenFields, columnWidt
     const matches = createCardFilter(query, board.columns, today)
     return sortTableCards(board.cards.filter(matches), board, sort)
   }, [board, query, sort, today])
-  const fields = useMemo(
-    () => tableFields.filter((field) => field === 'id' || field === 'title' || !hiddenFields.includes(field)),
-    [hiddenFields],
-  )
+  const pinned = pinnedTableColumns(fields)
   const widths = { ...defaultColumnWidths, ...columnWidths }
   if (preview) widths[preview.field] = preview.width
   const tableStyle = {
     inlineSize: fields.reduce((total, field) => total + widths[field], 0),
-    '--table-id-width': `${widths.id}px`,
-    '--table-title-width': `${widths.title}px`,
+    '--table-first-pin-width': `${pinned[0] ? widths[pinned[0]] : 0}px`,
+    '--table-pinned-width': `${pinned.reduce((total, field) => total + widths[field], 0)}px`,
   } as CSSProperties
   const focusId = cards.find(({ id }) => id === selectedId)?.id ?? cards[0]?.id
 
@@ -60,6 +61,12 @@ export default function TableView({ board, query, sort, hiddenFields, columnWidt
       setPreview(undefined)
     }
   }, [cards.length, fields, onResize])
+
+  function cellClass(field: TableField) {
+    const position = pinned.indexOf(field)
+    if (position === -1) return
+    return position === pinned.length - 1 ? 'table-pinned table-pin-end' : 'table-pinned'
+  }
 
   function resize(field: TableField, width: number) {
     const next = clampColumnWidth(width)
@@ -106,7 +113,7 @@ export default function TableView({ board, query, sort, hiddenFields, columnWidt
               const direction = sort === field ? 'ascending' : sort === `-${field}` ? 'descending' : undefined
               const label = tableFieldLabels[field]
               return (
-                <th key={field} scope="col" aria-sort={direction}>
+                <th key={field} className={cellClass(field)} scope="col" aria-sort={direction}>
                   <button type="button" title={label} onClick={() => onSortChange(nextTableSort(sort, field))}>
                     <span>{label}</span> <SortIcon direction={direction} />
                   </button>
@@ -177,60 +184,58 @@ export default function TableView({ board, query, sort, hiddenFields, columnWidt
                 className={highlightedId === card.id ? 'highlighted-card' : undefined}
                 aria-selected={selectedId === card.id}
                 onClick={(event) => {
-                  const open = opensCard(event.detail, pointerType.current, matchMedia('(pointer: coarse)').matches, firstClick.current === card.id)
+                  const open = opensCard(event.detail, pointerType.current, matchMedia('(pointer: coarse)').matches, firstClick.current === card.id, cardOpen)
                   firstClick.current = !open && event.detail === 1 ? card.id : null
                   setSelectedId(card.id)
                   event.currentTarget.querySelector('button')?.focus({ preventScroll: true })
                   if (open) onOpenCard(card.id)
                 }}
               >
-                <td title={card.id}>{taskNumber(card.id)}</td>
-                <td>
-                  <button
-                    className="table-task-title"
-                    type="button"
-                    data-card-id={card.id}
-                    title={card.title}
-                    tabIndex={focusId === card.id ? 0 : -1}
-                    aria-haspopup="dialog"
-                    aria-describedby={instructionsId}
-                    onKeyDown={(event) => {
-                      if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
-                      event.preventDefault()
-                      const next = index + (event.key === 'ArrowUp' ? -1 : 1)
-                      const target = cards[next]
-                      if (!target) return
-                      firstClick.current = null
-                      setSelectedId(target.id)
-                      const button = bodyRef.current?.rows[next]?.querySelector('button')
-                      button?.focus({ preventScroll: true })
-                      button?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-                    }}
-                  >
-                    {card.title}
-                  </button>
-                </td>
-                {!hiddenFields.includes('area') && <td title={card.area ?? undefined}>{card.area}</td>}
-                {!hiddenFields.includes('status') && (
-                  <td title={column?.name ?? card.status}>
-                    <StatusMark name={column?.name ?? card.status} color={column?.color} />
-                  </td>
-                )}
-                {!hiddenFields.includes('priority') && (
-                  <td title={card.priority ?? undefined}>
-                    {card.priority && (
-                      <PriorityMark priority={card.priority} live />
-                    )}
-                  </td>
-                )}
-                {!hiddenFields.includes('assignees') && <td title={assignees || undefined}>{assignees}</td>}
-                {!hiddenFields.includes('tags') && <td title={tags || undefined}>{tags}</td>}
-                {!hiddenFields.includes('due') && <td title={card.due ?? undefined}>{card.due && <DueDate due={card.due} today={today} />}</td>}
-                {!hiddenFields.includes('updated') && (
-                  <td title={card.updated ?? undefined}>{card.updated && (
-                    <time dateTime={card.updated} title={card.updated}>{formatUpdated(card.updated)}</time>
-                  )}</td>
-                )}
+                {fields.map((field) => {
+                  switch (field) {
+                    case 'id': return <td key={field} className={cellClass(field)} data-field={field} title={card.id}>{displayTaskId(card.id, idDisplay)}</td>
+                    case 'title': return (
+                      <td key={field} className={cellClass(field)} data-field={field}>
+                        <button
+                          className="table-task-title"
+                          type="button"
+                          data-card-id={card.id}
+                          title={card.title}
+                          tabIndex={focusId === card.id ? 0 : -1}
+                          aria-haspopup="dialog"
+                          aria-describedby={instructionsId}
+                          onKeyDown={(event) => {
+                            if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
+                            event.preventDefault()
+                            const next = index + (event.key === 'ArrowUp' ? -1 : 1)
+                            const target = cards[next]
+                            if (!target) return
+                            firstClick.current = null
+                            setSelectedId(target.id)
+                            const button = bodyRef.current?.rows[next]?.querySelector('button')
+                            button?.focus({ preventScroll: true })
+                            button?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+                          }}
+                        >
+                          {card.title}
+                        </button>
+                      </td>
+                    )
+                    case 'area': return <td key={field} title={card.area ?? undefined}>{card.area}</td>
+                    case 'status': return <td key={field} title={column?.name ?? card.status}>
+                      <StatusMark name={column?.name ?? card.status} color={column?.color} />
+                    </td>
+                    case 'priority': return <td key={field} title={card.priority ?? undefined}>
+                      {card.priority && <PriorityMark priority={card.priority} live />}
+                    </td>
+                    case 'assignees': return <td key={field} title={assignees || undefined}>{assignees}</td>
+                    case 'tags': return <td key={field} title={tags || undefined}>{tags}</td>
+                    case 'due': return <td key={field} title={card.due ?? undefined}>{card.due && <DueDate due={card.due} today={today} />}</td>
+                    case 'updated': return <td key={field} title={card.updated ?? undefined}>{card.updated && (
+                      <time dateTime={card.updated} title={card.updated}>{formatUpdated(card.updated)}</time>
+                    )}</td>
+                  }
+                })}
               </tr>
             )
           })}

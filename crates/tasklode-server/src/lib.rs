@@ -18,7 +18,7 @@ use axum::extract::{Path, Query, Request, State};
 use axum::http::{HeaderValue, Method, StatusCode, Uri, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, patch, post};
+use axum::routing::{get, patch, post, put};
 use rust_embed::Embed;
 use serde::{Deserialize, Serialize};
 use tasklode_core::{
@@ -110,6 +110,7 @@ fn router(root: PathBuf, port: u16, read_only: bool) -> Router {
         )
         .route("/api/priorities/move", post(settings::move_priority))
         .route("/api/settings/id-prefix", patch(settings::set_id_prefix))
+        .route("/api/settings/agent-queue", put(settings::set_agent_queue))
         .route(
             "/api/settings/boards",
             get(settings::boards)
@@ -876,6 +877,7 @@ mod tests {
             .unwrap()
         };
         let initial = list().await;
+        assert_eq!(initial["default_board"], "main");
         assert_eq!(
             initial["boards"],
             serde_json::json!([{"id":"main","path":"notes","task_count":0}])
@@ -991,6 +993,11 @@ mod tests {
             options["boards"][1],
             serde_json::json!({"id":"other","path":"new/repointed"})
         );
+
+        let config = std::fs::read_to_string(&config_path).unwrap();
+        let config = config.replacen("\nboards:", "\ndefault_board: other\nboards:", 1);
+        std::fs::write(&config_path, config).unwrap();
+        assert_eq!(list().await["default_board"], "other");
 
         for id in ["other", "main"] {
             let current = list().await;
@@ -1159,6 +1166,101 @@ mod tests {
             let response = router(root.clone(), 4280, true).oneshot(req).await.unwrap();
             assert_eq!(response.status(), StatusCode::FORBIDDEN);
         }
+    }
+
+    #[tokio::test]
+    async fn agent_queue_settings_validate_and_write_together() {
+        let dir = std::env::temp_dir().join(format!(
+            "tasklode-server-agent-queue-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(dir.join(".tasklode")).unwrap();
+        let path = dir.join(".tasklode/config.yml");
+        let before = "statuses: [todo, review, done] # keep\r\nnext: {columns: [todo], extra: keep}\r\nboards: [{id: main, path: tasks}]";
+        std::fs::write(&path, before).unwrap();
+        let app = router(dir.clone(), 4280, false);
+        let board = || async {
+            let response = app
+                .clone()
+                .oneshot(write(Method::GET, "/api/boards/main", ""))
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+            let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+                .await
+                .unwrap();
+            serde_json::from_slice::<serde_json::Value>(&body).unwrap()
+        };
+        let save = |version: &str, columns: serde_json::Value, status: serde_json::Value| {
+            let body =
+                serde_json::json!({ "version": version, "columns": columns, "status": status });
+            write(Method::PUT, "/api/settings/agent-queue", &body.to_string())
+        };
+        let first = board().await;
+        assert_eq!(
+            first["agent_queue"],
+            serde_json::json!({"columns": ["todo"], "status": null})
+        );
+        let version = first["config_version"].as_str().unwrap();
+        for (columns, status) in [
+            (serde_json::json!(["missing"]), serde_json::json!("review")),
+            (
+                serde_json::json!(["todo", "todo"]),
+                serde_json::json!("review"),
+            ),
+            (serde_json::json!(["todo"]), serde_json::json!("missing")),
+        ] {
+            let res = app
+                .clone()
+                .oneshot(save(version, columns, status))
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+        }
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
+        let res = app
+            .clone()
+            .oneshot(save(
+                version,
+                serde_json::json!(["review", "todo"]),
+                serde_json::json!("done"),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::NO_CONTENT);
+        let saved = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(
+            saved,
+            "statuses: [todo, review, done] # keep\r\nnext:\r\n  columns:\r\n    - review\r\n    - todo\r\n  extra: keep\r\nboards: [{id: main, path: tasks}]\r\nhandoff:\r\n  status: done\r\n"
+        );
+        let current = board().await;
+        assert_eq!(
+            current["agent_queue"],
+            serde_json::json!({"columns": ["review", "todo"], "status": "done"})
+        );
+
+        let clear = |version| save(version, serde_json::Value::Null, serde_json::Value::Null);
+        let res = app.clone().oneshot(clear(version)).await.unwrap();
+        assert_eq!(res.status(), StatusCode::CONFLICT);
+        for id in ["review", "done"] {
+            let res = app
+                .clone()
+                .oneshot(write(Method::DELETE, &format!("/api/statuses/{id}"), ""))
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::CONFLICT);
+        }
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), saved);
+        let version = current["config_version"].as_str().unwrap();
+        let res = app.clone().oneshot(clear(version)).await.unwrap();
+        assert_eq!(res.status(), StatusCode::NO_CONTENT);
+        assert_eq!(
+            board().await["agent_queue"],
+            serde_json::json!({"columns": null, "status": null})
+        );
+        assert_eq!(std::fs::read_to_string(&path).unwrap().as_bytes(),
+            b"statuses: [todo, review, done] # keep\r\nnext:\r\n  extra: keep\r\nboards: [{id: main, path: tasks}]\r\nhandoff: {}\r\n");
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[tokio::test]

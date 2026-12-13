@@ -7,7 +7,7 @@ use axum::{
     response::Response,
 };
 use serde::Deserialize;
-use tasklode_core::{BoardChange, Config, WriteError};
+use tasklode_core::{AgentQueue, BoardChange, Config, WriteError};
 
 use crate::{App, Move, written};
 
@@ -17,6 +17,7 @@ pub(super) async fn boards(State(app): State<App>) -> Response {
             Json(serde_json::json!({
                 "version": settings.version,
                 "boards": settings.boards,
+                "default_board": settings.default_board,
                 "read_only": app.read_only,
             }))
         }),
@@ -202,6 +203,31 @@ pub(super) async fn set_id_prefix(
     let _guard = app.writer.lock().await;
     written(
         Config::set_id_prefix(&app.root, &prefix.id_prefix),
+        StatusCode::NO_CONTENT,
+    )
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct AgentQueueChange {
+    version: String,
+    #[serde(deserialize_with = "Deserialize::deserialize")]
+    columns: Option<Vec<String>>,
+    #[serde(deserialize_with = "Deserialize::deserialize")]
+    status: Option<String>,
+}
+
+pub(super) async fn set_agent_queue(
+    State(app): State<App>,
+    Json(change): Json<AgentQueueChange>,
+) -> Response {
+    let _guard = app.writer.lock().await;
+    let queue = AgentQueue {
+        columns: change.columns,
+        status: change.status,
+    };
+    written(
+        Config::set_agent_queue(&app.root, &change.version, &queue),
         StatusCode::NO_CONTENT,
     )
 }

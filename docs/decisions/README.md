@@ -16,3 +16,4 @@ Short records of decisions that shape Tasklode. New decision = new file, numbere
 | [0010](0010-task-id-format.md) | Use prefixed task IDs | accepted |
 | [0011](0011-files-stay-in-place.md) | Files stay in place | accepted |
 | [0012](0012-priority-standard.md) | Standard priority levels, colors and motion | accepted |
+| [0013](0013-personal-task-id-display.md) | Personal task ID display in Board and Table | accepted |

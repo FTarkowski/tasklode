@@ -11,10 +11,36 @@ use saphyr::{Scalar, Yaml};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    edit,
-    settings::{WriteError, present, quote, replace_setting, settings_error, write_settings_file},
+    Config, edit,
+    settings::{
+        WriteError, present, quote, render_string_list, replace_setting, settings_error,
+        write_settings_file,
+    },
     users::valid_id,
 };
+
+const TABLE_FIELDS: &[&str] = &[
+    "id",
+    "title",
+    "area",
+    "status",
+    "priority",
+    "assignees",
+    "tags",
+    "due",
+    "updated",
+];
+const CARD_FIELDS: &[&str] = &[
+    "status",
+    "id",
+    "area",
+    "priority",
+    "assignees",
+    "tags",
+    "due",
+    "updated",
+    "updated_by",
+];
 
 #[derive(Debug, Default, PartialEq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
@@ -28,7 +54,15 @@ pub struct Preferences {
     #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "present")]
     pub reduce_motion: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "present")]
+    pub card_open: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "present")]
+    pub shortcuts_enabled: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "present")]
+    pub activity_display: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "present")]
     pub edit_locked: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "present")]
+    pub home_board: Option<Option<String>>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub hidden_columns: BTreeMap<String, Vec<String>>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -37,6 +71,14 @@ pub struct Preferences {
     pub hidden_fields: BTreeMap<String, Vec<String>>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub column_widths: BTreeMap<String, u16>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub table_sort: BTreeMap<String, Option<String>>,
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "present")]
+    pub card_fields: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "present")]
+    pub table_column_order: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "present")]
+    pub task_id_display: Option<String>,
 }
 
 impl Preferences {
@@ -49,6 +91,12 @@ impl Preferences {
     /// Merge the supplied fields and board entries into the latest file.
     pub fn save(self, root: &Path, id: &str) -> Result<Self, WriteError> {
         self.validate()?;
+        if let Some(Some(board)) = &self.home_board {
+            let config = Config::load(root).map_err(WriteError::File)?;
+            if !config.boards.iter().any(|entry| &entry.id == board) {
+                return Err(WriteError::Invalid(format!("no board `{board}`")));
+            }
+        }
         let path = preference_path(root, id)?;
         let before = read(&path)?;
         let mut text = before.clone().unwrap_or_default();
@@ -62,6 +110,17 @@ impl Preferences {
             ("theme", self.theme, &mut current.theme),
             ("mode", self.mode, &mut current.mode),
             ("language", self.language, &mut current.language),
+            ("card_open", self.card_open, &mut current.card_open),
+            (
+                "activity_display",
+                self.activity_display,
+                &mut current.activity_display,
+            ),
+            (
+                "task_id_display",
+                self.task_id_display,
+                &mut current.task_id_display,
+            ),
         ] {
             if let Some(value) = value {
                 set(key, quote(&value))?;
@@ -75,11 +134,21 @@ impl Preferences {
                 &mut current.reduce_motion,
             ),
             ("edit_locked", self.edit_locked, &mut current.edit_locked),
+            (
+                "shortcuts_enabled",
+                self.shortcuts_enabled,
+                &mut current.shortcuts_enabled,
+            ),
         ] {
             if let Some(value) = value {
                 set(key, value.to_string())?;
                 *field = Some(value);
             }
+        }
+        if let Some(board) = self.home_board {
+            let value = board.as_deref().map_or_else(|| "null".into(), quote);
+            set("home_board", value)?;
+            current.home_board = Some(board);
         }
         if !self.default_view.is_empty() {
             current.default_view.extend(self.default_view);
@@ -102,13 +171,20 @@ impl Preferences {
         ] {
             if !patch.is_empty() {
                 field.extend(patch);
-                set(
-                    key,
-                    render_map(field, |items| {
-                        let items: Vec<_> = items.iter().map(|value| quote(value)).collect();
-                        format!("[{}]", items.join(", "))
-                    }),
-                )?;
+                set(key, render_map(field, |items| render_string_list(items)))?;
+            }
+        }
+        for (key, value, field) in [
+            ("card_fields", self.card_fields, &mut current.card_fields),
+            (
+                "table_column_order",
+                self.table_column_order,
+                &mut current.table_column_order,
+            ),
+        ] {
+            if let Some(value) = value {
+                set(key, render_string_list(&value))?;
+                *field = Some(value);
             }
         }
         if !self.column_widths.is_empty() {
@@ -116,6 +192,16 @@ impl Preferences {
             set(
                 "column_widths",
                 render_map(&current.column_widths, u16::to_string),
+            )?;
+        }
+        if !self.table_sort.is_empty() {
+            current.table_sort.extend(self.table_sort);
+            set(
+                "table_sort",
+                render_map(&current.table_sort, |sort| match sort {
+                    Some(sort) => quote(sort),
+                    None => "null".into(),
+                }),
             )?;
         }
         if text != before.as_deref().unwrap_or("") {
@@ -140,26 +226,56 @@ impl Preferences {
         allowed("theme", self.theme.as_deref(), &["tasklode", "github"])?;
         allowed("mode", self.mode.as_deref(), &["system", "dark", "light"])?;
         allowed("language", self.language.as_deref(), &["en"])?;
+        allowed(
+            "card_open",
+            self.card_open.as_deref(),
+            &["double_click", "single_click"],
+        )?;
+        allowed(
+            "activity_display",
+            self.activity_display.as_deref(),
+            &["highlight_and_label", "label", "off"],
+        )?;
+        allowed(
+            "task_id_display",
+            self.task_id_display.as_deref(),
+            &["short", "full"],
+        )?;
+        for (key, fields, allowed_fields) in [
+            ("card_fields", self.card_fields.as_deref(), CARD_FIELDS),
+            (
+                "table_column_order",
+                self.table_column_order.as_deref(),
+                TABLE_FIELDS,
+            ),
+        ] {
+            if let Some(fields) = fields {
+                for (index, field) in fields.iter().enumerate() {
+                    if !allowed_fields.contains(&field.as_str()) || fields[..index].contains(field)
+                    {
+                        return Err(WriteError::Invalid(format!(
+                            "{key} must list distinct fields from {}",
+                            allowed_fields.join(", ")
+                        )));
+                    }
+                }
+            }
+        }
         for view in self.default_view.values() {
             allowed("default_view", Some(view), &["board", "table"])?;
         }
         for (field, width) in &self.column_widths {
-            if ![
-                "id",
-                "title",
-                "area",
-                "status",
-                "priority",
-                "assignees",
-                "tags",
-                "due",
-                "updated",
-            ]
-            .contains(&field.as_str())
-                || !(56..=800).contains(width)
-            {
+            if !TABLE_FIELDS.contains(&field.as_str()) || !(56..=800).contains(width) {
                 return Err(WriteError::Invalid(
                     "column_widths must map table fields to integer widths from 56 to 800 pixels"
+                        .into(),
+                ));
+            }
+        }
+        for sort in self.table_sort.values().flatten() {
+            if !TABLE_FIELDS.contains(&sort.strip_prefix('-').unwrap_or(sort)) {
+                return Err(WriteError::Invalid(
+                    "table_sort must map board IDs to table fields, optionally prefixed with '-', or null"
                         .into(),
                 ));
             }
@@ -185,13 +301,27 @@ impl Preferences {
                 })
                 .transpose()
         };
-        let strings = |value: &Yaml| value.as_vec()?.iter().map(yaml_string).collect();
+        let strings = |value: &Yaml| -> Option<Vec<String>> {
+            value.as_vec()?.iter().map(yaml_string).collect()
+        };
+        let list = |key| {
+            get(key)
+                .map(|value| strings(value).ok_or_else(|| invalid(key)))
+                .transpose()
+        };
         let prefs = Self {
             theme: string("theme")?,
             mode: string("mode")?,
             language: string("language")?,
             reduce_motion: boolean("reduce_motion")?,
+            card_open: string("card_open")?,
+            shortcuts_enabled: boolean("shortcuts_enabled")?,
+            activity_display: string("activity_display")?,
             edit_locked: boolean("edit_locked")?,
+            home_board: match get("home_board") {
+                Some(Yaml::Value(Scalar::Null)) => Some(None),
+                _ => string("home_board")?.map(Some),
+            },
             default_view: parse_map(get("default_view"), yaml_string)
                 .ok_or_else(|| invalid("default_view"))?,
             hidden_columns: parse_map(get("hidden_columns"), strings)
@@ -203,6 +333,14 @@ impl Preferences {
                 _ => None,
             })
             .ok_or_else(|| invalid("column_widths"))?,
+            table_sort: parse_map(get("table_sort"), |value| match value {
+                Yaml::Value(Scalar::Null) => Some(None),
+                _ => yaml_string(value).map(Some),
+            })
+            .ok_or_else(|| invalid("table_sort"))?,
+            card_fields: list("card_fields")?,
+            table_column_order: list("table_column_order")?,
+            task_id_display: string("task_id_display")?,
         };
         prefs.validate()?;
         Ok(prefs)
@@ -311,6 +449,127 @@ mod tests {
     use super::*;
 
     #[test]
+    fn interaction_preferences_round_trip_and_merge() {
+        let root = crate::tempdir::Dir::new();
+        let path = preference_path(&root.0, "@sample").unwrap();
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let initial = "# personal\r\ncard_open: double_click # pointer\r\nunknown: [one, two]\r\n";
+        fs::write(&path, initial).unwrap();
+        let patch: Preferences = serde_json::from_str(
+            r#"{"card_open":"single_click","shortcuts_enabled":false,"activity_display":"label"}"#,
+        )
+        .unwrap();
+        let saved = patch.save(&root.0, "@sample").unwrap();
+        assert_eq!(Preferences::load(&root.0, "@sample").unwrap(), saved);
+        assert_eq!(
+            serde_json::to_value(&saved).unwrap(),
+            serde_json::json!({
+                "card_open": "single_click", "shortcuts_enabled": false, "activity_display": "label"
+            }),
+        );
+        let expected = "# personal\r\ncard_open: single_click # pointer\r\nunknown: [one, two]\r\nactivity_display: label\r\nshortcuts_enabled: false\r\n";
+        assert_eq!(fs::read_to_string(&path).unwrap(), expected);
+
+        for request in [
+            r#"{"card_open":"hover"}"#,
+            r#"{"activity_display":"blink"}"#,
+        ] {
+            let patch: Preferences = serde_json::from_str(request).unwrap();
+            assert!(matches!(
+                patch.save(&root.0, "@sample"),
+                Err(WriteError::Invalid(_))
+            ));
+        }
+        for request in [
+            r#"{"card_open":null}"#,
+            r#"{"shortcuts_enabled":"false"}"#,
+            r#"{"activity_display":false}"#,
+        ] {
+            assert!(serde_json::from_str::<Preferences>(request).is_err());
+        }
+        for yaml in [
+            "card_open: hover",
+            "shortcuts_enabled: \"false\"",
+            "activity_display: blink",
+        ] {
+            assert!(Preferences::parse(yaml).is_err());
+        }
+        assert_eq!(fs::read_to_string(&path).unwrap(), expected);
+
+        let patch: Preferences = serde_json::from_str(r#"{"activity_display":"off"}"#).unwrap();
+        let updated = patch.save(&root.0, "@sample").unwrap();
+        assert_eq!(Preferences::load(&root.0, "@sample").unwrap(), updated);
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            expected.replace("activity_display: label", "activity_display: \"off\"")
+        );
+    }
+
+    #[test]
+    fn field_preferences_round_trip_in_order_and_reject_invalid_patches() {
+        let root = crate::tempdir::Dir::new();
+        let path = preference_path(&root.0, "@sample").unwrap();
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(
+            &path,
+            "# personal\r\ncard_fields: [status, area, id] # layout\r\nunknown: [one, two]\r\n",
+        )
+        .unwrap();
+        let patch = Preferences {
+            card_fields: Some(vec!["updated_by".into(), "id".into(), "status".into()]),
+            table_column_order: Some(vec!["due".into(), "title".into()]),
+            task_id_display: Some("full".into()),
+            ..Preferences::default()
+        };
+        let saved = patch.save(&root.0, "@sample").unwrap();
+        assert_eq!(Preferences::load(&root.0, "@sample").unwrap(), saved);
+        let expected = "# personal\r\ncard_fields: [updated_by, id, status] # layout\r\nunknown: [one, two]\r\ntask_id_display: full\r\ntable_column_order: [due, title]\r\n";
+        assert_eq!(fs::read_to_string(&path).unwrap(), expected);
+
+        for patch in [
+            Preferences {
+                card_fields: Some(vec!["id".into(), "id".into()]),
+                ..Preferences::default()
+            },
+            Preferences {
+                card_fields: Some(vec!["title".into()]),
+                ..Preferences::default()
+            },
+            Preferences {
+                table_column_order: Some(vec!["updated_by".into()]),
+                ..Preferences::default()
+            },
+            Preferences {
+                table_column_order: Some(vec!["title".into(), "title".into()]),
+                ..Preferences::default()
+            },
+            Preferences {
+                task_id_display: Some("number".into()),
+                ..Preferences::default()
+            },
+        ] {
+            assert!(patch.save(&root.0, "@sample").is_err());
+            assert_eq!(fs::read_to_string(&path).unwrap(), expected);
+        }
+        for text in [
+            "card_fields: null",
+            "card_fields: [status, 2]",
+            "table_column_order: title",
+            "task_id_display: long",
+        ] {
+            assert!(Preferences::parse(text).is_err());
+        }
+        let saved = Preferences {
+            card_fields: Some(vec![]),
+            ..Preferences::default()
+        }
+        .save(&root.0, "@sample")
+        .unwrap();
+        assert_eq!(saved.card_fields, Some(vec![]));
+        assert_eq!(Preferences::load(&root.0, "@sample").unwrap(), saved);
+    }
+
+    #[test]
     fn preferences_keep_exact_text_and_merge_board_entries() {
         let root = crate::tempdir::Dir::new();
         let path = preference_path(&root.0, "@sample").unwrap();
@@ -344,6 +603,47 @@ mod tests {
     }
 
     #[test]
+    fn home_board_patches_keep_other_settings_and_allow_clearing() {
+        let root = crate::tempdir::Dir::new();
+        let path = preference_path(&root.0, "@sample").unwrap();
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(
+            root.0.join(".tasklode/config.yml"),
+            "statuses: [todo]\nboards: [{id: main, path: notes}]\n",
+        )
+        .unwrap();
+        let initial =
+            "# personal\r\nhome_board: removed # open this first\r\nunknown: [one, two]\r\n";
+        fs::write(&path, initial).unwrap();
+        let patch = |board: Option<&str>| Preferences {
+            home_board: Some(board.map(str::to_owned)),
+            ..Preferences::default()
+        };
+        assert_eq!(
+            Preferences::load(&root.0, "@sample").unwrap(),
+            patch(Some("removed"))
+        );
+        assert!(patch(Some("unknown")).save(&root.0, "@sample").is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), initial);
+
+        assert_eq!(
+            patch(Some("main")).save(&root.0, "@sample").unwrap(),
+            patch(Some("main"))
+        );
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            initial.replace("removed", "main")
+        );
+
+        assert_eq!(patch(None).save(&root.0, "@sample").unwrap(), patch(None));
+        assert_eq!(Preferences::load(&root.0, "@sample").unwrap(), patch(None));
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            initial.replace("removed", "null")
+        );
+    }
+
+    #[test]
     fn column_width_patches_merge_and_preserve_other_preferences() {
         let root = crate::tempdir::Dir::new();
         let path = preference_path(&root.0, "@sample").unwrap();
@@ -371,6 +671,43 @@ mod tests {
         assert_eq!(
             fs::read_to_string(&path).unwrap(),
             "# personal\r\ncolumn_widths: {tags: 56, title: 240} # pixels\r\nunknown: [one, two]\r\n"
+        );
+    }
+
+    #[test]
+    fn table_sort_patches_merge_and_preserve_other_preferences() {
+        let root = crate::tempdir::Dir::new();
+        let path = preference_path(&root.0, "@sample").unwrap();
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(
+            &path,
+            "# personal\r\ntheme: github\r\ntable_sort: {main: title} # sort\r\nunknown: [one, two]\r\n",
+        )
+        .unwrap();
+
+        let patch = |board: &str, sort: Option<&str>| Preferences {
+            table_sort: BTreeMap::from([(board.into(), sort.map(str::to_owned))]),
+            ..Preferences::default()
+        };
+        patch("other", Some("-due"))
+            .save(&root.0, "@sample")
+            .unwrap();
+        let saved = patch("main", None).save(&root.0, "@sample").unwrap();
+        assert_eq!(
+            saved.table_sort,
+            BTreeMap::from([("main".into(), None), ("other".into(), Some("-due".into()))])
+        );
+        assert_eq!(Preferences::load(&root.0, "@sample").unwrap(), saved);
+        assert!(
+            patch("main", Some("--title"))
+                .save(&root.0, "@sample")
+                .is_err()
+        );
+        assert!(Preferences::parse("table_sort: {main: false}").is_err());
+        assert!(Preferences::parse("table_sort: {main: unknown}").is_err());
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            "# personal\r\ntheme: github\r\ntable_sort: {main: null, other: \"-due\"} # sort\r\nunknown: [one, two]\r\n"
         );
     }
 }

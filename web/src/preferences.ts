@@ -3,9 +3,18 @@ import { getMe, getPreferences, savePreferences, setTaskActor } from './api.ts'
 import type { Identity, Preferences } from './api.ts'
 import { readColumnWidths } from './columnWidths.ts'
 import { t } from './i18n/index.ts'
+import { tableFields } from './tableSort.ts'
+import { allCardFields, readFieldList } from './viewFields.ts'
 
 const browserKey = 'tasklode-browser-member'
 const columnWidthsKey = 'tasklode-column-widths'
+const homeBoardKey = 'tasklode-home-board'
+const cardFieldsKey = 'tasklode-card-fields'
+const tableColumnOrderKey = 'tasklode-table-column-order'
+const taskIdDisplayKey = 'tasklode-task-id-display'
+const cardOpenKey = 'tasklode-card-open'
+const shortcutsEnabledKey = 'tasklode-shortcuts-enabled'
+const activityDisplayKey = 'tasklode-activity-display'
 
 export function readLocal(key: string) {
   try {
@@ -35,13 +44,21 @@ export function localList(key: string): string[] {
 
 function localAppearance(): Preferences {
   const mode = readLocal('tasklode-mode')
+  const activityDisplay = readLocal(activityDisplayKey)
   return {
     theme: readLocal('tasklode-theme') === 'github' ? 'github' : 'tasklode',
     mode: mode === 'dark' || mode === 'light' ? mode : 'system',
     language: 'en',
     reduce_motion: readLocal('tasklode-reduce-motion') === 'true',
+    card_open: readLocal(cardOpenKey) === 'single_click' ? 'single_click' : 'double_click',
+    shortcuts_enabled: readLocal(shortcutsEnabledKey) !== 'false',
+    activity_display: activityDisplay === 'label' || activityDisplay === 'off' ? activityDisplay : 'highlight_and_label',
     edit_locked: readLocal('tasklode-edit-locked') === 'true',
+    home_board: readLocal(homeBoardKey),
     column_widths: readColumnWidths(readLocal(columnWidthsKey)),
+    card_fields: readFieldList(readLocal(cardFieldsKey), allCardFields),
+    table_column_order: readFieldList(readLocal(tableColumnOrderKey), tableFields),
+    task_id_display: readLocal(taskIdDisplayKey) === 'full' ? 'full' : 'short',
   }
 }
 
@@ -51,6 +68,7 @@ export function mergePreferences(previous: Preferences, patch: Preferences): Pre
   if (patch.hidden_columns) result.hidden_columns = { ...previous.hidden_columns, ...patch.hidden_columns }
   if (patch.hidden_fields) result.hidden_fields = { ...previous.hidden_fields, ...patch.hidden_fields }
   if (patch.column_widths) result.column_widths = { ...previous.column_widths, ...patch.column_widths }
+  if (patch.table_sort) result.table_sort = { ...previous.table_sort, ...patch.table_sort }
   return result
 }
 
@@ -156,6 +174,15 @@ export function usePreferences(refresh: number, fingerprint: string | undefined,
     edits.current++
     setStored((previous) => ({ ...previous, prefs: mergePreferences(previous.prefs, patch) }))
     const user = identity?.user
+    if (user === null && patch.home_board !== undefined) saveLocal(homeBoardKey, patch.home_board)
+    if (user === null) {
+      if (patch.card_fields) saveLocal(cardFieldsKey, JSON.stringify(patch.card_fields))
+      if (patch.table_column_order) saveLocal(tableColumnOrderKey, JSON.stringify(patch.table_column_order))
+      if (patch.task_id_display) saveLocal(taskIdDisplayKey, patch.task_id_display)
+      if (patch.card_open) saveLocal(cardOpenKey, patch.card_open)
+      if (patch.shortcuts_enabled !== undefined) saveLocal(shortcutsEnabledKey, String(patch.shortcuts_enabled))
+      if (patch.activity_display) saveLocal(activityDisplayKey, patch.activity_display)
+    }
     if (identity?.user === null && patch.column_widths) {
       const widths = readColumnWidths(readLocal(columnWidthsKey))
       saveLocal(columnWidthsKey, JSON.stringify({ ...widths, ...patch.column_widths }))

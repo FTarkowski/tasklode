@@ -1,6 +1,8 @@
 import { t } from './i18n/index.ts'
 import type { ColumnWidths } from './columnWidths.ts'
 import type { LocalCardChange } from './liveReload.ts'
+import type { TableField, TableSort } from './tableSort.ts'
+import type { CardField, TaskIdDisplay } from './viewFields.ts'
 
 export interface BoardSummary {
   id: string
@@ -15,6 +17,7 @@ export interface BoardList {
 export interface BoardSettingsData {
   version: string
   read_only: boolean
+  default_board: string | null
   boards: (BoardSummary & { task_count: number })[]
 }
 
@@ -124,6 +127,8 @@ export interface CardMove {
 export interface Board extends BoardSummary {
   read_only: boolean
   columns: BoardColumn[]
+  agent_queue: AgentQueue
+  config_version: string
   cards: Card[]
   archived_count: number
   invalid: InvalidFile[]
@@ -135,6 +140,11 @@ export interface Board extends BoardSummary {
   priority_defaults: Record<string, { color: NonNullable<BoardColumn['color']>; animate: boolean }>
   areas?: string[]
   users: BoardUser[]
+}
+
+export interface AgentQueue {
+  columns: string[] | null
+  status: string | null
 }
 
 export class RequestError extends Error {
@@ -276,16 +286,27 @@ export interface Identity {
   source: 'git' | 'browser' | null
 }
 
+export type CardOpen = 'double_click' | 'single_click'
+export type ActivityDisplay = 'highlight_and_label' | 'label' | 'off'
+
 export interface Preferences {
   theme?: 'tasklode' | 'github'
   mode?: 'system' | 'dark' | 'light'
   language?: 'en'
   reduce_motion?: boolean
+  card_open?: CardOpen
+  shortcuts_enabled?: boolean
+  activity_display?: ActivityDisplay
   edit_locked?: boolean
+  home_board?: string | null
   default_view?: Record<string, 'board' | 'table'>
   hidden_columns?: Record<string, string[]>
   hidden_fields?: Record<string, string[]>
   column_widths?: ColumnWidths
+  table_sort?: Record<string, TableSort>
+  card_fields?: CardField[]
+  table_column_order?: TableField[]
+  task_id_display?: TaskIdDisplay
 }
 
 function profileQuery(browser: string | null, user?: string) {
@@ -333,6 +354,10 @@ export async function removePriority(id: string): Promise<void> {
 
 export async function updateIdPrefix(id_prefix: string): Promise<void> {
   await write('/api/settings/id-prefix', 'PATCH', { id_prefix })
+}
+
+export async function updateAgentQueue(version: string, queue: AgentQueue): Promise<void> {
+  await write('/api/settings/agent-queue', 'PUT', { version, ...queue })
 }
 
 export function getBoardSettings(signal: AbortSignal): Promise<BoardSettingsData> {

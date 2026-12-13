@@ -2,11 +2,11 @@ import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState 
 import { DragDropProvider, DragOverlay, useDroppable } from '@dnd-kit/react'
 import { useSortable } from '@dnd-kit/react/sortable'
 import { archiveColumn, archiveTask, copyTask, deleteStatus, moveStatus, openTaskFile } from './api.ts'
-import type { Board, BoardColumn as Column, Card, CardMove, MoveDirection } from './api.ts'
+import type { ActivityDisplay, Board, BoardColumn as Column, Card, CardMove, CardOpen, MoveDirection } from './api.ts'
 import ActionMenu from './ActionMenu.tsx'
-import { localDate, taskNumber } from './cardDisplay.ts'
+import { displayTaskId, formatUpdated, localDate } from './cardDisplay.ts'
 import { dropSlot, resolveCardMove } from './cardMove.ts'
-import { opensCard, withUrlParam } from './cardPanel.ts'
+import { cardUrl, opensCard } from './cardPanel.ts'
 import ColumnEditor from './ColumnEditor.tsx'
 import DueDate from './DueDate.tsx'
 import EditorDialog from './EditorDialog.tsx'
@@ -19,6 +19,8 @@ import StatusMark from './StatusMark.tsx'
 import TaskEditor from './TaskEditor.tsx'
 import { boardPlugins, boardSensors, useBoardDrag } from './useBoardDrag.ts'
 import { t } from './i18n/index.ts'
+import { splitCardFields } from './viewFields.ts'
+import type { CardField, TaskIdDisplay } from './viewFields.ts'
 
 function ActivityLabel({ activity }: { activity: CardActivity }) {
   const [age] = useState(() => performance.now() - activity.at)
@@ -40,40 +42,55 @@ function ActivityLabel({ activity }: { activity: CardActivity }) {
   )
 }
 
-function CardContent({ card, column, today, hiddenFields, activity }: {
-  card: Card; column?: Column; today: string; hiddenFields: string[]; activity?: CardActivity
+type CardPresentation = ReturnType<typeof splitCardFields> & { idDisplay?: TaskIdDisplay }
+
+function CardContent({ card, column, today, presentation, activity }: {
+  card: Card; column?: Column; today: string; presentation: CardPresentation; activity?: CardActivity
 }) {
-  const details = [
-    { key: 'assignees', content: card.assignees.join(', ') },
-    { key: 'tags', content: card.tags.join(', ') },
-    { key: 'due', content: card.due && <DueDate due={card.due} today={today} /> },
-  ].filter(({ key, content }) => content && !hiddenFields.includes(key))
+  const { heading, details, idDisplay } = presentation
+  const status = column?.name ?? card.status
+  const priority = card.priority && <PriorityMark priority={card.priority} live announce />
+  const trailingPriority = heading.at(-1) === 'priority'
+  const identityFields = trailingPriority ? heading.slice(0, -1) : heading
+
+  function content(field: CardField) {
+    switch (field) {
+      case 'status': return { text: status, mark: <StatusMark name={status} color={column?.color} /> }
+      case 'area': return { text: card.area, mark: <span className="card-area" title={card.area ?? undefined}>{card.area}</span> }
+      case 'id': return { text: card.id, mark: <span className="card-number" title={card.id}>{displayTaskId(card.id, idDisplay)}</span> }
+      case 'priority': return { text: card.priority, mark: priority }
+      case 'assignees': return { text: card.assignees.join(', ') }
+      case 'tags': return { text: card.tags.join(', ') }
+      case 'due': return { text: card.due, mark: card.due && <DueDate due={card.due} today={today} /> }
+      case 'updated': return { text: card.updated, mark: card.updated && (
+        <time dateTime={card.updated} title={card.updated}>{formatUpdated(card.updated)}</time>
+      ) }
+      case 'updated_by': return { text: card.updated_by }
+    }
+  }
+
+  const metadata = details.map((field) => ({ field, ...content(field) })).filter(({ text }) => text)
 
   return (
     <>
       <div className="card-heading">
         <span className="card-id">
-          <StatusMark name={column?.name ?? card.status} color={column?.color} />
-          {card.area && !hiddenFields.includes('area') && <span className="card-area" title={card.area}>{card.area}</span>}
-          <span className="card-number" title={card.id}>{taskNumber(card.id)}</span>
+          {identityFields.map((field) => {
+            const { text, mark } = content(field)
+            return text && <Fragment key={field}>{mark ?? <span className="card-area" title={text}>{text}</span>}</Fragment>
+          })}
         </span>
-        {card.priority && !hiddenFields.includes('priority') && (
-          <PriorityMark priority={card.priority} live announce />
-        )}
+        {trailingPriority && priority}
       </div>
       <h3 title={card.title}>{card.title}</h3>
       <div className="card-footer">
         {card.has_handoff && column?.review && <span className="card-handoff-badge">{t('card.handoff')}</span>}
-        {details.length > 0 && (
-          <p className="card-details" title={[
-            !hiddenFields.includes('assignees') && card.assignees.join(', '),
-            !hiddenFields.includes('tags') && card.tags.join(', '),
-            !hiddenFields.includes('due') && card.due,
-          ].filter(Boolean).join(' · ')}>
-            {details.map(({ key, content }, index) => (
-              <Fragment key={key}>
+        {metadata.length > 0 && (
+          <p className="card-details" title={metadata.map(({ text }) => text).join(' · ')}>
+            {metadata.map(({ field, text, mark }, index) => (
+              <Fragment key={field}>
                 {index > 0 && ' · '}
-                {content}
+                {mark ?? text}
               </Fragment>
             ))}
           </p>
@@ -86,7 +103,7 @@ function CardContent({ card, column, today, hiddenFields, activity }: {
 
 type CardActivation = (id: string, element: HTMLElement, clickCount: number) => void
 
-function TaskCard({ boardId, locked, columns, columnCards, onMove, onArchived, onCopy, card, today, hiddenFields, activity, index, highlighted, selected, disabled, placeholder, shift, drop, instructionsId, onActivate }: {
+function TaskCard({ boardId, locked, columns, columnCards, onMove, onArchived, onCopy, card, today, presentation, activity, index, highlighted, selected, disabled, placeholder, shift, drop, instructionsId, onActivate }: {
   boardId: string
   locked: boolean
   columns: Column[]
@@ -96,7 +113,7 @@ function TaskCard({ boardId, locked, columns, columnCards, onMove, onArchived, o
   onMove: (move: CardMove) => Promise<void>
   card: Card
   today: string
-  hiddenFields: string[]
+  presentation: CardPresentation
   activity?: CardActivity
   index: number
   highlighted: boolean
@@ -173,7 +190,7 @@ function TaskCard({ boardId, locked, columns, columnCards, onMove, onArchived, o
         data-placeholder={placeholder}
         data-selected={selected}
       >
-        <CardContent card={card} column={columns.find(({ id }) => id === card.status)} today={today} hiddenFields={hiddenFields}
+        <CardContent card={card} column={columns.find(({ id }) => id === card.status)} today={today} presentation={presentation}
           activity={activity} />
       </div>
       {!placeholder && (
@@ -185,7 +202,7 @@ function TaskCard({ boardId, locked, columns, columnCards, onMove, onArchived, o
               { label: t('card.menu.copyFile'), run: () => onCopy(card.id) },
               { label: t('card.menu.copyPath'), run: () => void fileAction(() => navigator.clipboard.writeText(card.path), t('card.feedback.pathCopied')) },
               { label: t('card.menu.copyLink'), run: () => void fileAction(
-                () => navigator.clipboard.writeText(withUrlParam(location.href, 'card', card.id).href), t('card.feedback.linkCopied'),
+                () => navigator.clipboard.writeText(cardUrl(location.href, boardId, card.id).href), t('card.feedback.linkCopied'),
               ) },
             ] },
             ...moveActions,
@@ -205,7 +222,7 @@ function TaskCard({ boardId, locked, columns, columnCards, onMove, onArchived, o
 }
 
 function BoardColumn({
-  board, column, index, cards, visibleCards, today, hiddenFields, highlightedId, activity, currentUser, selectedId, locked, dragDisabled, previewId, dropIndex,
+  board, column, index, cards, visibleCards, today, presentation, highlightedId, activity, currentUser, selectedId, locked, dragDisabled, previewId, dropIndex,
   instructionsId, onSaved, onHide, onMove, onCopy, onPaste, onActivateCard, removalFocus,
 }: {
   board: Board
@@ -214,7 +231,7 @@ function BoardColumn({
   cards: Card[]
   visibleCards: Card[]
   today: string
-  hiddenFields: string[]
+  presentation: CardPresentation
   highlightedId?: string
   activity?: ReadonlyMap<string, CardActivity>
   currentUser?: string | null
@@ -339,7 +356,7 @@ function BoardColumn({
               }}
               card={card}
               today={today}
-              hiddenFields={hiddenFields}
+              presentation={presentation}
               index={cardIndex}
               highlighted={card.id === highlightedId}
               activity={change?.author && change.author === currentUser ? undefined : change}
@@ -404,12 +421,17 @@ function BoardColumn({
 }
 
 export default function BoardView({
-  board, query, hidden, hiddenFields, highlightedId, activity, currentUser, locked, dragDisabled, onDragChange, onSaved, onHide, onMove, onOpenCard, removalFocus,
+  board, query, hidden, cardFields, idDisplay, cardOpen, shortcutsEnabled, activityDisplay = 'highlight_and_label',
+  highlightedId, activity, currentUser, locked, dragDisabled, onDragChange, onSaved, onHide, onMove, onOpenCard, removalFocus,
 }: {
   board: Board
   query: string
   hidden: string[]
-  hiddenFields: string[]
+  cardFields: CardField[]
+  idDisplay?: TaskIdDisplay
+  cardOpen?: CardOpen
+  shortcutsEnabled: boolean
+  activityDisplay?: ActivityDisplay
   highlightedId?: string
   activity?: ReadonlyMap<string, CardActivity>
   currentUser?: string | null
@@ -427,6 +449,7 @@ export default function BoardView({
   const [copiedId, setCopiedId] = useState<string>()
   const [clipboardMessage, setClipboardMessage] = useState<{ text: string; error?: boolean }>()
   const pasting = useRef(false)
+  const presentation = { ...splitCardFields(cardFields), idDisplay }
 
   useEffect(() => {
     if (!clipboardMessage) return
@@ -495,7 +518,7 @@ export default function BoardView({
   useEffect(() => {
     function clipboardShortcut(event: KeyboardEvent) {
       if (event.key === 'Tab') hoveredColumn.current = undefined
-      if (event.defaultPrevented || event.repeat || !(event.ctrlKey || event.metaKey) ||
+      if (!shortcutsEnabled || event.defaultPrevented || event.repeat || !(event.ctrlKey || event.metaKey) ||
         event.altKey || event.shiftKey || preview || !(event.target instanceof Element) ||
         event.target.closest('input, textarea, select, [contenteditable], dialog, [popover]') ||
         document.querySelector('dialog[open], [popover]:popover-open') ||
@@ -525,7 +548,7 @@ export default function BoardView({
     if (!canOpenCard(clickCount > 0)) return
 
     const coarsePointer = matchMedia('(pointer: coarse)').matches
-    const open = opensCard(clickCount, pointerType.current, coarsePointer, firstClick.current === id)
+    const open = opensCard(clickCount, pointerType.current, coarsePointer, firstClick.current === id, cardOpen)
     firstClick.current = !open && clickCount === 1 ? id : null
     setSelectedId(id)
     element.focus({ preventScroll: true })
@@ -540,6 +563,7 @@ export default function BoardView({
       }}
     >
       <div className="columns" ref={boardRef} role="region" aria-label={t('board.columns', { id: board.id })}
+        data-activity-highlight={activityDisplay === 'highlight_and_label' || undefined}
         tabIndex={-1} data-dragging={preview !== null} onScrollCapture={updateAfterScroll}
         onPointerMove={(event) => {
           if (event.target instanceof Element) {
@@ -568,9 +592,9 @@ export default function BoardView({
             cards={cardsByStatus.get(column.id) ?? []}
             visibleCards={visibleCards.get(column.id) ?? []}
             today={today}
-            hiddenFields={hiddenFields}
+            presentation={presentation}
             highlightedId={highlightedId}
-            activity={activity}
+            activity={activityDisplay === 'off' ? undefined : activity}
             currentUser={currentUser}
             selectedId={selectedId}
             locked={locked}
@@ -602,7 +626,7 @@ export default function BoardView({
       <DragOverlay className="drag-overlay" dropAnimation={null}>
         {draggedCard && (
           <div className="card drag-copy" aria-hidden="true">
-            <CardContent card={draggedCard} column={draggedColumn ?? undefined} today={today} hiddenFields={hiddenFields} />
+            <CardContent card={draggedCard} column={draggedColumn ?? undefined} today={today} presentation={presentation} />
           </div>
         )}
       </DragOverlay>

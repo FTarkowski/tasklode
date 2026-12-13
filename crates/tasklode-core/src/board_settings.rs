@@ -4,7 +4,7 @@ use std::path::Path;
 use saphyr::{Scalar, Yaml, YamlEmitter};
 use serde::Serialize;
 
-use crate::board::{Config, resolve_board_path};
+use crate::board::{AgentQueue, Config, resolve_board_path};
 use crate::edit::{read_mapping, yaml_key};
 use crate::fingerprint::version;
 use crate::init::resolve_new_board_folder;
@@ -18,6 +18,7 @@ const CONFIG: &str = ".tasklode/config.yml";
 pub struct BoardSettings {
     pub version: String,
     pub boards: Vec<BoardUsage>,
+    pub default_board: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -35,12 +36,52 @@ pub enum BoardChange<'a> {
 }
 
 impl Config {
+    pub fn set_agent_queue(
+        root: &Path,
+        expected: &str,
+        queue: &AgentQueue,
+    ) -> Result<(), WriteError> {
+        resolve_board_path(root, "settings", Path::new(".tasklode"))
+            .map_err(WriteError::Invalid)?;
+        let path = root.join(CONFIG);
+        let text = read_settings(&path)?;
+        if version(text.as_bytes()) != expected {
+            return Err(WriteError::Conflict(path));
+        }
+        let config = parse_settings(root, &path, &text)?;
+        queue
+            .validate(&config.statuses)
+            .map_err(WriteError::Invalid)?;
+        let mut new = text.clone();
+        if queue.columns != config.agent_queue.columns {
+            let columns = queue
+                .columns
+                .as_ref()
+                .map(|ids| Yaml::Sequence(ids.iter().map(|id| yaml_key(id)).collect()));
+            new = replace_queue_setting(&path, &new, "next", "columns", columns)?;
+        }
+        if queue.status != config.agent_queue.status {
+            let status = queue.status.as_deref().map(yaml_key);
+            new = replace_queue_setting(&path, &new, "handoff", "status", status)?;
+        }
+        if new == text {
+            return Ok(());
+        }
+        if &parse_settings(root, &path, &new)?.agent_queue != queue {
+            return Err(WriteError::Refused(
+                "agent queue settings would change unexpectedly".into(),
+            ));
+        }
+        write_if_unchanged(&path, &text, &new)
+    }
+
     pub fn board_settings(root: &Path) -> Result<BoardSettings, WriteError> {
         let path = root.join(CONFIG);
         let text = read_settings(&path)?;
         let config = parse_settings(root, &path, &text)?;
         Ok(BoardSettings {
             version: version(text.as_bytes()),
+            default_board: config.default_board_id().map(str::to_owned),
             boards: config
                 .boards
                 .iter()
@@ -133,24 +174,12 @@ impl Config {
             }
         }
 
-        let mut rendered = String::new();
-        let list = Yaml::Sequence(std::mem::take(boards));
-        YamlEmitter::new(&mut rendered)
-            .dump(&list)
-            .map_err(|error| settings_error(&path, &error))?;
-        let body = rendered.strip_prefix("---\n").unwrap_or(&rendered);
-        let value = if body == "[]" {
-            body.to_owned()
-        } else {
-            body.split('\n').map(|line| format!("\n  {line}")).collect()
-        };
-        let new = replace_setting(&path, &text, "boards", &value)?;
-        let edited = read_mapping(&new).map_err(|error| settings_error(&path, &error))?;
-        if edited.get(&yaml_key("boards")) != Some(&list) {
-            return Err(WriteError::Refused(
-                "board settings would change unexpectedly".into(),
-            ));
-        }
+        let new = replace_node(
+            &path,
+            &text,
+            "boards",
+            Yaml::Sequence(std::mem::take(boards)),
+        )?;
         parse_settings(root, &path, &new)?;
 
         if let Some(folder) = folder {
@@ -184,6 +213,63 @@ impl Config {
         }
         Ok(index)
     }
+}
+
+fn replace_queue_setting<'a>(
+    path: &Path,
+    text: &'a str,
+    section: &'a str,
+    key: &'a str,
+    value: Option<Yaml<'a>>,
+) -> Result<String, WriteError> {
+    let yaml = read_mapping(text).map_err(|error| settings_error(path, &error))?;
+    let existing = yaml.get(&yaml_key(section));
+    let mut mapping = existing
+        .and_then(Yaml::as_mapping)
+        .cloned()
+        .unwrap_or_default();
+    let key = yaml_key(key);
+    if let Some(value) = value {
+        if let Some(existing) = mapping.get_mut(&key) {
+            *existing = value;
+        } else {
+            mapping.insert(key, value);
+        }
+    } else {
+        mapping.remove(&key);
+    }
+    if existing.is_none() && !text.ends_with('\n') {
+        let eol = if text.contains("\r\n") { "\r\n" } else { "\n" };
+        return replace_node(
+            path,
+            &format!("{text}{eol}"),
+            section,
+            Yaml::Mapping(mapping),
+        );
+    }
+    replace_node(path, text, section, Yaml::Mapping(mapping))
+}
+
+fn replace_node(path: &Path, text: &str, key: &str, node: Yaml) -> Result<String, WriteError> {
+    let mut rendered = String::new();
+    YamlEmitter::new(&mut rendered)
+        .dump(&node)
+        .map_err(|error| settings_error(path, &error))?;
+    let body = rendered.strip_prefix("---\n").unwrap_or(&rendered);
+    let value = if matches!(body, "[]" | "{}") {
+        body.to_owned()
+    } else {
+        body.split('\n').map(|line| format!("\n  {line}")).collect()
+    };
+    let new = replace_setting(path, text, key, &value)?;
+    let edited = read_mapping(&new).map_err(|error| settings_error(path, &error))?;
+    if edited.get(&yaml_key(key)) != Some(&node) {
+        return Err(WriteError::Refused(format!(
+            "`{key}` would change unexpectedly"
+        )));
+    }
+    drop(edited);
+    Ok(new)
 }
 
 fn available_id(config: &Config, id: &str) -> Result<(), WriteError> {

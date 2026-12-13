@@ -217,7 +217,7 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
     }
     let board = board
         .as_deref()
-        .or_else(|| config.boards.first().map(|b| b.id.as_str()))
+        .or_else(|| config.default_board_id())
         .ok_or_else(|| WriteError::Invalid(".tasklode/config.yml: no boards configured".into()))?;
     let active_id = |id: &str| config.resolve_task_id(&root, board, id, false);
     match command {
@@ -303,19 +303,23 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
                     return Err(WriteError::Invalid(format!("unknown status `{id}`")));
                 }
             }
-            let eligible: Vec<_> = if status.is_empty() {
-                config
+            let requested = if status.is_empty() {
+                config.agent_queue.columns.as_deref()
+            } else {
+                Some(status.as_slice())
+            };
+            let eligible: Vec<_> = match requested {
+                Some(columns) => columns
+                    .iter()
+                    .filter(|id| !config.done_statuses.contains(id))
+                    .collect(),
+                None => config
                     .statuses
                     .iter()
                     .map(|column| &column.id)
                     .find(|id| !config.done_statuses.contains(id))
                     .into_iter()
-                    .collect()
-            } else {
-                status
-                    .iter()
-                    .filter(|id| !config.done_statuses.contains(id))
-                    .collect()
+                    .collect(),
             };
             let task = board_data
                 .cards

@@ -1,5 +1,6 @@
 import type { CSSProperties } from 'react'
 import type { BoardColumn } from './api.ts'
+import type { TaskIdDisplay } from './viewFields.ts'
 import { t, locale } from './i18n/index.ts'
 
 const updatedDateFormat = new Intl.DateTimeFormat(locale, {
@@ -11,6 +12,10 @@ const updatedDateFormat = new Intl.DateTimeFormat(locale, {
 export function taskNumber(id: string): string {
   const number = id.match(/-(\d+)$/)?.[1]
   return number ? `#${number}` : id
+}
+
+export function displayTaskId(id: string, display?: TaskIdDisplay): string {
+  return display === 'full' ? id : taskNumber(id)
 }
 
 export function formatUpdated(value: string, now = Date.now()): string {
