@@ -4,6 +4,16 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+- Open an existing board with `tasklode`, or use the first-run wizard to preview, import, serve, and undo a new board while preserving the original files.
+- Import YAML task lists and register areas found in YAML and CSV sources automatically.
+- Recognize checkboxes in ordered and unordered Markdown lists.
+- Document uninstallation and print removal instructions after installing.
+
+### Fixed
+- Keep long and multiline imported titles in the task body and use shorter titles on cards.
+- Report import issues with line numbers and compact diagnostics.
+
 ## [0.0.5] — one-command install
 
 ### Added

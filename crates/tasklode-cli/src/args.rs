@@ -24,12 +24,27 @@ pub struct Cli {
     /// Attribute writes to a user from users.yml
     #[arg(long = "as", global = true, value_name = "@USER")]
     pub actor: Option<String>,
+    /// Print the board URL without opening a browser on startup
+    #[arg(long, global = true)]
+    pub no_open: bool,
     #[command(subcommand)]
-    pub command: Command,
+    pub command: Option<Command>,
 }
 
 #[derive(Subcommand)]
 pub enum Command {
+    /// Find a task list and set up a board
+    Setup {
+        /// Select the highest-ranked source and accept the defaults
+        #[arg(long, conflicts_with = "undo")]
+        yes: bool,
+        /// Undo the last setup in this repository
+        #[arg(long)]
+        undo: bool,
+        /// Undo even if setup files changed in the meantime
+        #[arg(long, requires = "undo")]
+        force: bool,
+    },
     /// Set up a board in an existing repository
     #[command(after_help = "Example: tasklode init --board notes --prefix TL")]
     Init {
@@ -48,11 +63,11 @@ pub enum Command {
         #[arg(long)]
         status: Option<String>,
     },
-    /// Create tasks from a checklist, CSV or todo.txt file
+    /// Create tasks from a checklist, CSV, YAML or todo.txt file
     Import {
         file: PathBuf,
-        /// Source format: gfm, csv or todotxt
-        #[arg(long, value_parser = ["gfm", "csv", "todotxt"])]
+        /// Source format: gfm, csv, yaml or todotxt
+        #[arg(long, value_parser = ["gfm", "csv", "yaml", "todotxt"])]
         format: String,
         /// Preview the import without writing tasks
         #[arg(long)]

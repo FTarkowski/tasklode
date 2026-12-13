@@ -1691,6 +1691,328 @@ fn import_todotxt_maps_completion_priority_and_tags() {
 }
 
 #[test]
+fn import_yaml_accepts_lists_and_aliases_and_keeps_unmapped_values() {
+    let repo = Repo::empty();
+    repo.text(&["init"]);
+    let config = repo.0.join(".tasklode/config.yml");
+    let before = fs::read(&config).unwrap();
+    let source = repo.0.join("backlog.yml");
+    fs::write(
+        &source,
+        r#"- name: Water the north beds
+  state: CLOSED
+  priority: HIGH
+  category: ' Garden '
+  deadline: 2026-03-01
+  description: Check the seedlings.
+  link: docs/seedlings.md
+  extra: {tray: 2, rows: [a, b]}
+- summary: Assemble the trellis
+  status: in-progress
+  project: garden
+  notes: Measure the frame.
+  url: https://example.invalid/trellis
+- title: Broken YAML entry
+- details: No title here
+"#,
+    )
+    .unwrap();
+    let out = repo.run(&[
+        "import",
+        "backlog.yml",
+        "--format",
+        "yaml",
+        "--dry-run",
+        "--json",
+    ]);
+    assert_eq!(out.status.code(), Some(1));
+    let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(report["areas"], json!(["garden"]));
+    assert_eq!(report["problems"][0]["line"], 15);
+    assert_eq!(fs::read(&config).unwrap(), before);
+    assert!(repo.json(&["list"]).as_array().unwrap().is_empty());
+
+    let out = repo.run(&["import", "backlog.yml", "--format", "yaml"]);
+    assert_eq!(out.status.code(), Some(1));
+    let first = repo.json(&["show", "1"]);
+    assert_eq!(first["title"], "Water the north beds");
+    assert_eq!(first["status"], "done");
+    assert_eq!(first["priority"], "high");
+    assert_eq!(first["area"], "garden");
+    assert_eq!(first["due"], "2026-03-01");
+    let body = first["body"].as_str().unwrap();
+    assert!(body.starts_with("Check the seedlings.\n\nDocs: docs/seedlings.md"));
+    assert!(body.contains("    extra:"));
+    assert!(body.contains("tray: 2"));
+    assert_eq!(repo.json(&["show", "2"])["status"], "in-progress");
+    assert!(
+        fs::read_to_string(&config)
+            .unwrap()
+            .contains("areas: [garden]")
+    );
+
+    for (i, key) in ["items", "tasks", "todos", "entries"]
+        .into_iter()
+        .enumerate()
+    {
+        let text = format!(
+            "{key}:\n  - title: Store seed tray {i}\n    state: completed\n    labels: [' Shed ', Outdoor, shed]\n    path: notes.md\n    priority: uncertain\n    due: someday\n"
+        );
+        fs::write(&source, &text).unwrap();
+        let report = repo.json(&["import", "backlog.yml", "--format", "yaml"]);
+        assert_eq!(report["columns"], json!({ "done": 1 }));
+        let card = repo.json(&["show", &(4 + i).to_string()]);
+        assert_eq!(card["area"], "shed");
+        assert_eq!(card["tags"], json!(["shed", "outdoor"]));
+        let body = card["body"].as_str().unwrap();
+        assert!(body.starts_with("Docs: notes.md"));
+        assert!(body.contains("priority: uncertain"));
+        assert!(body.contains("due: someday"));
+        assert_eq!(fs::read(&source).unwrap(), text.as_bytes());
+    }
+}
+
+#[test]
+fn import_csv_keeps_long_multiline_titles_and_bounds_diagnostics() {
+    let repo = Repo::empty();
+    repo.text(&["init"]);
+    let prefix = "Fill the raised garden bed ".repeat(9);
+    let first = format!("{prefix}with flowers\r\nthen water them");
+    let second = format!("{prefix}with fresh herbs");
+    let raw = "private-column-text ".repeat(15);
+    fs::write(repo.0.join("tasks.csv"), format!(
+        "title,area,body\r\n\"{first}\",  Garden  ,Original notes\r\n\"{second}\",garden,\r\nToo,many,columns,{raw}\r\n"
+    )).unwrap();
+    let out = repo.run(&["import", "tasks.csv", "--format", "csv"]);
+    assert_eq!(out.status.code(), Some(1));
+    let output = String::from_utf8(out.stdout).unwrap();
+    let diagnostics = output
+        .lines()
+        .filter(|line| line.starts_with("Line "))
+        .collect::<Vec<_>>();
+    assert_eq!(diagnostics.len(), 3);
+    assert!(diagnostics[2].starts_with("Line 5:"));
+    assert!(diagnostics.iter().all(|line| line.chars().count() <= 80));
+    assert!(!output.contains("private-column-text"));
+
+    let card = repo.json(&["show", "1"]);
+    let title = card["title"].as_str().unwrap();
+    assert!(title.ends_with('…'));
+    assert!(title.chars().count() <= 200);
+    assert!(!title.contains(['\n', '\r']));
+    let short = title.trim_end_matches('…');
+    assert!(first.strip_prefix(short).unwrap().starts_with(' '));
+    assert_eq!(card["body"], format!("{first}\n\nOriginal notes"));
+    assert_eq!(card["area"], "garden");
+    assert_eq!(repo.json(&["show", "2"])["body"], second);
+
+    let out = repo.run(&["import", "tasks.csv", "--format", "csv", "--json"]);
+    let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(report["skipped"].as_array().unwrap().len(), 2);
+    assert!(report["created"].as_array().unwrap().is_empty());
+}
+
+#[test]
+fn bare_setup_without_a_terminal_lists_only_the_top_five_and_writes_nothing() {
+    let repo = Repo::empty();
+    for dir in ["docs", "node_modules", "target", "dist", "vendor"] {
+        fs::create_dir(repo.0.join(dir)).unwrap();
+    }
+    fs::write(
+        repo.0.join(".gitignore"),
+        "private.yml\ndocs/*-draft.yml\n!docs/tasks-wanted-draft.yml\n",
+    )
+    .unwrap();
+    let yaml = "- title: Plant bulbs\n";
+    for i in 0..6 {
+        fs::write(repo.0.join(format!("docs/tasks-{i}.yml")), yaml).unwrap();
+    }
+    for path in [
+        "private.yml",
+        "docs/hidden-draft.yml",
+        "node_modules/TODO.yml",
+        "target/TODO.yml",
+        "dist/TODO.yml",
+        "vendor/TODO.yml",
+    ] {
+        fs::write(repo.0.join(path), yaml.repeat(50)).unwrap();
+    }
+    fs::write(repo.0.join("docs/tasks-wanted-draft.yml"), yaml.repeat(20)).unwrap();
+    fs::write(repo.0.join("docs/.gitignore"), "tasks-[5].yml\n").unwrap();
+    let out = repo.run(&["--no-open"]);
+    assert_eq!(out.status.code(), Some(1));
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert_eq!(text.matches("entries (YAML)").count(), 5);
+    assert!(text.contains("tasks-wanted-draft.yml"));
+    for hidden in [
+        "private.yml",
+        "hidden-draft.yml",
+        "node_modules",
+        "target",
+        "dist",
+        "vendor",
+        "tasks-5.yml",
+    ] {
+        assert!(!text.contains(hidden), "{text}");
+    }
+    assert!(text.contains("Other path"));
+    assert!(text.contains("Empty board"));
+    assert!(text.contains("tasklode setup --yes"));
+    assert!(!repo.0.join(".tasklode").exists());
+}
+
+fn run_wizard(repo: &Repo, board: &str) -> String {
+    use std::io::{BufRead, BufReader};
+    use std::net::TcpListener;
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    // The setup writes precede serving, so they can be exercised even where bind is forbidden.
+    if let Err(error) = TcpListener::bind(("127.0.0.1", 0)) {
+        assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
+        let out = repo.run(&["setup", "--yes", "--no-open"]);
+        assert_eq!(out.status.code(), Some(1));
+        assert_eq!(
+            String::from_utf8_lossy(&out.stderr).trim(),
+            format!("error: serve: {error}")
+        );
+        return String::from_utf8(out.stdout).unwrap();
+    }
+
+    let mut child = repo
+        .command(&["setup", "--yes", "--no-open"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let stdout = child.stdout.take().unwrap();
+    let (send, receive) = mpsc::channel();
+    std::thread::spawn(move || {
+        let mut output = String::new();
+        for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+            output.push_str(&line);
+            output.push('\n');
+            if line.starts_with("Tasklode: http://127.0.0.1:") {
+                break;
+            }
+        }
+        let _ = send.send(output);
+    });
+    let result = receive.recv_timeout(Duration::from_secs(15));
+    let _ = child.kill();
+    let _ = child.wait();
+    let output = result.expect("setup should print the board URL");
+    assert!(
+        output
+            .lines()
+            .any(|line| line.starts_with("Tasklode: http://127.0.0.1:")
+                && line.ends_with(&format!("?board={board}"))),
+        "{output}"
+    );
+    output
+}
+
+#[test]
+fn wizard_imports_thirty_yaml_tasks_and_undo_only_removes_generated_files() {
+    let repo = Repo::empty();
+    let git = Command::new("git")
+        .args(["init", "--quiet"])
+        .current_dir(&repo.0)
+        .output()
+        .is_ok_and(|out| out.status.success());
+    fs::create_dir_all(repo.0.join("docs/todo")).unwrap();
+    fs::write(repo.0.join("docs/todo/keep.txt"), "Keep this folder.").unwrap();
+    let source = repo.0.join("docs/TODO.yml");
+    let mut yaml = String::from("\u{feff}items:\r\n");
+    for i in 1..=30 {
+        let state = if i <= 7 { "Closed" } else { "Open" };
+        let area = if i % 2 == 0 { " GARDEN " } else { " Garage " };
+        yaml.push_str(&format!(
+            "  - summary: Check sample tray {i}\r\n    state: {state}\r\n    category: '{area}'\r\n"
+        ));
+    }
+    fs::write(&source, &yaml).unwrap();
+    let output = run_wizard(&repo, "main");
+    assert!(output.contains("30 entries (YAML)"));
+    assert!(output.contains("Create docs") && output.contains("todo-tasklode/ with 30 task files"));
+    assert!(output.contains("23 todo, 7 done, 2 areas"));
+    assert!(output.contains("Areas: garage, garden"));
+    if git {
+        assert!(output.contains("Git working tree has uncommitted changes"));
+    }
+    assert_eq!(fs::read(&source).unwrap(), yaml.as_bytes());
+    assert_eq!(repo.text(&["validate"]).trim(), "ok: 30 tasks in 1 boards");
+    assert_eq!(
+        repo.json(&["list", "--status", "done"])
+            .as_array()
+            .unwrap()
+            .len(),
+        7
+    );
+
+    let manifest: Value =
+        serde_json::from_slice(&fs::read(repo.0.join(".tasklode/setup-manifest.json")).unwrap())
+            .unwrap();
+    assert_eq!(manifest["files"].as_array().unwrap().len(), 32);
+    let task = repo
+        .0
+        .join("docs/todo-tasklode/TL-1-check-sample-tray-1.md");
+    let edited = "edited by the user";
+    fs::write(&task, edited).unwrap();
+    let out = repo.run(&["setup", "--undo"]);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("--force"));
+    assert!(repo.0.join(".tasklode/config.yml").is_file());
+    assert_eq!(fs::read_to_string(&task).unwrap(), edited);
+
+    repo.text(&["setup", "--undo", "--force"]);
+    assert!(!repo.0.join(".tasklode").exists());
+    assert!(!repo.0.join("docs/todo-tasklode").exists());
+    assert_eq!(
+        fs::read_to_string(repo.0.join("docs/todo/keep.txt")).unwrap(),
+        "Keep this folder."
+    );
+    assert_eq!(fs::read(&source).unwrap(), yaml.as_bytes());
+}
+
+#[test]
+fn wizard_previews_adopted_copies_and_restores_existing_config_exactly() {
+    let repo = Repo::empty();
+    repo.text(&["init"]);
+    let config = repo.0.join(".tasklode/config.yml");
+    let before = fs::read_to_string(&config).unwrap().replace('\n', "\r\n")
+        + "# Keep these bytes.\r\ncustom: {palette: green}\r\n";
+    fs::write(&config, &before).unwrap();
+    fs::create_dir(repo.0.join("notes")).unwrap();
+    let source = repo.0.join("notes/spring.md");
+    let original = "---\r\ncustom: [early, late] # preserve\r\n---\r\n# Mulch spring flowers\r\n\r\nKeep some dry leaves.  ";
+    fs::write(&source, original).unwrap();
+
+    let preview = run_wizard(&repo, "setup");
+    assert!(preview.contains("spring.md: would add"));
+    assert_eq!(fs::read(&source).unwrap(), original.as_bytes());
+    let card = repo.json(&["show", "1", "--board", "setup"]);
+    assert_eq!(
+        card["body"],
+        "# Mulch spring flowers\r\n\r\nKeep some dry leaves.  "
+    );
+    let copied = repo.0.join("notes-tasklode/spring.md");
+    assert!(
+        fs::read_to_string(copied)
+            .unwrap()
+            .contains("custom: [early, late] # preserve\r\n")
+    );
+    let extra = repo.0.join("notes-tasklode/keep.txt");
+    fs::write(&extra, "After setup.").unwrap();
+
+    repo.text(&["setup", "--undo"]);
+    assert_eq!(fs::read(&config).unwrap(), before.as_bytes());
+    assert_eq!(fs::read(&source).unwrap(), original.as_bytes());
+    assert!(!repo.0.join("notes-tasklode/spring.md").exists());
+    assert_eq!(fs::read_to_string(extra).unwrap(), "After setup.");
+}
+
+#[test]
 fn claim_uses_the_configured_progress_column_and_refuses_a_second_claim() {
     let repo = Repo::empty();
     repo.text(&["init"]);

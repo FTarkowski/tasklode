@@ -86,7 +86,8 @@
             $env:Path = "$installDir;$env:Path"
         }
         Write-Output "Installed Tasklode $tag in $installDir"
-        Write-Output 'Next: cd your-repo && tasklode init --board <folder>'
+        Write-Output 'Next: cd your-repo; tasklode'
+        Write-Output "Uninstall: remove $installDir and remove its entry from your user Path."
     } finally {
         if ($PSVersionTable.PSEdition -eq 'Desktop') {
             [Net.ServicePointManager]::SecurityProtocol = $protocol

@@ -122,7 +122,9 @@ main() {
             printf '%s\n' 'Add this line to your shell profile:' "  export PATH='$quoted':\"\$PATH\"" >&2
             ;;
     esac
-    printf '%s\n' 'Next: cd your-repo && tasklode init --board <folder>'
+    printf '%s\n' 'Next: cd your-repo && tasklode'
+    quoted=$(printf '%s' "$install_dir/tasklode" | sed "s/'/'\\\\''/g")
+    printf "Uninstall: rm '%s'\n" "$quoted"
 }
 
 main

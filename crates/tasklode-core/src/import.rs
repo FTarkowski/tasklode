@@ -1,19 +1,23 @@
 //! Translate task lists to ordinary task creation requests.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::path::Path;
 
+use saphyr::{LoadableYamlNode, Mapping, MarkedYaml, SafelyIndex, Yaml, YamlData, YamlEmitter};
 use serde::Serialize;
 
-use crate::board::{Config, load_users};
-use crate::{Created, NewTask, WriteError};
+use crate::board::{Config, Status, load_users, resolve_board_path, scalar};
+use crate::settings::{render_string_list, replace_setting, valid_area_name, write_if_unchanged};
+use crate::tasks::{TITLE_MAX, validate_due};
+use crate::{Created, NewTask, TaskFile, WriteError};
 
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ImportFormat {
     Gfm,
     Csv,
     TodoTxt,
+    Yaml,
 }
 
 #[derive(Default, Serialize)]
@@ -22,6 +26,10 @@ pub struct ImportReport {
     pub columns: BTreeMap<String, usize>,
     pub created: Vec<Created>,
     pub unknown_columns: Vec<String>,
+    #[serde(skip)]
+    pub header_line: usize,
+    pub areas: BTreeSet<String>,
+    pub warnings: Vec<ImportIssue>,
     pub skipped: Vec<ImportIssue>,
     pub problems: Vec<ImportIssue>,
 }
@@ -29,7 +37,6 @@ pub struct ImportReport {
 #[derive(Serialize)]
 pub struct ImportIssue {
     pub line: usize,
-    pub source: String,
     pub reason: String,
 }
 
@@ -45,15 +52,80 @@ impl Config {
         status: Option<&str>,
         dry_run: bool,
     ) -> Result<ImportReport, WriteError> {
+        let text = fs::read_to_string(source)
+            .map_err(|error| WriteError::File(format!("{}: {error}", source.display())))?;
+        let (mut report, tasks) = self.preview_import(root, board, &text, format, status)?;
+        report.dry_run = dry_run;
+        if dry_run || tasks.is_empty() {
+            return Ok(report);
+        }
+
+        let mut config = self.clone();
+        let path = root.join(".tasklode/config.yml");
+        if report.areas.iter().any(|area| !self.areas.contains(area)) {
+            resolve_board_path(root, "import", Path::new(".tasklode"))
+                .map_err(WriteError::Invalid)?;
+            if !fs::symlink_metadata(&path).is_ok_and(|meta| meta.is_file()) {
+                return Err(WriteError::Conflict(path));
+            }
+            if fs::canonicalize(source).ok() == fs::canonicalize(&path).ok() {
+                return Err(WriteError::Refused(
+                    "the import source is the board config; use a separate source file".into(),
+                ));
+            }
+            let text = fs::read_to_string(&path)
+                .map_err(|error| crate::settings::settings_error(&path, &error))?;
+            if crate::fingerprint::version(text.as_bytes()) != self.config_version {
+                return Err(WriteError::Conflict(path));
+            }
+            let updated = config.import_areas(&path, &text, &report.areas)?;
+            write_if_unchanged(&path, &text, &updated)?;
+        }
+        report.columns.clear();
+        for (line, task) in tasks {
+            match config.create_imported_task(root, board, &task) {
+                Ok(created) => {
+                    report.created.push(created);
+                    *report.columns.entry(task.status).or_default() += 1;
+                }
+                Err(error) => report.problems.push(issue(line, &error.to_string())),
+            }
+        }
+        Ok(report)
+    }
+
+    pub(crate) fn import_areas(
+        &mut self,
+        config_path: &Path,
+        text: &str,
+        areas: &BTreeSet<String>,
+    ) -> Result<String, WriteError> {
+        let added: Vec<_> = areas
+            .difference(&self.areas.iter().cloned().collect())
+            .cloned()
+            .collect();
+        if added.is_empty() {
+            return Ok(text.into());
+        }
+        self.areas.extend(added);
+        replace_setting(config_path, text, "areas", &render_string_list(&self.areas))
+    }
+
+    pub(crate) fn preview_import(
+        &self,
+        root: &Path,
+        board: &str,
+        source: &str,
+        format: ImportFormat,
+        status: Option<&str>,
+    ) -> Result<(ImportReport, Vec<(usize, NewTask)>), WriteError> {
         let board = self.board(board)?;
         if let Some(status) = status {
             self.validate_status(status)?;
         }
-        let source = fs::read_to_string(source)
-            .map_err(|error| WriteError::File(format!("{}: {error}", source.display())))?;
         let source = source.trim_start_matches('\u{feff}');
         let mut report = ImportReport {
-            dry_run,
+            dry_run: true,
             ..Default::default()
         };
         let open = &self.statuses[0].id;
@@ -80,14 +152,17 @@ impl Config {
                 gfm(source, &self.areas, &members, column)
             }
             ImportFormat::Csv => {
+                report.header_line = source
+                    .lines()
+                    .position(|line| !line.trim().is_empty())
+                    .unwrap_or_default()
+                    + 1;
                 let mut items = csv(source, &mut report.unknown_columns);
-                for (_, item) in &mut items {
-                    if let Ok(task) = item {
-                        if let Some(status) = status {
-                            task.status = status.into();
-                        } else if task.status.is_empty() {
-                            task.status.clone_from(open);
-                        }
+                for task in items.iter_mut().filter_map(|(_, item)| item.as_mut().ok()) {
+                    if let Some(status) = status {
+                        task.status = status.into();
+                    } else if task.status.is_empty() {
+                        task.status.clone_from(open);
                     }
                 }
                 items
@@ -98,54 +173,315 @@ impl Config {
                 .filter(|(_, line)| !line.trim().is_empty())
                 .map(|(i, line)| (i + 1, todo_txt(line, &self.priorities, &column)))
                 .collect(),
+            ImportFormat::Yaml => yaml(source, |entry| {
+                yaml_task(entry, status, &self.statuses, &self.priorities, &column)
+            }),
         };
 
-        let mut titles: HashSet<_> = self
-            .read_board(root, board)
-            .0
-            .into_iter()
-            .map(|card| card.title.trim().to_owned())
-            .collect();
+        let mut existing = HashMap::<_, Vec<_>>::new();
+        for card in self.read_board(root, board).0 {
+            existing
+                .entry(card.title.trim().to_owned())
+                .or_default()
+                .push(card.path);
+        }
+        let mut titles = HashSet::new();
         let preview_id = format!("{}-1", self.id_prefix);
-        let source_lines: Vec<_> = source.lines().collect();
+        let mut validation = self.clone();
+        let mut tasks = Vec::new();
         for (line, item) in items {
-            let issue = |reason| ImportIssue {
-                line,
-                source: source_lines
-                    .get(line - 1)
-                    .copied()
-                    .unwrap_or_default()
-                    .into(),
-                reason,
-            };
-            let result = item.and_then(|task| {
-                let title = task.title.trim();
-                if titles.contains(title) {
-                    report
-                        .skipped
-                        .push(issue(format!("title already exists on the board: {title}")));
+            let result = item.and_then(|mut task| {
+                let title = task.title.trim().to_owned();
+                let original = task.title.clone();
+                let shortened = shorten_title(&mut task);
+                if titles.contains(&title)
+                    || existing.contains_key(&title)
+                    || shortened
+                        && existing.get(&task.title).is_some_and(|paths| {
+                            paths
+                                .iter()
+                                .any(|path| has_full_title(root, path, &original))
+                        })
+                {
+                    report.skipped.push(issue(
+                        line,
+                        "title already exists on the board or in the source",
+                    ));
                     return Ok(());
                 }
-                if dry_run {
-                    self.render_new_task(root, &task, &preview_id)
-                        .map_err(|e| e.to_string())?;
-                } else {
-                    // shortcut: reuse normal ID allocation per item, use a shared allocator if large batches become slow.
-                    let created = self
-                        .create_task(root, &board.id, &task)
-                        .map_err(|e| e.to_string())?;
-                    report.created.push(created);
+                if shortened {
+                    report
+                        .warnings
+                        .push(issue(line, "shortened title; full text kept in the body"));
                 }
-                titles.insert(title.to_owned());
-                *report.columns.entry(task.status).or_default() += 1;
+                if matches!(format, ImportFormat::Csv | ImportFormat::Yaml)
+                    && let Some(area) = &mut task.area
+                {
+                    let normalized = area.trim().to_lowercase();
+                    valid_area_name(&normalized).map_err(|e| e.to_string())?;
+                    *area = validation
+                        .areas
+                        .iter()
+                        .find(|area| **area == normalized)
+                        .or_else(|| {
+                            validation
+                                .areas
+                                .iter()
+                                .find(|area| area.to_lowercase() == normalized)
+                        })
+                        .cloned()
+                        .unwrap_or(normalized);
+                    if !validation.areas.contains(area) {
+                        validation.areas.push(area.clone());
+                    }
+                }
+                validation
+                    .render_imported_task(root, &task, &preview_id)
+                    .map_err(|e| e.to_string())?;
+                if let Some(area) = &task.area {
+                    report.areas.insert(area.clone());
+                }
+                titles.insert(title);
+                *report.columns.entry(task.status.clone()).or_default() += 1;
+                tasks.push((line, task));
                 Ok(())
             });
             if let Err(reason) = result {
-                report.problems.push(issue(reason));
+                report.problems.push(issue(line, &reason));
             }
         }
-        Ok(report)
+        Ok((report, tasks))
     }
+}
+
+fn issue(line: usize, reason: &str) -> ImportIssue {
+    ImportIssue {
+        line,
+        reason: reason.chars().take(80).collect(),
+    }
+}
+
+fn has_full_title(root: &Path, path: &str, title: &str) -> bool {
+    fs::read_to_string(root.join(path)).is_ok_and(|text| {
+        TaskFile::parse(&text).is_ok_and(|file| {
+            file.body()
+                .strip_prefix(title)
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with("\n\n"))
+        })
+    })
+}
+
+fn shorten_title(task: &mut NewTask) -> bool {
+    let title = task.title.trim();
+    if title.is_empty()
+        || !task.title.contains(['\n', '\r', '\u{2028}', '\u{2029}'])
+            && title.chars().count() <= TITLE_MAX
+    {
+        return false;
+    }
+    let flat = task.title.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut prefix = flat.as_str();
+    if let Some((cut, next)) = flat.char_indices().nth(TITLE_MAX - 1) {
+        prefix = &flat[..cut];
+        if next != ' '
+            && !prefix.ends_with(' ')
+            && let Some((word, _)) = prefix.rsplit_once(' ')
+        {
+            prefix = word;
+        }
+    }
+    let title = format!("{}…", prefix.trim_end());
+    let original = std::mem::replace(&mut task.title, title);
+    let body = task.body.take().unwrap_or_default();
+    task.body = Some(if body.is_empty() {
+        original
+    } else {
+        format!("{original}\n\n{body}")
+    });
+    true
+}
+
+impl ImportFormat {
+    /// Count recognizable entries for candidate detection, using the import parsers.
+    pub fn entries(self, source: &str) -> usize {
+        let source = source.trim_start_matches('\u{feff}');
+        let column = |_| Ok("todo".into());
+        let items = match self {
+            Self::Gfm => gfm(source, &[], &HashSet::new(), column),
+            Self::Csv => csv(source, &mut Vec::new()),
+            Self::Yaml => yaml(source, |entry| yaml_task(entry, None, &[], &[], &column)),
+            Self::TodoTxt => source
+                .lines()
+                .filter(|line| !line.trim().is_empty())
+                .map(|line| (0, todo_txt(line, &[], &column)))
+                .collect(),
+        };
+        items
+            .into_iter()
+            .filter(|(_, item)| {
+                item.as_ref()
+                    .is_ok_and(|task| !task.title.trim().is_empty())
+            })
+            .count()
+    }
+}
+
+fn yaml(source: &str, task: impl Fn(Yaml<'_>) -> Result<NewTask, String>) -> Vec<Item> {
+    let docs = match MarkedYaml::load_from_str(source) {
+        Ok(docs) => docs,
+        Err(error) => return vec![(error.marker().line(), Err("invalid YAML".into()))],
+    };
+    let [doc] = docs.as_slice() else {
+        return vec![(1, Err("expected one YAML document with a task list".into()))];
+    };
+    let entries = doc.data.as_vec().or_else(|| {
+        ["items", "tasks", "todos", "entries"]
+            .into_iter()
+            .find_map(|key| doc.get(key).and_then(|node| node.data.as_vec()))
+    });
+    let Some(entries) = entries else {
+        return vec![(
+            1,
+            Err("expected a YAML task list (items, tasks, todos or entries)".into()),
+        )];
+    };
+    entries
+        .iter()
+        .map(|entry| (entry.span.start.line(), task(unmark(entry))))
+        .collect()
+}
+
+fn unmark<'a>(node: &MarkedYaml<'a>) -> Yaml<'a> {
+    match &node.data {
+        YamlData::Value(value) => Yaml::Value(value.clone()),
+        YamlData::Sequence(items) => Yaml::Sequence(items.iter().map(unmark).collect()),
+        YamlData::Mapping(fields) => {
+            Yaml::Mapping(fields.iter().map(|(k, v)| (unmark(k), unmark(v))).collect())
+        }
+        YamlData::Tagged(tag, value) => Yaml::Tagged(tag.clone(), Box::new(unmark(value))),
+        YamlData::Representation(value, style, tag) => {
+            Yaml::Representation(value.clone(), *style, tag.clone())
+        }
+        YamlData::Alias(id) => Yaml::Alias(*id),
+        YamlData::BadValue => Yaml::BadValue,
+    }
+}
+
+fn yaml_task(
+    entry: Yaml<'_>,
+    override_status: Option<&str>,
+    statuses: &[Status],
+    priorities: &[String],
+    column: &impl Fn(bool) -> Result<String, String>,
+) -> Result<NewTask, String> {
+    let Yaml::Mapping(mut fields) = entry else {
+        return Err("expected a YAML mapping with a title".into());
+    };
+    let title = take_text(&mut fields, &["title", "name", "summary"], Some)
+        .ok_or("expected a title, name or summary")?;
+    let status = take_text(&mut fields, &["status", "state"], |value| {
+        let value = value.trim().to_lowercase();
+        (matches!(
+            value.as_str(),
+            "done" | "closed" | "completed" | "todo" | "open" | "pending"
+        ) || statuses.iter().any(|status| status.id == value))
+        .then_some(value)
+    })
+    .unwrap_or_default();
+    let status = match (override_status, status.as_str()) {
+        (Some(status), _) => status.to_owned(),
+        (_, "done" | "closed" | "completed") => column(true)?,
+        (_, status) if statuses.iter().any(|column| column.id == status) => status.to_owned(),
+        _ => column(false)?,
+    };
+    let priority = take_text(&mut fields, &["priority"], |value| {
+        let value = value.trim().to_lowercase();
+        (priorities.is_empty() || priorities.contains(&value)).then_some(value)
+    });
+    let mut area = take_text(
+        &mut fields,
+        &["area", "category", "project", "labels"],
+        |value| {
+            valid_area_name(&value.trim().to_lowercase())
+                .is_ok()
+                .then_some(value)
+        },
+    );
+    let due = take_text(&mut fields, &["due", "deadline"], |value| {
+        let value = value.trim();
+        validate_due(value).is_ok().then(|| value.to_owned())
+    });
+    let mut body =
+        take_text(&mut fields, &["notes", "description", "body"], Some).unwrap_or_default();
+    let docs = take_text(&mut fields, &["path", "link", "url"], Some);
+    let mut tags = Vec::new();
+    if let Some(labels) = fields
+        .get(&crate::edit::yaml_key("labels"))
+        .and_then(Yaml::as_vec)
+        && let Some(values) = labels.iter().map(scalar).collect::<Option<Vec<_>>>()
+    {
+        for label in &values {
+            let label = label.trim().to_lowercase();
+            if valid_area_name(&label).is_ok() {
+                push_unique(&mut tags, &label);
+            }
+        }
+        if area.is_none() {
+            area = tags.first().cloned();
+        }
+        // Keep the original label list in the YAML block as well.
+    }
+    if let Some(docs) = docs {
+        append_body(&mut body, &format!("Docs: {docs}"));
+    }
+    if !fields.is_empty() {
+        let mut yaml = String::new();
+        YamlEmitter::new(&mut yaml)
+            .dump(&Yaml::Mapping(fields))
+            .map_err(|_| "could not preserve unmapped YAML fields")?;
+        let yaml = yaml.strip_prefix("---\n").unwrap_or(&yaml);
+        append_body(&mut body, "Imported fields:");
+        body.push_str("\n\n");
+        for line in yaml.lines() {
+            body.push_str("    ");
+            body.push_str(line);
+            body.push('\n');
+        }
+    }
+    Ok(NewTask {
+        title,
+        status,
+        priority,
+        area,
+        tags,
+        due,
+        body: (!body.is_empty()).then_some(body),
+        ..Default::default()
+    })
+}
+
+fn take_text(
+    fields: &mut Mapping<'_>,
+    keys: &[&'static str],
+    parse: impl Fn(String) -> Option<String>,
+) -> Option<String> {
+    keys.iter().find_map(|key| {
+        let key = crate::edit::yaml_key(key);
+        let value = fields.get(&key).and_then(scalar)?;
+        if value.trim().is_empty() {
+            return None;
+        }
+        let value = parse(value)?;
+        fields.remove(&key);
+        Some(value)
+    })
+}
+
+fn append_body(body: &mut String, text: &str) {
+    if !body.is_empty() {
+        body.push_str("\n\n");
+    }
+    body.push_str(text);
 }
 
 struct ChecklistItem<'a> {
@@ -257,7 +593,7 @@ fn gfm(
             }
             continue;
         }
-        let item = text.strip_prefix("- [").and_then(|value| {
+        let item = checklist_marker(text).and_then(|value| {
             let (mark, title) = value.split_once(']')?;
             if !title.is_empty() && !title.starts_with(char::is_whitespace) {
                 return None;
@@ -324,6 +660,16 @@ fn gfm(
         items.push(finish(last));
     }
     items
+}
+
+fn checklist_marker(line: &str) -> Option<&str> {
+    let (marker, rest) = line.split_once(char::is_whitespace)?;
+    let ordered = marker.strip_suffix(['.', ')']).is_some_and(|number| {
+        (1..=9).contains(&number.len()) && number.bytes().all(|byte| byte.is_ascii_digit())
+    });
+    (ordered || matches!(marker, "-" | "*" | "+"))
+        .then(|| rest.trim_start().strip_prefix('['))
+        .flatten()
 }
 
 fn markdown_heading(line: &str) -> Option<&str> {
@@ -437,7 +783,7 @@ fn csv(source: &str, unknown: &mut Vec<String>) -> Vec<Item> {
         header
             .iter()
             .filter(|key| !CSV_FIELDS.contains(key))
-            .map(|key| (*key).to_owned()),
+            .map(|key| key.chars().take(80).collect()),
     );
     records
         .map(|(line, row)| {
@@ -560,6 +906,12 @@ fn csv_records(source: &str) -> Vec<(usize, Result<Vec<String>, String>)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gfm_recognizes_unordered_and_ordered_checklists() {
+        let source = "* [ ] Trim tall grass\n+ [X] Clean tools\n1. [ ] Fill watering can\n2) [x] Prepare garden beds\n";
+        assert_eq!(ImportFormat::Gfm.entries(source), 4);
+    }
 
     #[test]
     fn gfm_ignores_hidden_items_and_keeps_heading_and_title_spacing() {
