@@ -898,6 +898,9 @@ button.danger-action {
   background: var(--card);
   animation: card-in var(--motion-duration) ease-out backwards;
   cursor: pointer;
+  /* Double-click opens the card; selecting its text there only looks like a glitch. */
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 .card[data-sortable='true'] {

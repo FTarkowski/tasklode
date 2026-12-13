@@ -9,6 +9,9 @@ All notable changes to this project are documented here. The format follows [Kee
 - Preview and import local Git authors with per-address email controls in Settings and the CLI.
 - Opt in to GitHub avatars and GitLab initials on Board cards, in Table, and in Members.
 
+### Fixed
+- Double-clicking a card no longer selects text on the Board; copy from the task editor instead.
+
 ## [0.0.4] — customization
 
 ### Added
