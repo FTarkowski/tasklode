@@ -30,7 +30,7 @@ Use `StatusMark` for a status. It pairs a dot in the column color with the colum
 
 Use `PriorityMark` for a priority. It pairs the name with a triangle. Critical uses red, high uses yellow, medium uses blue, and low and custom priorities use gray by default. Reuse these components everywhere in new UI, including the selected value and the options in a field.
 
-Cards and table rows display `#42` and show the full task ID `TL-42` on hover. The edit window and **Copy ID** use the full ID.
+Cards and table rows display `#42` by default and show the full task ID `TL-42` on hover. **View → Task ID format** switches both views to full IDs. The edit window and **Copy ID** use the full ID.
 
 ### Responsive layout
 
@@ -114,9 +114,9 @@ An unquoted `#3` or `TL-3` matches the task number or full ID exactly, regardles
 
 The **Board** and **Table** tabs sit between the top bar and the filter. The active tab has an accent underline. Left and Right switch tabs. Home and End go to the first and last tab.
 
-Open **View** beside the filter to show or hide optional fields. Selections are remembered separately for Board and Table on each board. Table's **Sort by** control uses the same sorting as the column headers.
+Open **View** beside the filter to choose card fields and Table columns. Use the up and down buttons to reorder fields, including with Tab and Enter or Space. Card fields and Table column order follow the current member across boards. Table remembers hidden columns, including the task number, separately for each board. The title is always visible. Table's **Sort by** control uses the same sorting as the column headers.
 
-Table lists one row per task, including tasks in columns hidden from Board. It shows the task number, title, area, status with a colored dot, priority, assignees, tags, due date, and last update. Overdue dates are red. **Updated** shows a short time such as `2h ago` or `Dec 10`, with the full timestamp available on hover. The header stays visible while scrolling. The task number and title pin during horizontal scrolling and can scroll partly out of view when their combined width would cover the other columns. Text that exceeds a column's width ends in an ellipsis and shows the full value on hover. When no tasks match, **Clear filter** clears the query and focuses the filter.
+Table lists one row per task, including tasks in columns hidden from Board. By default it shows the task number, title, area, status with a colored dot, priority, assignees, tags, due date, and last update. Overdue dates are red. **Updated** shows a short time such as `2h ago` or `Dec 10`, with the full timestamp available on hover. The header stays visible while scrolling. The task number and title pin during horizontal scrolling when they lead the visible columns. Pinned columns can scroll partly out of view when their combined width would cover the other columns. Text that exceeds a column's width ends in an ellipsis and shows the full value on hover. When no tasks match, **Clear filter** clears the query and focuses the filter.
 
 Drag the right edge of a table header to resize its column. With the resize handle focused, Left and Right adjust the width. Double-click the handle or press Enter to fit the header and the rows matching the current filter. Widths range from 56 to 800 CSS pixels and follow the current member across boards. With no member, the browser remembers them locally.
 

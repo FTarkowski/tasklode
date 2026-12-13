@@ -5,6 +5,7 @@ All notable changes to this project are documented here. The format follows [Kee
 ## [Unreleased]
 
 ### Added
+- Choose and reorder card fields and Table columns, hide the Table ID column, and switch between short and full task IDs in **View**.
 - Remember each board's Table sort in personal preferences and save valid sort overrides from shared links.
 - Choose a home board in **Settings → Profile**. Set `default_board` in `config.yml` to choose the CLI default, shown in **Settings → Board → Boards**.
 

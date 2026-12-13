@@ -3,10 +3,15 @@ import { getMe, getPreferences, savePreferences, setTaskActor } from './api.ts'
 import type { Identity, Preferences } from './api.ts'
 import { readColumnWidths } from './columnWidths.ts'
 import { t } from './i18n/index.ts'
+import { tableFields } from './tableSort.ts'
+import { allCardFields, readFieldList } from './viewFields.ts'
 
 const browserKey = 'tasklode-browser-member'
 const columnWidthsKey = 'tasklode-column-widths'
 const homeBoardKey = 'tasklode-home-board'
+const cardFieldsKey = 'tasklode-card-fields'
+const tableColumnOrderKey = 'tasklode-table-column-order'
+const taskIdDisplayKey = 'tasklode-task-id-display'
 
 export function readLocal(key: string) {
   try {
@@ -44,6 +49,9 @@ function localAppearance(): Preferences {
     edit_locked: readLocal('tasklode-edit-locked') === 'true',
     home_board: readLocal(homeBoardKey),
     column_widths: readColumnWidths(readLocal(columnWidthsKey)),
+    card_fields: readFieldList(readLocal(cardFieldsKey), allCardFields),
+    table_column_order: readFieldList(readLocal(tableColumnOrderKey), tableFields),
+    task_id_display: readLocal(taskIdDisplayKey) === 'full' ? 'full' : 'short',
   }
 }
 
@@ -160,6 +168,11 @@ export function usePreferences(refresh: number, fingerprint: string | undefined,
     setStored((previous) => ({ ...previous, prefs: mergePreferences(previous.prefs, patch) }))
     const user = identity?.user
     if (user === null && patch.home_board !== undefined) saveLocal(homeBoardKey, patch.home_board)
+    if (user === null) {
+      if (patch.card_fields) saveLocal(cardFieldsKey, JSON.stringify(patch.card_fields))
+      if (patch.table_column_order) saveLocal(tableColumnOrderKey, JSON.stringify(patch.table_column_order))
+      if (patch.task_id_display) saveLocal(taskIdDisplayKey, patch.task_id_display)
+    }
     if (identity?.user === null && patch.column_widths) {
       const widths = readColumnWidths(readLocal(columnWidthsKey))
       saveLocal(columnWidthsKey, JSON.stringify({ ...widths, ...patch.column_widths }))

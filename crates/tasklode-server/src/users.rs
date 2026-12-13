@@ -200,6 +200,10 @@ mod tests {
             json!({"column_widths":{"unknown":100}}),
             json!({"table_sort":{"main":"-unknown"}}),
             json!({"table_sort":{"main":2}}),
+            json!({"card_fields":["id","id"]}),
+            json!({"card_fields":null}),
+            json!({"table_column_order":["updated_by"]}),
+            json!({"task_id_display":"wide"}),
             json!({"unexpected":1}),
         ] {
             assert_eq!(
@@ -213,6 +217,9 @@ mod tests {
             "home_board":"main",
             "column_widths":{"title":240},
             "table_sort":{"main":"-due","other":null},
+            "card_fields":["updated_by","id"],
+            "table_column_order":["due","title","id"],
+            "task_id_display":"full",
         }));
         assert_eq!(
             request(&app, Method::PUT, endpoint, patch.clone()).await.0,
@@ -226,7 +233,7 @@ mod tests {
         );
         assert_eq!(
             fs::read_to_string(root.0.join(".tasklode/preferences/fallback.yml")).unwrap(),
-            "theme: github\nmode: dark\nhome_board: main\nhidden_columns: {main: [todo]}\ncolumn_widths: {title: 240}\ntable_sort: {main: \"-due\", other: null}\n"
+            "theme: github\nmode: dark\ntask_id_display: full\nhome_board: main\nhidden_columns: {main: [todo]}\ncard_fields: [updated_by, id]\ntable_column_order: [due, title, id]\ncolumn_widths: {title: 240}\ntable_sort: {main: \"-due\", other: null}\n"
         );
         let read_only = router(root.0.clone(), 4280, true);
         assert_eq!(

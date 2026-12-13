@@ -12,7 +12,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     Config, edit,
-    settings::{WriteError, present, quote, replace_setting, settings_error, write_settings_file},
+    settings::{
+        WriteError, present, quote, render_string_list, replace_setting, settings_error,
+        write_settings_file,
+    },
     users::valid_id,
 };
 
@@ -26,6 +29,17 @@ const TABLE_FIELDS: &[&str] = &[
     "tags",
     "due",
     "updated",
+];
+const CARD_FIELDS: &[&str] = &[
+    "status",
+    "id",
+    "area",
+    "priority",
+    "assignees",
+    "tags",
+    "due",
+    "updated",
+    "updated_by",
 ];
 
 #[derive(Debug, Default, PartialEq, Deserialize, Serialize)]
@@ -53,6 +67,12 @@ pub struct Preferences {
     pub column_widths: BTreeMap<String, u16>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub table_sort: BTreeMap<String, Option<String>>,
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "present")]
+    pub card_fields: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "present")]
+    pub table_column_order: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "present")]
+    pub task_id_display: Option<String>,
 }
 
 impl Preferences {
@@ -84,6 +104,11 @@ impl Preferences {
             ("theme", self.theme, &mut current.theme),
             ("mode", self.mode, &mut current.mode),
             ("language", self.language, &mut current.language),
+            (
+                "task_id_display",
+                self.task_id_display,
+                &mut current.task_id_display,
+            ),
         ] {
             if let Some(value) = value {
                 set(key, quote(&value))?;
@@ -129,13 +154,20 @@ impl Preferences {
         ] {
             if !patch.is_empty() {
                 field.extend(patch);
-                set(
-                    key,
-                    render_map(field, |items| {
-                        let items: Vec<_> = items.iter().map(|value| quote(value)).collect();
-                        format!("[{}]", items.join(", "))
-                    }),
-                )?;
+                set(key, render_map(field, |items| render_string_list(items)))?;
+            }
+        }
+        for (key, value, field) in [
+            ("card_fields", self.card_fields, &mut current.card_fields),
+            (
+                "table_column_order",
+                self.table_column_order,
+                &mut current.table_column_order,
+            ),
+        ] {
+            if let Some(value) = value {
+                set(key, render_string_list(&value))?;
+                *field = Some(value);
             }
         }
         if !self.column_widths.is_empty() {
@@ -177,6 +209,31 @@ impl Preferences {
         allowed("theme", self.theme.as_deref(), &["tasklode", "github"])?;
         allowed("mode", self.mode.as_deref(), &["system", "dark", "light"])?;
         allowed("language", self.language.as_deref(), &["en"])?;
+        allowed(
+            "task_id_display",
+            self.task_id_display.as_deref(),
+            &["short", "full"],
+        )?;
+        for (key, fields, allowed_fields) in [
+            ("card_fields", self.card_fields.as_deref(), CARD_FIELDS),
+            (
+                "table_column_order",
+                self.table_column_order.as_deref(),
+                TABLE_FIELDS,
+            ),
+        ] {
+            if let Some(fields) = fields {
+                for (index, field) in fields.iter().enumerate() {
+                    if !allowed_fields.contains(&field.as_str()) || fields[..index].contains(field)
+                    {
+                        return Err(WriteError::Invalid(format!(
+                            "{key} must list distinct fields from {}",
+                            allowed_fields.join(", ")
+                        )));
+                    }
+                }
+            }
+        }
         for view in self.default_view.values() {
             allowed("default_view", Some(view), &["board", "table"])?;
         }
@@ -217,7 +274,14 @@ impl Preferences {
                 })
                 .transpose()
         };
-        let strings = |value: &Yaml| value.as_vec()?.iter().map(yaml_string).collect();
+        let strings = |value: &Yaml| -> Option<Vec<String>> {
+            value.as_vec()?.iter().map(yaml_string).collect()
+        };
+        let list = |key| {
+            get(key)
+                .map(|value| strings(value).ok_or_else(|| invalid(key)))
+                .transpose()
+        };
         let prefs = Self {
             theme: string("theme")?,
             mode: string("mode")?,
@@ -244,6 +308,9 @@ impl Preferences {
                 _ => yaml_string(value).map(Some),
             })
             .ok_or_else(|| invalid("table_sort"))?,
+            card_fields: list("card_fields")?,
+            table_column_order: list("table_column_order")?,
+            task_id_display: string("task_id_display")?,
         };
         prefs.validate()?;
         Ok(prefs)
@@ -350,6 +417,70 @@ fn read(path: &Path) -> Result<Option<String>, WriteError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn field_preferences_round_trip_in_order_and_reject_invalid_patches() {
+        let root = crate::tempdir::Dir::new();
+        let path = preference_path(&root.0, "@sample").unwrap();
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(
+            &path,
+            "# personal\r\ncard_fields: [status, area, id] # layout\r\nunknown: [one, two]\r\n",
+        )
+        .unwrap();
+        let patch = Preferences {
+            card_fields: Some(vec!["updated_by".into(), "id".into(), "status".into()]),
+            table_column_order: Some(vec!["due".into(), "title".into()]),
+            task_id_display: Some("full".into()),
+            ..Preferences::default()
+        };
+        let saved = patch.save(&root.0, "@sample").unwrap();
+        assert_eq!(Preferences::load(&root.0, "@sample").unwrap(), saved);
+        let expected = "# personal\r\ncard_fields: [updated_by, id, status] # layout\r\nunknown: [one, two]\r\ntask_id_display: full\r\ntable_column_order: [due, title]\r\n";
+        assert_eq!(fs::read_to_string(&path).unwrap(), expected);
+
+        for patch in [
+            Preferences {
+                card_fields: Some(vec!["id".into(), "id".into()]),
+                ..Preferences::default()
+            },
+            Preferences {
+                card_fields: Some(vec!["title".into()]),
+                ..Preferences::default()
+            },
+            Preferences {
+                table_column_order: Some(vec!["updated_by".into()]),
+                ..Preferences::default()
+            },
+            Preferences {
+                table_column_order: Some(vec!["title".into(), "title".into()]),
+                ..Preferences::default()
+            },
+            Preferences {
+                task_id_display: Some("number".into()),
+                ..Preferences::default()
+            },
+        ] {
+            assert!(patch.save(&root.0, "@sample").is_err());
+            assert_eq!(fs::read_to_string(&path).unwrap(), expected);
+        }
+        for text in [
+            "card_fields: null",
+            "card_fields: [status, 2]",
+            "table_column_order: title",
+            "task_id_display: long",
+        ] {
+            assert!(Preferences::parse(text).is_err());
+        }
+        let saved = Preferences {
+            card_fields: Some(vec![]),
+            ..Preferences::default()
+        }
+        .save(&root.0, "@sample")
+        .unwrap();
+        assert_eq!(saved.card_fields, Some(vec![]));
+        assert_eq!(Preferences::load(&root.0, "@sample").unwrap(), saved);
+    }
 
     #[test]
     fn preferences_keep_exact_text_and_merge_board_entries() {

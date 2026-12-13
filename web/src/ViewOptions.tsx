@@ -1,16 +1,15 @@
-import { useId } from 'react'
+import { useId, useLayoutEffect, useRef, useState } from 'react'
+import type { Preferences } from './api.ts'
 import MarkPicker from './MarkPicker.tsx'
 import PriorityMark from './PriorityMark.tsx'
 import StatusMark from './StatusMark.tsx'
-import { SettingsIcon } from './icons.tsx'
+import { ChevronDownIcon, SettingsIcon } from './icons.tsx'
 import { parseTableSort, tableFieldLabels, tableFields } from './tableSort.ts'
-import type { TableSort } from './tableSort.ts'
+import type { TableField, TableSort } from './tableSort.ts'
 import type { View } from './ViewTabs.tsx'
 import { t } from './i18n/index.ts'
-
-const tableOptions = tableFields.filter((field) => field !== 'id' && field !== 'title')
-  .map((field) => ({ field, label: tableFieldLabels[field] }))
-const boardOptions = tableOptions.filter(({ field }) => field !== 'status' && field !== 'updated')
+import { allCardFields, moveField } from './viewFields.ts'
+import type { CardField, TaskIdDisplay } from './viewFields.ts'
 
 function fieldMark(field: string, label: string) {
   if (field === 'status') return <StatusMark name={label} />
@@ -18,16 +17,45 @@ function fieldMark(field: string, label: string) {
   return label
 }
 
-export default function ViewOptions({ view, hiddenFields, sort, onToggle, onSortChange }: {
+export default function ViewOptions({
+  view, cardFields, tableOrder, hiddenFields, idDisplay, sort, disabled, error, onRetry, onChange, onToggleTableField, onSortChange,
+}: {
   view: View
+  cardFields: CardField[]
+  tableOrder: TableField[]
   hiddenFields: string[]
+  idDisplay?: TaskIdDisplay
   sort: TableSort
-  onToggle: (field: string) => void
+  disabled: boolean
+  error: string
+  onRetry: () => void
+  onChange: (patch: Preferences) => void
+  onToggleTableField: (field: TableField) => void
   onSortChange: (sort: TableSort) => void
 }) {
   const panelId = useId()
   const headingId = useId()
-  const options = view === 'board' ? boardOptions : tableOptions
+  const [announcement, setAnnouncement] = useState('')
+  const restoreFocus = useRef<HTMLElement | null>(null)
+  const orderedCardFields = [...cardFields, ...allCardFields.filter((field) => !cardFields.includes(field))]
+  const options = view === 'board' ? orderedCardFields : tableOrder
+
+  useLayoutEffect(() => {
+    restoreFocus.current?.focus({ preventScroll: true })
+    restoreFocus.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    restoreFocus.current = null
+  }, [cardFields, tableOrder])
+
+  function reorder(index: number, step: -1 | 1, label: string, button: HTMLButtonElement) {
+    const fields = view === 'board' ? cardFields : tableOrder
+    const next = index + step
+    if (next < 0 || next >= fields.length || index >= fields.length) return
+    if (document.activeElement === button) restoreFocus.current = button
+    onChange(view === 'board'
+      ? { card_fields: moveField(cardFields, index, step) }
+      : { table_column_order: moveField(tableOrder, index, step) })
+    setAnnouncement(t('view.fieldMoved', { field: label, position: next + 1 }))
+  }
 
   return (
     <>
@@ -36,15 +64,55 @@ export default function ViewOptions({ view, hiddenFields, sort, onToggle, onSort
       </button>
       <section id={panelId} className="view-options" popover="auto" aria-labelledby={headingId}>
         <h2 id={headingId}>{view === 'board' ? t('view.boardTitle') : t('view.tableTitle')}</h2>
-        <fieldset>
-          <legend>{t('view.visibleFields')}</legend>
-          {options.map(({ field, label }) => (
-            <label key={field}>
-              <input type="checkbox" checked={!hiddenFields.includes(field)} onChange={() => onToggle(field)} />
-              {fieldMark(field, label)}
-            </label>
-          ))}
+        <fieldset disabled={disabled}>
+          <legend>{view === 'board' ? t('view.cardFields') : t('view.tableColumns')}</legend>
+          {options.map((field, index) => {
+            const label = field === 'updated_by' ? t('field.updatedBy') : tableFieldLabels[field]
+            const cardVisible = index < cardFields.length
+            const isTitle = field === 'title'
+            const canMove = view === 'table' || cardVisible
+            const count = view === 'table' ? tableOrder.length : cardFields.length
+            return (
+              <div className="view-field" key={field}>
+                <label>
+                  <input type="checkbox" disabled={isTitle}
+                    checked={view === 'board' ? cardVisible : isTitle || !hiddenFields.includes(field)}
+                    onChange={(event) => {
+                      if (view === 'table') {
+                        onToggleTableField(tableOrder[index])
+                      } else {
+                        if (document.activeElement === event.currentTarget) restoreFocus.current = event.currentTarget
+                        onChange({ card_fields: cardVisible
+                          ? cardFields.filter((item) => item !== field)
+                          : [...cardFields, orderedCardFields[index]] })
+                      }
+                    }} />
+                  {fieldMark(field, label)}
+                </label>
+                {([-1, 1] as const).map((step) => {
+                  const unavailable = index + step < 0 || index + step >= count
+                  const action = t(step === -1 ? 'view.moveFieldUp' : 'view.moveFieldDown', { field: label })
+                  return (
+                    <button key={step} type="button" className="icon-button view-field-move" data-up={step === -1}
+                      disabled={!canMove} aria-disabled={unavailable || undefined} aria-label={action} title={action}
+                      onClick={(event) => reorder(index, step, label, event.currentTarget)}>
+                      <ChevronDownIcon />
+                    </button>
+                  )
+                })}
+              </div>
+            )
+          })}
         </fieldset>
+        <p className="visually-hidden" role="status">{announcement}</p>
+        <label className="view-sort">
+          {t('view.taskIdDisplay')}
+          <select value={idDisplay ?? 'short'} disabled={disabled}
+            onChange={(event) => onChange({ task_id_display: event.currentTarget.value === 'full' ? 'full' : 'short' })}>
+            <option value="short">{t('view.taskIdShort')}</option>
+            <option value="full">{t('view.taskIdFull')}</option>
+          </select>
+        </label>
         {view === 'table' && (
           <div className="view-sort">
             {t('view.sortBy')}
@@ -59,6 +127,10 @@ export default function ViewOptions({ view, hiddenFields, sort, onToggle, onSort
               ]} />
           </div>
         )}
+        {error && <p className="view-sort error" role="alert">
+          {error}
+          <button type="button" onClick={onRetry}>{t('people.retry')}</button>
+        </p>}
       </section>
     </>
   )

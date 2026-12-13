@@ -28,6 +28,7 @@ import StatusMark from './StatusMark.tsx'
 import ViewOptions from './ViewOptions.tsx'
 import ViewTabs from './ViewTabs.tsx'
 import type { View } from './ViewTabs.tsx'
+import { resolveCardFields, resolveTableColumns, visibleTableColumns } from './viewFields.ts'
 import { t } from './i18n/index.ts'
 
 type Snapshot = {
@@ -403,8 +404,10 @@ export default function App() {
   const viewFieldsKey = `tasklode-view-fields:${view}:${boardId}`
   const preferenceView = `${view}:${boardId}`
   const hiddenFields = prefs.hidden_fields?.[preferenceView] ?? (personal ? [] : localList(viewFieldsKey))
+  const cardFields = resolveCardFields(prefs.card_fields, hiddenFields)
+  const tableOrder = resolveTableColumns(prefs.table_column_order)
 
-  function toggleField(field: string) {
+  function toggleTableField(field: string) {
     const next = hiddenFields.includes(field) ? hiddenFields.filter((item) => item !== field) : [...hiddenFields, field]
     profile.change({ hidden_fields: { [preferenceView]: next } })
     if (!personal) saveLocal(viewFieldsKey, JSON.stringify(next))
@@ -576,7 +579,10 @@ export default function App() {
               {hiddenLabel}
             </ActionMenu>
           )}
-        {board && <ViewOptions view={view} hiddenFields={hiddenFields} sort={sort} onToggle={toggleField} onSortChange={setSortOverride} />}
+        {board && <ViewOptions view={view} cardFields={cardFields} tableOrder={tableOrder}
+          hiddenFields={hiddenFields} idDisplay={prefs.task_id_display} sort={sort}
+          disabled={preferencesDisabled} error={profile.error} onRetry={profile.retry}
+          onChange={profile.change} onToggleTableField={toggleTableField} onSortChange={setSortOverride} />}
       </div>
 
       {(!snapshot || !canSelectBoard) && !offline && <p className="notice" role="status">{t('board.loadingList')}</p>}
@@ -598,7 +604,8 @@ export default function App() {
                 onDragChange={(active) => { dragging.current = active }}
                 query={query}
                 hidden={hidden}
-                hiddenFields={hiddenFields}
+                cardFields={cardFields}
+                idDisplay={prefs.task_id_display}
                 highlightedId={highlightedId}
                 activity={snapshot?.activity}
                 currentUser={profile.identity?.user}
@@ -620,7 +627,8 @@ export default function App() {
                 board={board}
                 query={query}
                 sort={sort}
-                hiddenFields={hiddenFields}
+                fields={visibleTableColumns(tableOrder, hiddenFields)}
+                idDisplay={prefs.task_id_display}
                 columnWidths={prefs.column_widths}
                 highlightedId={highlightedId}
                 onResize={profile.ready ? (field, width) => profile.change({ column_widths: { [field]: width } }) : undefined}

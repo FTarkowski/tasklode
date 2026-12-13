@@ -355,7 +355,7 @@ fn valid_area_name(name: &str) -> Result<&str, WriteError> {
     Ok(name)
 }
 
-fn render_string_list(values: &[String]) -> String {
+pub(crate) fn render_string_list(values: &[String]) -> String {
     format!(
         "[{}]",
         values

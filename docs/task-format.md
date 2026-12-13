@@ -78,7 +78,7 @@ Command output, test results, links to commits — required by some rules before
 
 ### Task IDs
 
-The canonical form uses the repository's `id_prefix` from `config.yml` and a decimal number, for example `TL-42`. Use the full form in task fields, file names, the API, card URLs, git commit messages, and CLI output. The board and table display `#42`. See [decision 0010](decisions/0010-task-id-format.md).
+The canonical form uses the repository's `id_prefix` from `config.yml` and a decimal number, for example `TL-42`. Use the full form in task fields, file names, the API, card URLs, git commit messages, and CLI output. Board and Table default to `#42` and can show `TL-42` through a personal preference. See [decision 0013](decisions/0013-personal-task-id-display.md).
 
 ### Field notes
 
@@ -219,6 +219,9 @@ hidden_columns:           # board ID → list of status IDs
   main: [cancelled]
 hidden_fields:            # view and board ID → list of hidden fields
   "table:main": [tags, due]
+card_fields: [status, area, id, priority, assignees, tags, due]
+table_column_order: [id, title, area, status, priority, assignees, tags, due, updated]
+task_id_display: short    # short | full
 column_widths:            # Table field → width in CSS pixels
   title: 280
   status: 144
@@ -227,11 +230,17 @@ table_sort:               # board ID → Table field and direction
   other: null
 ```
 
-All keys are optional. Unset appearance fields use the defaults shown above. A board defaults to the Board view with all columns and fields visible. Table widths apply across boards for the current member. Accepted fields are `id`, `title`, `area`, `status`, `priority`, `assignees`, `tags`, `due`, and `updated`. Widths are integers from 56 to 800 inclusive. Fields without a saved width use the default layout.
+All keys are optional. Unset appearance fields use the defaults shown above. A board defaults to the Board view with all status columns visible. Table widths apply across boards for the current member. Accepted fields are `id`, `title`, `area`, `status`, `priority`, `assignees`, `tags`, `due`, and `updated`. Widths are integers from 56 to 800 inclusive. Fields without a saved width use the default layout.
 
 The web app uses `home_board` when the URL has no `board` parameter. It opens the first listed board when the requested board is unavailable or no board was selected. The server accepts a configured board ID or `null` when saving this preference.
 
 `table_sort` uses the same fields as `column_widths`. A field name sorts ascending and a `-` prefix sorts descending. A `null` or missing entry uses board order. A valid `sort` URL parameter takes precedence and is saved for that board.
+
+`card_fields` lists the visible card fields in order across boards. It accepts the fields shown above plus `updated` and `updated_by`. An empty list hides all eight fields. When the key is absent, cards use the order shown above. A legacy `hidden_fields` entry for `board:<board-id>` still applies to area, priority, assignees, tags, and due date.
+
+`table_column_order` uses the same fields as `column_widths`. Fields omitted from the list follow in default order. Table visibility still uses `hidden_fields` for `table:<board-id>`. Include `id` there to hide the ID on that board. The title is always visible. Both ordered lists require distinct field names.
+
+`task_id_display` controls the ID shown on cards and in Table across boards. It defaults to `short` (`#42`). Set it to `full` to show `TL-42`.
 
 The server updates only supplied keys, board entries, and column widths, preserves unknown top-level keys, and uses an atomic write with a check for concurrent changes. Without a current member, the browser stores preferences locally. The current filter, sort, open card, and settings section are part of the URL.
 
