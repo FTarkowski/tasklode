@@ -710,6 +710,7 @@ dependencies = [
  "clap",
  "libc",
  "serde_json",
+ "sha2",
  "tasklode-core",
  "tasklode-server",
  "tokio",

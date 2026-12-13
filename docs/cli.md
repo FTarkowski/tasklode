@@ -1,6 +1,6 @@
 # Tasklode CLI
 
-Run `tasklode` in a Tasklode repository or pass `--root`. The CLI reads and writes the same Markdown files as the local web board.
+Run board commands in a Tasklode repository or pass `--root`. The CLI reads and writes the same Markdown files as the local web board. `self-update` runs from any directory.
 
 ## Global options
 
@@ -51,6 +51,7 @@ The [personal display and interaction preferences](task-format.md#8-preferencesi
 | `config id-prefix PREFIX` | Set the prefix for new task IDs on all boards. Existing IDs and file names stay the same. |
 | `config done-statuses [STATUS...]` | Replace the list of columns skipped by `next`. Supply configured status IDs, for example `tasklode config done-statuses done cancelled`. Pass no IDs to clear the list. |
 | `validate` | Check every configured board, including archived tasks. Skip ordinary notes. Report invalid tasks, duplicate IDs across boards, unknown assignees and unknown priorities. Prints `ok: N tasks in M boards` on success. Validation is read-only. |
+| `self-update [--check] [--version TAG]` | Check for or install a published release for the running binary's target. See [Update Tasklode](#update-tasklode). |
 | `serve` | Open the local board at `http://127.0.0.1:4280/`. Set `--port N` to change the port, `--port 0` for a free port, or `--read-only` to refuse edits through the server. With no repository discovered, the server uses the current directory. |
 
 For `new` and `edit`, pass `--body TEXT` for inline Markdown or `--body-file PATH` for a UTF-8 file. Use `--body-file -` to read stdin. An empty `--body ''` clears the body on edit.
@@ -64,6 +65,18 @@ Adoption leaves complete tasks alone and lists skipped files with a different ty
 The line editor can add fields to a flow-style YAML mapping during adoption. To edit those fields later through Tasklode, first convert that mapping to block style.
 
 Without `--version V`, `edit` reads the current task and uses that version in the write. Pass an earlier version to check that the task still matches what you reviewed. After a conflict, read the task again and review the change before retrying.
+
+## Update Tasklode
+
+`tasklode self-update` checks the GitHub release list, including pre-releases, and installs the newest published release if its version is newer. Use `--check` to see the selected version and release notes without downloading an archive or changing files. To select a specific release, pass `--version TAG` or set `TASKLODE_VERSION`. An explicit tag can also select an older version, and the flag takes precedence over the environment variable.
+
+Updates use `curl` and `tar` and verify the archive against the release's `SHA256SUMS` before replacing the running executable. The install directory must be writable. On Windows, the previous executable is kept as `tasklode.exe.old` until the next update.
+
+```sh
+tasklode self-update --check
+tasklode self-update
+tasklode self-update --version v0.0.4
+```
 
 ## Import a list
 
@@ -136,6 +149,7 @@ Command errors are printed as one line on stderr beginning with `error: `. Impor
 | `priority add\|rename\|move\|remove` | No output on success |
 | `config id-prefix\|done-statuses` | No output on success |
 | `validate` | `{ "ok": boolean, "tasks": number, "problems": [{ "path": string, "error": string }] }` |
+| `self-update` | `{ "current": string, "release": string, "update_available": boolean, "updated": boolean, "release_notes": string }` |
 | `serve` | `{ "url": string, "read_only": boolean }` at startup |
 
 A card has string fields `id`, `path`, `title`, `status` and `version`, string arrays `assignees` and `tags`, nullable string fields `priority`, `due`, `rank` and `updated`, an optional `has_handoff: true` flag, and optional strings `area` and `updated_by`. The version is a hash of the full task file. Task details add the strings `created` and `body`. Paths are relative to the repository. `validate` counts each successfully parsed task file once, including archived tasks and tasks with duplicate IDs or unknown references. It emits its JSON report even when it finds problems.
