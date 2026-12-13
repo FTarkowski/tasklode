@@ -3,6 +3,7 @@ import {
   addPriority, deleteStatus, movePriority, moveStatus, removePriority, renamePriority, updateIdPrefix,
 } from './api.ts'
 import type { Board, BoardColumn } from './api.ts'
+import AgentQueueSettings from './AgentQueueSettings.tsx'
 import AreaManager from './AreaManager.tsx'
 import ActionMenu from './ActionMenu.tsx'
 import ColumnEditor, { ColorOptions } from './ColumnEditor.tsx'
@@ -85,6 +86,7 @@ export default function BoardSettings({ board, disabled, onSaved }: {
             onSaved()
           }} />
       ))}
+      <AgentQueueSettings board={board} disabled={sharedDisabled} onSaved={onSaved} />
       <section className="settings-group">
         <div className="settings-group-header">
           <h3>{t('settings.priorities')}</h3>

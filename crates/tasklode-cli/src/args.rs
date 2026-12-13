@@ -85,7 +85,7 @@ pub enum Command {
         fields: Option<String>,
         #[arg(long)]
         assignee: Option<String>,
-        /// Eligible columns in selection order (repeatable)
+        /// Override next.columns with eligible columns in selection order (repeatable)
         #[arg(long, num_args = 1..)]
         status: Vec<String>,
     },
@@ -102,7 +102,7 @@ pub enum Command {
         not_checked: Vec<String>,
         #[arg(long)]
         ask: Vec<String>,
-        /// Target column (default: the column after the current one)
+        /// Override handoff.status (fallback: the column after the current one)
         #[arg(long)]
         status: Option<String>,
     },

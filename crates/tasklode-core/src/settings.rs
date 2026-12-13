@@ -246,6 +246,17 @@ impl Config {
     pub fn delete_status(root: &Path, id: &str) -> Result<(), WriteError> {
         edit_statuses(root, |config| {
             find(&mut config.statuses, id)?;
+            if config.agent_queue.status.as_deref() == Some(id)
+                || config
+                    .agent_queue
+                    .columns
+                    .as_ref()
+                    .is_some_and(|columns| columns.iter().any(|column| column == id))
+            {
+                return Err(WriteError::Refused(format!(
+                    "agent queue settings still use `{id}`; update them first"
+                )));
+            }
             if config.statuses.len() == 1 {
                 return Err(WriteError::Invalid(
                     "a board needs at least one column".into(),

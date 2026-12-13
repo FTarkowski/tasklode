@@ -997,6 +997,63 @@ fn next_uses_eligible_column_order_then_configured_priority_and_rank() {
 }
 
 #[test]
+fn agent_queue_config_controls_next_and_handoff_with_flag_overrides() {
+    let repo = Repo::empty();
+    repo.text(&["init"]);
+    repo.text(&["user", "add", "@jo", "--kind", "agent"]);
+    repo.text(&["new", "--title", "Review the outline", "--status", "review"]);
+    repo.text(&["new", "--title", "Write the outline", "--status", "todo"]);
+    repo.text(&["new", "--title", "Completed outline", "--status", "done"]);
+    let config = repo.0.join(".tasklode/config.yml");
+    let original = fs::read_to_string(&config).unwrap();
+    assert_eq!(repo.json(&["next"])["id"], "TL-2");
+
+    fs::write(&config, format!(
+        "{original}next:\n  columns: [done, in-progress, review, todo]\nhandoff:\n  status: todo\n"
+    )).unwrap();
+    assert_eq!(repo.json(&["next"])["id"], "TL-1");
+    assert_eq!(repo.json(&["next", "--status", "todo"])["id"], "TL-2");
+    let claimed = repo.json(&["next", "--claim", "--as", "@jo"]);
+    assert_eq!(claimed["id"], "TL-1");
+    assert_eq!(claimed["status"], "in-progress");
+    assert_eq!(claimed["assignees"], json!(["@jo"]));
+
+    let handed_off = repo.json(&[
+        "handoff",
+        "1",
+        "--as",
+        "@jo",
+        "--done",
+        "Reviewed the outline",
+    ]);
+    assert_eq!(handed_off["status"], "todo");
+    let overridden = repo.json(&[
+        "handoff",
+        "1",
+        "--as",
+        "@jo",
+        "--done",
+        "Prepared for review",
+        "--status",
+        "review",
+    ]);
+    assert_eq!(overridden["status"], "review");
+
+    fs::write(&config, format!("{original}next: {{columns: []}}\n")).unwrap();
+    assert_eq!(repo.run(&["next"]).stderr, b"error: no task\n");
+    assert_eq!(repo.json(&["next", "--status", "todo"])["id"], "TL-2");
+    assert_eq!(
+        repo.json(&["claim", "2", "--as", "@jo"])["status"],
+        "in-progress"
+    );
+
+    fs::write(&config, original).unwrap();
+    assert_eq!(repo.run(&["next"]).stderr, b"error: no task\n");
+    let fallback = repo.json(&["handoff", "2", "--as", "@jo", "--done", "Outline drafted"]);
+    assert_eq!(fallback["status"], "review");
+}
+
+#[test]
 fn edits_board_settings_without_rewriting_unrelated_yaml() {
     let repo = Repo::empty();
     repo.text(&["init"]);

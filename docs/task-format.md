@@ -129,6 +129,10 @@ statuses:                      # columns, in board order
   - done
   - cancelled
 done_statuses: [done, cancelled]
+next:
+  columns: [queue, todo]        # eligible column IDs in search order
+handoff:
+  status: review               # target column ID
 priorities:
   - critical                   # short form, the id stored in task files
   - id: high                   # long form
@@ -166,6 +170,8 @@ A column can only be deleted when no task file uses it (archived ones included).
 Columns can declare `in_progress: true` for claim or `review: true` for handoff badges. Tasklode also recognizes the conventional IDs `in-progress` and `review` or the names **In progress** and **Review**.
 
 The CLI skips `done_statuses` when choosing work with `next`. When the key is absent, it skips `done` and `cancelled`. Set the list with `tasklode config done-statuses [STATUS...]`. With no status IDs, the command stores an empty list.
+
+Edit `next.columns` and `handoff.status` in **Settings → Board → Agent queue** or in `.tasklode/config.yml`. Both settings apply to all boards in the repository. Use configured column IDs and list each ID at most once in `next.columns`. When `next.columns` is absent or null, `next` searches only the first non-done column in board order. An empty list selects no columns. When `handoff.status` is absent or null, `handoff` moves the task to the column immediately after its current one. Explicit `--status` flags override these settings. Clear any queue references to a column before deleting it.
 
 Set `default_board` to the ID of the board the CLI should use when `--board` is omitted. If the key is absent or the ID is no longer listed, the CLI uses the first board under `boards`.
 

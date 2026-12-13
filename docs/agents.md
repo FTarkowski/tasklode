@@ -15,6 +15,19 @@ Card fields, Table columns, and the task ID display in **View** are [personal we
 
 Use your registered `@user` from `users.yml` with `--as` for writes. Tasklode records it as `updated_by` when it timestamps a task change and uses it as the author of notes. The project maintainer can register the ID with `tasklode user add @coder-bot --kind agent`.
 
+## Repository queue settings
+
+The maintainer can set the queue in **Settings → Board → Agent queue** or in `.tasklode/config.yml`. Use column IDs.
+
+```yaml
+next:
+  columns: [queue, todo]
+handoff:
+  status: review
+```
+
+`next` and `next --claim` search the listed columns in order, skipping `done_statuses`. With the setting omitted, they search only the first non-done column. An empty list selects no work. `claim ID` selects the named task directly. Without a configured handoff target, `handoff` moves the task one column forward. Pass `--status` to `next` or `handoff` to override the repository setting for that run.
+
 ## Choose a priority
 
 Use `medium` by default for normal planned work. Use `high` for work the current goal needs soon and `low` for nice-to-have work. Reserve `critical` for production outages, data loss or security issues that require stopping other work. Agents must never set `critical` themselves. Propose it in a task note for a human to decide. Before lowering a human-set priority, add a note explaining why.

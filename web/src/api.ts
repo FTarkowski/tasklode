@@ -127,6 +127,8 @@ export interface CardMove {
 export interface Board extends BoardSummary {
   read_only: boolean
   columns: BoardColumn[]
+  agent_queue: AgentQueue
+  config_version: string
   cards: Card[]
   archived_count: number
   invalid: InvalidFile[]
@@ -138,6 +140,11 @@ export interface Board extends BoardSummary {
   priority_defaults: Record<string, { color: NonNullable<BoardColumn['color']>; animate: boolean }>
   areas?: string[]
   users: BoardUser[]
+}
+
+export interface AgentQueue {
+  columns: string[] | null
+  status: string | null
 }
 
 export class RequestError extends Error {
@@ -341,6 +348,10 @@ export async function removePriority(id: string): Promise<void> {
 
 export async function updateIdPrefix(id_prefix: string): Promise<void> {
   await write('/api/settings/id-prefix', 'PATCH', { id_prefix })
+}
+
+export async function updateAgentQueue(version: string, queue: AgentQueue): Promise<void> {
+  await write('/api/settings/agent-queue', 'PUT', { version, ...queue })
 }
 
 export function getBoardSettings(signal: AbortSignal): Promise<BoardSettingsData> {
