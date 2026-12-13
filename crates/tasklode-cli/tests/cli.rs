@@ -1303,29 +1303,43 @@ fn attributes_task_writes_and_notes_without_reformatting_the_file() {
 #[test]
 fn manages_people_through_the_cli() {
     let repo = Repo::demo();
+    let added = repo.run(&[
+        "user",
+        "add",
+        "@sample",
+        "--kind",
+        "agent",
+        "--name",
+        "Sample",
+        "--email",
+        "sample@example.invalid",
+        "--github",
+        "octo-sample",
+        "--gitlab",
+        "lab.sample",
+        "--json",
+    ]);
+    assert!(added.status.success(), "{added:?}");
     assert_eq!(
-        repo.json(&[
-            "user",
-            "add",
-            "@sample",
-            "--kind",
-            "agent",
-            "--name",
-            "Sample",
-            "--email",
-            "sample@example.invalid"
-        ]),
+        serde_json::from_slice::<Value>(&added.stdout).unwrap(),
         json!({"id": "@sample"})
+    );
+    assert!(
+        String::from_utf8_lossy(&added.stderr)
+            .contains("visible to everyone who can read the repository")
     );
     let users_path = repo.0.join(".tasklode/users.yml");
     let before = fs::read_to_string(&users_path).unwrap();
-    repo.text(&[
+    assert!(before.contains("github: octo-sample\n") && before.contains("gitlab: lab.sample\n"));
+    let edited = repo.run(&[
         "user",
         "edit",
         "@sample",
         "--email",
         "other@example.invalid",
     ]);
+    assert!(edited.status.success(), "{edited:?}");
+    assert!(String::from_utf8_lossy(&edited.stderr).contains("GitHub or GitLab noreply"));
     assert_eq!(
         fs::read_to_string(&users_path).unwrap(),
         before.replace("sample@example.invalid", "other@example.invalid")
@@ -1338,6 +1352,8 @@ fn manages_people_through_the_cli() {
         "human",
         "--no-name",
         "--no-email",
+        "--no-github",
+        "--no-gitlab",
     ]);
     repo.text(&["edit", "2", "--assignee", "@sample"]);
     repo.text(&["user", "rename", "@sample", "@changed"]);
@@ -1357,6 +1373,107 @@ fn manages_people_through_the_cli() {
     let task = repo.json(&["show", "2"]);
     assert_eq!(task["assignees"], json!([]));
     assert_eq!(task["updated_by"], "@anna");
+}
+
+#[test]
+fn imports_local_git_authors_with_a_read_only_preview_and_email_choices() {
+    let repo = Repo::empty();
+    let git = |args: &[&str], name: &str, email: &str| {
+        let out = Command::new("git")
+            .current_dir(&repo.0)
+            .args(args)
+            .env("GIT_AUTHOR_NAME", name)
+            .env("GIT_AUTHOR_EMAIL", email)
+            .env("GIT_COMMITTER_NAME", "Sample Committer")
+            .env("GIT_COMMITTER_EMAIL", "committer@example.invalid")
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+        String::from_utf8(out.stdout).unwrap().trim().to_owned()
+    };
+    git(&["init"], "", "");
+    fs::create_dir(repo.0.join(".tasklode")).unwrap();
+    let registry = repo.0.join(".tasklode/users.yml");
+    let empty = repo.run(&["user", "import", "--from-git", "--dry-run", "--json"]);
+    assert!(empty.status.success(), "{empty:?}");
+    assert_eq!(
+        serde_json::from_slice::<Value>(&empty.stdout).unwrap(),
+        json!([])
+    );
+    assert!(!registry.exists());
+    let tree = git(&["mktree"], "", "");
+    let mut parent: Option<String> = None;
+    for (name, email) in [
+        ("Existing", "existing@example.invalid"),
+        ("Alias", "LOCAL@example.invalid"),
+        ("Sam Author", "local@example.invalid"),
+        ("Sam Author", "local@example.invalid"),
+        ("Sam Author", "12345+octo-sam@users.noreply.github.com"),
+        ("Lab Author", "456-lab@users.noreply.gitlab.com"),
+    ] {
+        let mut args = vec![
+            "-c",
+            "commit.gpgSign=false",
+            "commit-tree",
+            &tree,
+            "-m",
+            "Sample",
+        ];
+        if let Some(ref id) = parent {
+            args.extend(["-p", id]);
+        }
+        parent = Some(git(&args, name, email));
+    }
+    fs::write(repo.0.join(".git/HEAD"), format!("{}\n", parent.unwrap())).unwrap();
+    let original = "# keep\r\nusers:\r\n  - id: '@sam-author'\r\n    role: owner # keep\r\n    kind: human\r\n    email: Existing@example.invalid\r\ncustom: true\r\n";
+    fs::write(&registry, original).unwrap();
+
+    let preview = repo.run(&["user", "import", "--from-git", "--dry-run", "--json"]);
+    assert!(preview.status.success(), "{preview:?}");
+    assert!(String::from_utf8_lossy(&preview.stderr).contains("GitHub or GitLab noreply"));
+    let candidates: Vec<Value> = serde_json::from_slice(&preview.stdout).unwrap();
+    assert_eq!(candidates.len(), 3);
+    assert_eq!(
+        candidates[0],
+        json!({
+            "id": "@sam-author-2", "name": "Sam Author", "kind": "human",
+            "email": "local@example.invalid", "noreply": false, "keep_email": false
+        })
+    );
+    let github = candidates
+        .iter()
+        .find(|row| row["github"] == "octo-sam")
+        .unwrap();
+    assert_eq!(github["id"], "@sam-author-3");
+    assert_eq!(github["keep_email"], true);
+    assert!(
+        candidates
+            .iter()
+            .any(|row| row["id"] == "@lab-author" && row["keep_email"] == true)
+    );
+    assert_eq!(fs::read_to_string(&registry).unwrap(), original);
+
+    let imported = repo.run(&["user", "import", "--from-git", "--json"]);
+    assert!(imported.status.success(), "{imported:?}");
+    assert!(
+        String::from_utf8_lossy(&imported.stderr)
+            .contains("Omitting personal email for @sam-author-2")
+    );
+    let updated = fs::read_to_string(&registry).unwrap();
+    let (beginning, end) = original.split_once("custom: true").unwrap();
+    assert!(updated.starts_with(beginning) && updated.ends_with(&format!("custom: true{end}")));
+    assert!(updated.contains("email: \"12345+octo-sam@users.noreply.github.com\"\r\n"));
+    assert!(updated.contains("email: \"456-lab@users.noreply.gitlab.com\"\r\n"));
+    assert!(!updated.contains("local@example.invalid"));
+
+    fs::write(&registry, "# keep\nusers: [] # managed\ncustom: true\n").unwrap();
+    let imported = repo.run(&["user", "import", "--from-git", "--no-emails"]);
+    assert!(imported.status.success(), "{imported:?}");
+    let updated = fs::read_to_string(&registry).unwrap();
+    assert!(!updated.contains("email:"));
+    assert!(updated.starts_with("# keep\nusers:  # managed\n"));
+    assert!(updated.ends_with("custom: true\n"));
+    assert!(updated.contains("github: octo-sam\n"));
 }
 
 #[test]

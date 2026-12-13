@@ -155,6 +155,10 @@ pub struct User {
     pub name: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub email: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub github: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gitlab: Option<String>,
 }
 
 /// One column. In `config.yml` a status is either its id or a mapping with
@@ -894,7 +898,23 @@ pub(crate) fn parse_users(text: &str) -> Result<Vec<User>, String> {
             if !ids.insert(id.clone()) {
                 return Err(format!("user `{id}` is listed twice"));
             }
+            let username = |key| {
+                get(user, key)
+                    .map(|value| {
+                        let name = match value {
+                            Yaml::Value(Scalar::String(name)) => name.to_string(),
+                            Yaml::Value(Scalar::Integer(number)) => number.to_string(),
+                            _ => return Err(format!("user `{id}`: `{key}` must be a username")),
+                        };
+                        crate::users::valid_username(key, &name)
+                            .map_err(|error| format!("user `{id}`: {error}"))?;
+                        Ok(name)
+                    })
+                    .transpose()
+            };
             Ok(User {
+                github: username("github")?,
+                gitlab: username("gitlab")?,
                 id,
                 kind,
                 name: text_of(user, "name"),

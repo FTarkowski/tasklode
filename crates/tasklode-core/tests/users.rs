@@ -50,6 +50,93 @@ fn task(id: &str, assignees: &str, archive: &str) -> String {
 }
 
 #[test]
+fn validates_forge_usernames_and_preserves_registry_and_task_bytes() {
+    let repo = Repo::new();
+    let registry =
+        "# Registry\r\nusers:\r\n  - id: '@jo'\r\n    kind: human\r\n    role: owner # keep\r\n";
+    let task = task("TL-1", "assignees: ['@jo']", "");
+    repo.write(USERS, registry);
+    repo.write(FIRST, &task);
+    let github = "a".repeat(39);
+    let gitlab = format!("jo.ng_{}", "z".repeat(249));
+    update_user(
+        &repo.0,
+        "@jo",
+        &UserPatch {
+            github: Some(Some(github.clone())),
+            gitlab: Some(Some(gitlab.clone())),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let updated = format!("{registry}    github: {github}\r\n    gitlab: {gitlab}\r\n");
+    assert_eq!(repo.read(USERS), updated);
+    let users = list_users(&repo.0).unwrap();
+    assert_eq!(users[0].user.github.as_deref(), Some(github.as_str()));
+    assert_eq!(users[0].user.gitlab.as_deref(), Some(gitlab.as_str()));
+    for bad in [
+        "-jo",
+        "jo-",
+        "jo--ng",
+        "jo_ng",
+        "jo.ng",
+        "jô",
+        "jo/ng",
+        &"a".repeat(40),
+    ] {
+        let patch = UserPatch {
+            github: Some(Some(bad.into())),
+            ..Default::default()
+        };
+        assert!(
+            matches!(
+                update_user(&repo.0, "@jo", &patch),
+                Err(WriteError::Invalid(_))
+            ),
+            "{bad}"
+        );
+    }
+    for bad in [
+        "j",
+        ".jo",
+        "jo.",
+        "jo.git",
+        "jo.atom",
+        "jo.png",
+        "jo/ng",
+        "jô",
+        &"a".repeat(256),
+    ] {
+        let patch = UserPatch {
+            gitlab: Some(Some(bad.into())),
+            ..Default::default()
+        };
+        assert!(
+            matches!(
+                update_user(&repo.0, "@jo", &patch),
+                Err(WriteError::Invalid(_))
+            ),
+            "{bad}"
+        );
+    }
+    assert_eq!(repo.read(USERS), updated);
+    update_user(
+        &repo.0,
+        "@jo",
+        &UserPatch {
+            github: Some(None),
+            gitlab: Some(None),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(repo.read(USERS), registry);
+    assert_eq!(repo.read(FIRST), task);
+    repo.write(USERS, &format!("{registry}    github: [invalid]\r\n"));
+    assert!(list_users(&repo.0).is_err());
+}
+
+#[test]
 fn adds_and_updates_users_without_touching_other_yaml() {
     let repo = Repo::new();
     let user = NewUser {
@@ -57,6 +144,8 @@ fn adds_and_updates_users_without_touching_other_yaml() {
         id: "@sam".into(),
         name: Some("Sam".into()),
         kind: UserKind::Human,
+        github: None,
+        gitlab: None,
     };
     add_user(&repo.0, &user).unwrap();
     assert_eq!(
@@ -84,6 +173,7 @@ fn adds_and_updates_users_without_touching_other_yaml() {
         email: Some(Some("sam@example.invalid".into())),
         name: Some(Some("Sam: West".into())),
         kind: Some(UserKind::Agent),
+        ..Default::default()
     };
     update_user(&repo.0, "@sam", &change).unwrap();
     let edited = registry
@@ -112,7 +202,7 @@ fn adds_and_updates_users_without_touching_other_yaml() {
         &UserPatch {
             email: Some(None),
             name: Some(None),
-            kind: None,
+            ..Default::default()
         },
     )
     .unwrap();
@@ -128,6 +218,8 @@ fn adds_and_updates_users_without_touching_other_yaml() {
         id: "@new".into(),
         name: None,
         kind: UserKind::Agent,
+        github: None,
+        gitlab: None,
     };
     add_user(&repo.0, &user).unwrap();
     let appended = edited

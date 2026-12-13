@@ -38,8 +38,9 @@ The [personal display and interaction preferences](task-format.md#8-preferencesi
 | `archive ID` | Hide one active task by setting `archived: true` in its existing file. |
 | `restore ID` | Remove the archive flag, update `updated` and return the task to its previous column. Prints `TL-3: restored to todo` for a task in `todo`. Unknown and active task IDs fail. |
 | `user list` | List registered people, their kind, display name and task count across all boards, including archived tasks. |
-| `user add @name --kind human\|agent` | Register a new ID with an optional `--name TEXT` and `--email ADDRESS`. |
-| `user edit @name` | Change `--name TEXT`, `--email ADDRESS`, or `--kind human\|agent`. Use `--no-name` and `--no-email` to clear the name and email. |
+| `user add @name --kind human\|agent` | Register a new ID with optional `--name TEXT`, `--email ADDRESS`, `--github NAME`, and `--gitlab NAME`. Use `--no-github` or `--no-gitlab` to leave the corresponding username unset. |
+| `user edit @name` | Change `--name TEXT`, `--email ADDRESS`, `--github NAME`, `--gitlab NAME`, or `--kind human\|agent`. Use `--no-name`, `--no-email`, `--no-github`, and `--no-gitlab` to clear the corresponding field. |
+| `user import --from-git [--dry-run] [--no-emails]` | Propose human members from local Git history reachable from `HEAD`. Use `--dry-run` to preview without writing. Use `--no-emails` to omit every email. |
 | `user rename @old @new` | Change an ID and update its assignments across all boards, including archived tasks. |
 | `user remove @name` | Remove an unused ID. Pass `--clear` to remove its assignments as well. |
 | `priority list` | List configured priorities in order, with any color and animation overrides. |
@@ -77,6 +78,17 @@ Exact titles already on the board, including archived tasks and duplicates withi
 ```bash
 tasklode import TODO.md --format gfm --board main --dry-run
 tasklode import TODO.md --format gfm --board main --as @migration-helper
+```
+
+## Import members from Git
+
+`tasklode user import --from-git` reads authors from local history reachable from `HEAD`, including aliases Git resolves through mailmap. It merges addresses ignoring ASCII case and skips addresses already in `users.yml`. It derives a lowercase member ID from each author's name and adds a numeric suffix if that ID is taken. GitHub noreply addresses also supply the GitHub username. Preview before repeating an import because an author whose email was omitted can appear again.
+
+Everyone who can read the repository can read addresses in `users.yml`. Use a GitHub or GitLab noreply address to keep your personal email private. Import keeps hosted forge noreply addresses by default and asks before keeping each personal address. The default answer is no, and non-interactive runs omit personal addresses. `--no-emails` omits all addresses without prompting. Privacy notices appear on stderr, including when stdout contains JSON.
+
+```bash
+tasklode user import --from-git --dry-run --json
+tasklode user import --from-git --no-emails
 ```
 
 ## Claim and hand off work
@@ -117,8 +129,9 @@ Command errors are printed as one line on stderr beginning with `error: `. Impor
 | `move` | `{ "id": string, "status": string, "previous_status": string }` |
 | `archive` | `{ "id": string, "archived": true }` |
 | `restore` | `{ "id": string, "status": string, "archived": false }` |
-| `user list` | Array of members with `id`, `kind`, nullable `name`, optional `email`, and `task_count` |
+| `user list` | Array of members with `id`, `kind`, nullable `name`, optional `email`, `github`, and `gitlab`, and `task_count` |
 | `user add\|edit\|rename\|remove` | `{ "id": string }` with the resulting ID for a rename |
+| `user import --from-git` | `{ "imported": [id, ...] }`. With `--dry-run`, an array of proposed members with `noreply` and `keep_email` flags. |
 | `priority list` | Array of `{ "name": string, "color": string or null, "animate": boolean or null }` objects. Null means the priority uses its default for that field. |
 | `priority add\|rename\|move\|remove` | No output on success |
 | `config id-prefix\|done-statuses` | No output on success |

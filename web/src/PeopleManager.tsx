@@ -1,7 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { addPerson, changePerson, getPeople, removePerson } from './api.ts'
 import type { BoardUser, PersonUsage } from './api.ts'
 import ActionMenu from './ActionMenu.tsx'
+import MemberAvatar from './MemberAvatar.tsx'
+import MemberImport from './MemberImport.tsx'
 import SettingsForm from './SettingsForm.tsx'
 import { MoreIcon, PersonIcon, SearchIcon } from './icons.tsx'
 import { t } from './i18n/index.ts'
@@ -12,6 +14,7 @@ export function MemberForm({ person, disabled, onClose, onSaved }: {
   onClose: () => void
   onSaved: (id: string) => void
 }) {
+  const emailHelp = useId()
   return (
     <SettingsForm title={person ? t('people.edit') : t('people.add')} disabled={disabled}
       submitLabel={person ? t('common.save') : t('people.add')} onClose={onClose}
@@ -20,8 +23,10 @@ export function MemberForm({ person, disabled, onClose, onSaved }: {
         const name = String(data.get('name')).trim() || null
         const email = String(data.get('email')).trim() || null
         const kind = data.get('kind') === 'agent' ? 'agent' : 'human'
-        if (person) await changePerson(id, { name, email, kind })
-        else await addPerson({ id, name, email, kind })
+        const github = String(data.get('github')).trim() || null
+        const gitlab = String(data.get('gitlab')).trim() || null
+        if (person) await changePerson(id, { name, email, kind, github, gitlab })
+        else await addPerson({ id, name, email, kind, github, gitlab })
         onSaved(id)
       }}>
       {!person && <label className="editor-field">
@@ -34,7 +39,16 @@ export function MemberForm({ person, disabled, onClose, onSaved }: {
       </label>
       <label className="editor-field">
         {t('people.emailOptional')}
-        <input name="email" type="email" maxLength={254} defaultValue={person?.email ?? ''} />
+        <input name="email" type="email" maxLength={254} defaultValue={person?.email ?? ''} aria-describedby={emailHelp} />
+      </label>
+      <p className="settings-meta" id={emailHelp}>{t('people.emailPrivacy')}</p>
+      <label className="editor-field">
+        {t('people.githubOptional')}
+        <input name="github" autoCapitalize="none" spellCheck={false} maxLength={39} defaultValue={person?.github ?? ''} />
+      </label>
+      <label className="editor-field">
+        {t('people.gitlabOptional')}
+        <input name="gitlab" autoCapitalize="none" spellCheck={false} maxLength={255} defaultValue={person?.gitlab ?? ''} />
       </label>
       <fieldset className="member-kind-picker">
         <legend>{t('people.kind')}</legend>
@@ -50,11 +64,12 @@ export function MemberForm({ person, disabled, onClose, onSaved }: {
   )
 }
 
-type Action = { kind: 'add' } | { kind: 'edit' | 'rename' | 'remove'; person: PersonUsage }
+type Action = { kind: 'add' | 'import' } | { kind: 'edit' | 'rename' | 'remove'; person: PersonUsage }
 
-export default function PeopleManager({ disabled, refresh, memberLink, onFilter, onChanged }: {
+export default function PeopleManager({ disabled, refresh, showAvatars, memberLink, onFilter, onChanged }: {
   disabled: boolean
   refresh: string | undefined
+  showAvatars: boolean
   memberLink: (id: string) => string
   onFilter: (id: string) => void
   onChanged: (id?: string, replacement?: string) => void
@@ -97,7 +112,7 @@ export default function PeopleManager({ disabled, refresh, memberLink, onFilter,
 
   const match = search.trim().toLowerCase()
   const result = people?.filter((person) => (kind === 'all' || person.kind === kind)
-    && [person.id, person.name, person.email].some((value) => value?.toLowerCase().includes(match)))
+    && [person.id, person.name, person.email, person.github, person.gitlab].some((value) => value?.toLowerCase().includes(match)))
 
   return (
     <>
@@ -116,8 +131,12 @@ export default function PeopleManager({ disabled, refresh, memberLink, onFilter,
           trigger.current = event.currentTarget
           setAction({ kind: 'add' })
         }}>{t('people.add')}</button>
+        <button type="button" disabled={disabled} onClick={(event) => open(event.currentTarget, { kind: 'import' })}>
+          {t('people.importFromGit')}
+        </button>
       </div>
-      <div className={action ? 'settings-split' : undefined}>
+      {action?.kind === 'import' && <MemberImport disabled={disabled} onClose={close} onImported={() => saved()} />}
+      <div className={action && action.kind !== 'import' ? 'settings-split' : undefined}>
         <div className="member-table-wrap">
           {error && <p role="alert" className="editor-error">{error}
             {' '}<button type="button" onClick={() => setRevision((value) => value + 1)}>{t('people.retry')}</button>
@@ -137,9 +156,19 @@ export default function PeopleManager({ disabled, refresh, memberLink, onFilter,
                 </tr></thead>
                 <tbody>{result.map((member) => (
                   <tr key={member.id}>
-                    <td><PersonIcon agent={member.kind === 'agent'} /></td>
+                    <td>{showAvatars && (member.github || member.gitlab)
+                      ? <MemberAvatar member={member} />
+                      : <PersonIcon agent={member.kind === 'agent'} />}</td>
                     <th scope="row"><code>{member.id}</code></th>
-                    <td>{member.name || t('common.none')}</td>
+                    <td>
+                      {member.name || t('common.none')}
+                      {(member.github || member.gitlab) && <div className="member-profiles">
+                        {member.github && <a href={`https://github.com/${encodeURIComponent(member.github)}`}
+                          target="_blank" rel="noopener noreferrer">{t('people.githubProfile', { login: member.github })}</a>}
+                        {member.gitlab && <a href={`https://gitlab.com/${encodeURIComponent(member.gitlab)}`}
+                          target="_blank" rel="noopener noreferrer">{t('people.gitlabProfile', { login: member.gitlab })}</a>}
+                      </div>}
+                    </td>
                     <td>{member.email || t('common.none')}</td>
                     <td>{t(member.kind === 'agent' ? 'people.agent' : 'people.human')}</td>
                     <td><a href={memberLink(member.id)} onClick={(event) => {
@@ -183,7 +212,7 @@ export default function PeopleManager({ disabled, refresh, memberLink, onFilter,
             </label>}
           </SettingsForm>
         )}
-        {action && !remove && !rename && (
+        {(action?.kind === 'add' || action?.kind === 'edit') && (
           <MemberForm key={person?.id ?? ''} person={person} disabled={disabled} onClose={close} onSaved={() => saved()} />
         )}
       </div>

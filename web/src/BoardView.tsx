@@ -2,7 +2,8 @@ import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState 
 import { DragDropProvider, DragOverlay, useDroppable } from '@dnd-kit/react'
 import { useSortable } from '@dnd-kit/react/sortable'
 import { archiveColumn, archiveTask, copyTask, deleteStatus, moveStatus, openTaskFile } from './api.ts'
-import type { ActivityDisplay, Board, BoardColumn as Column, Card, CardMove, CardOpen, MoveDirection } from './api.ts'
+import type { ActivityDisplay, Board, BoardColumn as Column, BoardUser, Card, CardMove, CardOpen, MoveDirection } from './api.ts'
+import { AssigneeNames } from './MemberAvatar.tsx'
 import ActionMenu from './ActionMenu.tsx'
 import { displayTaskId, formatUpdated, localDate } from './cardDisplay.ts'
 import { dropSlot, resolveCardMove } from './cardMove.ts'
@@ -42,7 +43,10 @@ function ActivityLabel({ activity }: { activity: CardActivity }) {
   )
 }
 
-type CardPresentation = ReturnType<typeof splitCardFields> & { idDisplay?: TaskIdDisplay }
+type CardPresentation = ReturnType<typeof splitCardFields> & {
+  idDisplay?: TaskIdDisplay
+  membersForAvatars?: ReadonlyMap<string, BoardUser>
+}
 
 function CardContent({ card, column, today, presentation, activity }: {
   card: Card; column?: Column; today: string; presentation: CardPresentation; activity?: CardActivity
@@ -59,7 +63,10 @@ function CardContent({ card, column, today, presentation, activity }: {
       case 'area': return { text: card.area, mark: <span className="card-area" title={card.area ?? undefined}>{card.area}</span> }
       case 'id': return { text: card.id, mark: <span className="card-number" title={card.id}>{displayTaskId(card.id, idDisplay)}</span> }
       case 'priority': return { text: card.priority, mark: priority }
-      case 'assignees': return { text: card.assignees.join(', ') }
+      case 'assignees': return {
+        text: card.assignees.join(', '),
+        mark: presentation.membersForAvatars && <AssigneeNames ids={card.assignees} members={presentation.membersForAvatars} />,
+      }
       case 'tags': return { text: card.tags.join(', ') }
       case 'due': return { text: card.due, mark: card.due && <DueDate due={card.due} today={today} /> }
       case 'updated': return { text: card.updated, mark: card.updated && (
@@ -421,7 +428,7 @@ function BoardColumn({
 }
 
 export default function BoardView({
-  board, query, hidden, cardFields, idDisplay, cardOpen, shortcutsEnabled, activityDisplay = 'highlight_and_label',
+  board, query, hidden, cardFields, idDisplay, cardOpen, shortcutsEnabled, activityDisplay = 'highlight_and_label', membersForAvatars,
   highlightedId, activity, currentUser, locked, dragDisabled, onDragChange, onSaved, onHide, onMove, onOpenCard, removalFocus,
 }: {
   board: Board
@@ -432,6 +439,7 @@ export default function BoardView({
   cardOpen?: CardOpen
   shortcutsEnabled: boolean
   activityDisplay?: ActivityDisplay
+  membersForAvatars?: ReadonlyMap<string, BoardUser>
   highlightedId?: string
   activity?: ReadonlyMap<string, CardActivity>
   currentUser?: string | null
@@ -449,7 +457,7 @@ export default function BoardView({
   const [copiedId, setCopiedId] = useState<string>()
   const [clipboardMessage, setClipboardMessage] = useState<{ text: string; error?: boolean }>()
   const pasting = useRef(false)
-  const presentation = { ...splitCardFields(cardFields), idDisplay }
+  const presentation = { ...splitCardFields(cardFields), idDisplay, membersForAvatars }
 
   useEffect(() => {
     if (!clipboardMessage) return

@@ -35,7 +35,8 @@ struct Assets;
 // dnd-kit inserts a style element for drag behavior, so styles allow inline CSS.
 const CONTENT_SECURITY_POLICY: &str = concat!(
     "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; ",
-    "img-src 'self' data:; connect-src 'self'; font-src 'self'; object-src 'none'; ",
+    "img-src 'self' data: https://github.com https://avatars.githubusercontent.com; ",
+    "connect-src 'self'; font-src 'self'; object-src 'none'; ",
     "base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 );
 
@@ -98,6 +99,10 @@ fn router(root: PathBuf, port: u16, read_only: bool) -> Router {
         )
         .route("/api/areas", post(add_area).patch(change_area))
         .route("/api/users", get(users::list).post(users::add))
+        .route(
+            "/api/users/import",
+            get(users::import_plan).post(users::import),
+        )
         .route(
             "/api/users/{id}",
             patch(users::update).delete(users::remove),

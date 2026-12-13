@@ -30,7 +30,10 @@ pub use settings::{Direction, NewStatus, StatusPatch, WriteError};
 pub use tasks::{
     CardPosition, Created, NewNote, NewTask, TaskDetails, TaskFields, TaskPatch, tag_changes,
 };
-pub use users::{NewUser, UserKind, UserPatch, UserUsage, add_user, list_users, update_user};
+pub use users::{
+    EMAIL_PRIVACY, NewUser, UserImportCandidate, UserImportSelection, UserKind, UserPatch,
+    UserUsage, add_user, import_users, list_users, plan_user_import, update_user,
+};
 
 /// A task file split into parts that are written back exactly as read.
 #[derive(Debug, Clone, PartialEq, Eq)]

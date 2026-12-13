@@ -7,7 +7,7 @@
 ```
 .tasklode/
   config.yml        # columns, fields, tags, rules, git settings, board definitions
-  users.yml         # humans and agents (ids, kind, optional email) — never secrets
+  users.yml         # humans and agents (IDs, kind, optional email and forge usernames)
   preferences/
     anna.yml        # personal settings, one file per member
   boards/
@@ -192,6 +192,8 @@ users:
   - id: "@alex"
     name: Alex
     email: alex@example.invalid
+    github: alex-example
+    gitlab: alex.example
     kind: human
     role: owner
   - id: "@coder-bot"
@@ -203,6 +205,10 @@ users:
 ```
 
 Each entry has an `id` and a `kind` (`human` or `agent`). The display `name` and `email` are optional. Email is compared with `git config user.email` ignoring ASCII case to identify the current member. A matching email must identify a single member. Use `tasklode user add` or `tasklode user edit` with `--email ADDRESS` to set the address, or `tasklode user edit @ID --no-email` to clear it. A browser can remember a fallback member if Git provides no match. New IDs start with `@`, then an ASCII letter or digit followed by up to 59 ASCII letters, digits, hyphens, underscores or periods. A supplied display name is a single line of up to 60 characters. An empty registry is `users: []`. The first add creates a missing registry.
+
+Everyone who can read the repository can read email addresses in `users.yml`. Use a GitHub or GitLab noreply address to keep your personal email private. When you use an address for profile detection, set Git's `user.email` to the same address.
+
+`github` and `gitlab` are optional usernames on GitHub.com and GitLab.com. Store the username by itself. GitHub allows 1–39 ASCII letters or digits with single hyphens between them. GitLab allows 2–255 ASCII letters, digits, underscores, hyphens or periods, starting with a letter or digit. Tasklode rejects a trailing period and the reserved suffixes `.git`, `.atom`, and `.png` for GitLab. The member ID remains the key used in task files.
 
 **Settings → Members** and `tasklode user` edit this list. Renaming an ID updates its current assignments across all boards, including archived tasks. Removing an assigned user requires explicitly clearing its assignments. Historical notes and attribution retain the IDs they recorded. A member ID change also moves its preferences file, and refuses to replace an existing file for the new ID. Removing a member keeps the preferences file for possible reuse. The line editor preserves unedited keys and comments, including custom user fields such as `role`. It refuses changes it cannot preserve safely, such as deleting a user with comments inside its entry or editing a nonempty flow-style registry. A reference in an invalid task must be fixed before the ID can be changed or removed. Changes to assignments and the registry roll back on a failed write.
 
@@ -217,6 +223,7 @@ theme: tasklode           # tasklode | github
 mode: system              # system | dark | light
 language: en
 reduce_motion: false
+show_avatars: false          # opt in to remote member avatars
 card_open: double_click      # double_click | single_click
 shortcuts_enabled: true     # true | false
 activity_display: highlight_and_label # highlight_and_label | label | off

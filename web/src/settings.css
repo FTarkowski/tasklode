@@ -184,6 +184,38 @@
 .member-table :is(td, th):nth-last-child(-n + 3) { white-space: nowrap; }
 .member-table svg { vertical-align: middle; }
 
+.member-profiles {
+  display: grid;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.member-import-list {
+  list-style: none;
+  padding: 0;
+  max-block-size: min(42vh, 24rem);
+  overflow-y: auto;
+}
+
+.member-import-list > li {
+  display: grid;
+  gap: 4px;
+  padding: 8px 4px;
+  border-block-end: 1px solid var(--border);
+}
+
+.member-import-list label {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  overflow-wrap: anywhere;
+}
+
+.member-import-list small {
+  display: block;
+  color: var(--muted);
+}
+
 .manage-members-link {
   text-align: start;
   text-decoration: underline;

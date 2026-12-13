@@ -96,11 +96,19 @@ export interface BoardUser {
   kind: 'human' | 'agent'
   name?: string | null
   email?: string | null
+  github?: string | null
+  gitlab?: string | null
 }
 
 export interface PersonUsage extends BoardUser {
   task_count: number
 }
+
+export interface UserImportCandidate extends BoardUser {
+  noreply: boolean
+}
+
+type UserImportSelection = Pick<BoardUser, 'id' | 'name' | 'email'> & { keep_email: boolean }
 
 export interface NewTask {
   title: string
@@ -253,11 +261,19 @@ export function getPeople(signal: AbortSignal): Promise<PersonUsage[]> {
   return getJson('/api/users', signal)
 }
 
+export function getPeopleImport(signal: AbortSignal): Promise<UserImportCandidate[]> {
+  return getJson('/api/users/import', signal)
+}
+
+export async function importPeople(selected: UserImportSelection[]): Promise<void> {
+  await write('/api/users/import', 'POST', selected)
+}
+
 export async function addPerson(person: BoardUser): Promise<void> {
   await write('/api/users', 'POST', person)
 }
 
-export async function changePerson(id: string, patch: { id: string } | Partial<Pick<BoardUser, 'name' | 'kind' | 'email'>>): Promise<void> {
+export async function changePerson(id: string, patch: { id: string } | Partial<Omit<BoardUser, 'id'>>): Promise<void> {
   await write(`/api/users/${encodeURIComponent(id)}`, 'PATCH', patch, 'id' in patch && patch.id !== id ? {
     cardChange: (_, before, after) => before.assignees.includes(id) && after.assignees.includes(patch.id) && !after.assignees.includes(id),
   } : undefined)
@@ -294,6 +310,7 @@ export interface Preferences {
   mode?: 'system' | 'dark' | 'light'
   language?: 'en'
   reduce_motion?: boolean
+  show_avatars?: boolean
   card_open?: CardOpen
   shortcuts_enabled?: boolean
   activity_display?: ActivityDisplay

@@ -15,6 +15,8 @@ Card fields, Table columns, and the task ID display in **View** are [personal we
 
 Use your registered `@user` from `users.yml` with `--as` for writes. Tasklode records it as `updated_by` when it timestamps a task change and uses it as the author of notes. The project maintainer can register the ID with `tasklode user add @coder-bot --kind agent`.
 
+Use the registered member ID in assignments and `--as`. A member's optional GitHub or GitLab username links to their public profile. For a non-interactive import, preview with `tasklode user import --from-git --dry-run --json` and use `--no-emails` to omit every email. Everyone who can read the repository can read addresses saved in `users.yml`.
+
 ## Repository queue settings
 
 The maintainer can set the queue in **Settings → Board → Agent queue** or in `.tasklode/config.yml`. Use column IDs.

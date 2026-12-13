@@ -1,9 +1,12 @@
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
-use axum::response::Response;
+use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
-use tasklode_core::{Config, NewUser, UserPatch, WriteError, add_user, list_users, update_user};
+use tasklode_core::{
+    Config, NewUser, UserImportSelection, UserPatch, WriteError, add_user, import_users,
+    list_users, plan_user_import, update_user,
+};
 
 use crate::{App, written};
 
@@ -15,6 +18,27 @@ pub(super) async fn list(State(app): State<App>) -> Response {
 pub(super) async fn add(State(app): State<App>, Json(new): Json<NewUser>) -> Response {
     let _guard = app.writer.lock().await;
     written(add_user(&app.root, &new), StatusCode::CREATED)
+}
+
+pub(super) async fn import_plan(State(app): State<App>) -> Result<Response, Response> {
+    let result = tokio::task::spawn_blocking(move || plan_user_import(&app.root))
+        .await
+        .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response())?;
+    Ok(written(result.map(Json), StatusCode::OK))
+}
+
+pub(super) async fn import(
+    State(app): State<App>,
+    Json(selected): Json<Vec<UserImportSelection>>,
+) -> Result<Response, Response> {
+    let guard = app.writer.lock_owned().await;
+    let result = tokio::task::spawn_blocking(move || {
+        let _guard = guard;
+        import_users(&app.root, selected)
+    })
+    .await
+    .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response())?;
+    Ok(written(result.map(|_| ()), StatusCode::NO_CONTENT))
 }
 
 #[derive(Deserialize)]
@@ -192,6 +216,7 @@ mod tests {
             json!({"mode":null}),
             json!({"language":"pl"}),
             json!({"reduce_motion":"false"}),
+            json!({"show_avatars":"false"}),
             json!({"default_view":{"main":"invalid"}}),
             json!({"home_board":false}),
             json!({"home_board":"missing"}),
@@ -220,6 +245,7 @@ mod tests {
             "card_fields":["updated_by","id"],
             "table_column_order":["due","title","id"],
             "task_id_display":"full",
+            "show_avatars": true,
         }));
         assert_eq!(
             request(&app, Method::PUT, endpoint, patch.clone()).await.0,
@@ -233,7 +259,7 @@ mod tests {
         );
         assert_eq!(
             fs::read_to_string(root.0.join(".tasklode/preferences/fallback.yml")).unwrap(),
-            "theme: github\nmode: dark\ntask_id_display: full\nhome_board: main\nhidden_columns: {main: [todo]}\ncard_fields: [updated_by, id]\ntable_column_order: [due, title, id]\ncolumn_widths: {title: 240}\ntable_sort: {main: \"-due\", other: null}\n"
+            "theme: github\nmode: dark\ntask_id_display: full\nshow_avatars: true\nhome_board: main\nhidden_columns: {main: [todo]}\ncard_fields: [updated_by, id]\ntable_column_order: [due, title, id]\ncolumn_widths: {title: 240}\ntable_sort: {main: \"-due\", other: null}\n"
         );
         let read_only = router(root.0.clone(), 4280, true);
         assert_eq!(
@@ -384,6 +410,7 @@ mod tests {
         );
         for (method, url, body) in [
             (Method::POST, "/api/users", post),
+            (Method::POST, "/api/users/import", Some(json!([]))),
             (Method::PATCH, "/api/users/%40sample", edit.clone()),
             (Method::DELETE, "/api/users/%40sample?clear=true", None),
         ] {

@@ -54,6 +54,8 @@ pub struct Preferences {
     #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "present")]
     pub reduce_motion: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "present")]
+    pub show_avatars: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "present")]
     pub card_open: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "present")]
     pub shortcuts_enabled: Option<bool>,
@@ -133,6 +135,7 @@ impl Preferences {
                 self.reduce_motion,
                 &mut current.reduce_motion,
             ),
+            ("show_avatars", self.show_avatars, &mut current.show_avatars),
             ("edit_locked", self.edit_locked, &mut current.edit_locked),
             (
                 "shortcuts_enabled",
@@ -314,6 +317,7 @@ impl Preferences {
             mode: string("mode")?,
             language: string("language")?,
             reduce_motion: boolean("reduce_motion")?,
+            show_avatars: boolean("show_avatars")?,
             card_open: string("card_open")?,
             shortcuts_enabled: boolean("shortcuts_enabled")?,
             activity_display: string("activity_display")?,
@@ -447,6 +451,39 @@ fn read(path: &Path) -> Result<Option<String>, WriteError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn avatar_preferences_are_optional_booleans() {
+        let root = crate::tempdir::Dir::new();
+        let path = preference_path(&root.0, "@sample").unwrap();
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let initial = "# Personal\r\nunknown: keep # preserve\r\n";
+        fs::write(&path, initial).unwrap();
+        assert_eq!(
+            Preferences::load(&root.0, "@sample").unwrap().show_avatars,
+            None
+        );
+        for value in [true, false] {
+            let patch: Preferences =
+                serde_json::from_value(serde_json::json!({"show_avatars": value})).unwrap();
+            patch.save(&root.0, "@sample").unwrap();
+            assert_eq!(
+                Preferences::load(&root.0, "@sample").unwrap().show_avatars,
+                Some(value)
+            );
+            assert_eq!(
+                fs::read_to_string(&path).unwrap(),
+                format!("{initial}show_avatars: {value}\r\n")
+            );
+        }
+        for value in ["null", "\"true\"", "1"] {
+            assert!(Preferences::parse(&format!("show_avatars: {value}")).is_err());
+            assert!(
+                serde_json::from_str::<Preferences>(&format!(r#"{{"show_avatars": {value}}}"#))
+                    .is_err()
+            );
+        }
+    }
 
     #[test]
     fn interaction_preferences_round_trip_and_merge() {

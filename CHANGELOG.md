@@ -4,6 +4,11 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+- Link optional GitHub and GitLab usernames to members in Settings or from the CLI.
+- Preview and import local Git authors with per-address email controls in Settings and the CLI.
+- Opt in to GitHub avatars and GitLab initials on Board cards, in Table, and in Members.
+
 ## [0.0.4] — customization
 
 ### Added
