@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.0.6] — setup wizard
+
 ### Added
 - Open an existing board with `tasklode`, or use the first-run wizard to preview, import, serve, and undo a new board while preserving the original files.
 - Import YAML task lists and register areas found in YAML and CSV sources automatically.
@@ -80,7 +82,8 @@ All notable changes to this project are documented here. The format follows [Kee
 - CLI for people and agents: `list`, `show`, `new`, `move`, `edit`, `note`, `next`, `archive`, `restore`, `validate`, `user`, `priority`, `serve`; `--json`, `--fields`, `--as`.
 - Agent workflow guide and a reusable skill.
 
-[Unreleased]: https://github.com/FTarkowski/tasklode/compare/v0.0.5...HEAD
+[Unreleased]: https://github.com/FTarkowski/tasklode/compare/v0.0.6...HEAD
+[0.0.6]: https://github.com/FTarkowski/tasklode/compare/v0.0.5...v0.0.6
 [0.0.5]: https://github.com/FTarkowski/tasklode/compare/v0.0.4...v0.0.5
 [0.0.4]: https://github.com/FTarkowski/tasklode/compare/v0.0.3...v0.0.4
 [0.0.3]: https://github.com/FTarkowski/tasklode/compare/v0.0.2...v0.0.3
