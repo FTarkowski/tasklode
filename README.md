@@ -102,9 +102,17 @@ irm https://raw.githubusercontent.com/FTarkowski/tasklode/main/install.ps1 | iex
 cd your-repo && tasklode
 ```
 
-On the first run, choose a task list, a folder of Markdown notes, or an empty board. Tasklode previews the setup and creates task files in a new folder. Your source files stay unchanged. Later runs open the board directly. Use `tasklode --no-open` to print the local URL and start the server without launching a browser.
+On the first run, choose a task list, a folder of Markdown notes, or an empty board. Tasklode previews the setup and creates task files in a new folder. Your source files stay unchanged. Later runs open the board at `http://tasklode.localhost:4280/`. Use `tasklode --no-open` to print the URL and start the server without launching a browser.
 
 See the [CLI guide](docs/cli.md#first-run) for scripted setup, undo, and importing into an existing board.
+
+### Run in the background
+
+Run `tasklode service install` from a configured repository to add it and start Tasklode in the background at login. The login service runs under your account and serves the [registered repositories](docs/cli.md#background-service) from one process. Add another configured repository with `tasklode service add /path/to/your-repo`.
+
+Open [tasklode.localhost:4280](http://tasklode.localhost:4280/) and choose a repository from the project name in the header. Each repository also has a direct address, such as `http://your-repo.tasklode.localhost:4280/`. Run `tasklode service status` for addresses and the log path.
+
+The installers offer to enable the service in an interactive terminal. Set `TASKLODE_AUTOSTART=1` to opt in when scripting an installation.
 
 ### Download a binary manually
 
@@ -121,6 +129,8 @@ cargo install --path crates/tasklode-cli
 ```
 
 ## Uninstall
+
+Run `tasklode service uninstall` first if you enabled start at login.
 
 - **Linux and macOS** — run `rm ~/.local/bin/tasklode`. If you installed with `TASKLODE_INSTALL_DIR`, remove the binary from that directory.
 - **Windows** — remove `%LOCALAPPDATA%\Programs\tasklode` and remove that directory's entry from your user `Path` in Environment Variables.

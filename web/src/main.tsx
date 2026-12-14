@@ -2,9 +2,39 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.tsx'
+import { getRepositories, setRepository } from './api.ts'
+import { readLocal, saveLocal } from './preferences.ts'
+import { repositoryKey, selectRepository } from './repositorySelection.ts'
+import { t } from './i18n/index.ts'
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
-)
+const root = createRoot(document.getElementById('root')!)
+
+async function start() {
+  const catalog = await getRepositories()
+  if (!catalog || catalog.pinned) {
+    root.render(<StrictMode><App /></StrictMode>)
+    return
+  }
+  if (catalog.repos.length === 0) {
+    root.render(<p className="notice" role="status">{t('app.noRepositories')}</p>)
+    return
+  }
+  const url = new URL(location.href)
+  const repo = selectRepository(catalog.repos, url.searchParams.get('repo'), readLocal(repositoryKey))
+  if (!repo) {
+    root.render(<p className="notice error" role="alert">
+      {t('app.repositoryMissing')} <a href="/">{t('app.openRepositories')}</a>
+    </p>)
+    return
+  }
+  url.searchParams.set('repo', repo.slug)
+  history.replaceState(history.state, '', url)
+  saveLocal(repositoryKey, repo.slug)
+  setRepository(repo.slug)
+  root.render(<StrictMode><App repositories={catalog.repos} repository={repo.slug} /></StrictMode>)
+}
+
+void start().catch((error: unknown) => {
+  const message = error instanceof Error ? error.message : t('app.unexpectedError')
+  root.render(<p className="notice error" role="alert">{t('app.loadRepositoriesError', { error: message })}</p>)
+})

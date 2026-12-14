@@ -2,7 +2,7 @@ use std::path::Path;
 
 use axum::{
     Json,
-    extract::{Query, State, rejection::JsonRejection},
+    extract::{Extension, Query, rejection::JsonRejection},
     http::StatusCode,
     response::{IntoResponse, Response},
 };
@@ -64,12 +64,12 @@ fn member(root: &Path, browser: &Browser) -> Result<String, WriteError> {
     Ok(id)
 }
 
-pub(super) async fn me(State(app): State<App>, Query(browser): Query<Browser>) -> Response {
+pub(super) async fn me(Extension(app): Extension<App>, Query(browser): Query<Browser>) -> Response {
     blocking(move || Json(identity(&app.root, browser.browser.as_deref())).into_response()).await
 }
 
 pub(super) async fn preferences(
-    State(app): State<App>,
+    Extension(app): Extension<App>,
     Query(browser): Query<Browser>,
 ) -> Response {
     blocking(move || {
@@ -80,7 +80,7 @@ pub(super) async fn preferences(
 }
 
 pub(super) async fn save(
-    State(app): State<App>,
+    Extension(app): Extension<App>,
     Query(browser): Query<Browser>,
     body: Result<Json<Preferences>, JsonRejection>,
 ) -> Response {

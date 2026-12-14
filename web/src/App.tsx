@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { getBoard, getBoards, getChanges, moveCard, RequestError, takeLocalCardChanges, taskActor, writeActivity } from './api.ts'
-import type { Board, BoardSummary, CardMove, Preferences } from './api.ts'
+import type { Board, BoardSummary, CardMove, Preferences, RepositoryOption } from './api.ts'
 import ActionMenu from './ActionMenu.tsx'
 import ArchiveDialog from './ArchiveDialog.tsx'
 import BoardView from './BoardView.tsx'
@@ -79,7 +79,7 @@ function pause(ms: number, signal: AbortSignal): Promise<void> {
   })
 }
 
-export default function App() {
+export default function App({ repositories, repository }: { repositories?: RepositoryOption[]; repository?: string }) {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null)
   const [preferredBoardId, setPreferredBoardId] = useState(() => new URLSearchParams(location.search).get('board'))
   const [offline, setOffline] = useState(false)
@@ -461,7 +461,26 @@ export default function App() {
         <div className="controls">
           <div className="project-header">
             <h1>Tasklode</h1>
-            {projectName && <>
+            {repositories && repository ? <>
+              <span className="project-separator" aria-hidden="true">/</span>
+              <div className="board-picker repository-picker">
+                <select
+                  aria-label={t('app.switchRepository')}
+                  title={projectName ?? repositories.find(({ slug }) => slug === repository)?.name}
+                  value={repository}
+                  onChange={(event) => {
+                    const url = withUrlParam(new URL('/', location.href).href, 'repo', event.target.value)
+                    location.assign(url)
+                  }}
+                >
+                  {repositories.map(({ slug, name }) => <option key={slug} value={slug}>
+                    {repositories.some((other) => other.slug !== slug && other.name === name)
+                      ? t('app.repositoryOption', { name, slug }) : name}
+                  </option>)}
+                </select>
+                <ChevronDownIcon />
+              </div>
+            </> : projectName && <>
               <span className="project-separator" aria-hidden="true">/</span>
               <span className="project-name" title={projectName}>{projectName}</span>
             </>}

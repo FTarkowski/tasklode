@@ -91,6 +91,114 @@ fn ids(cards: &Value) -> Vec<&str> {
 }
 
 #[test]
+fn service_commands_use_the_user_list_without_a_terminal() {
+    let temp = Repo::empty();
+    let repo = Repo::demo();
+    let command = |args: &[&str]| {
+        let mut command = temp.command(args);
+        command
+            .env("HOME", &temp.0)
+            .env("XDG_CONFIG_HOME", &temp.0)
+            .env("XDG_STATE_HOME", &temp.0)
+            .env("APPDATA", &temp.0)
+            .env("LOCALAPPDATA", &temp.0)
+            .stdin(Stdio::null());
+        command
+    };
+    let list = || {
+        serde_json::from_str::<Value>(&success(
+            command(&["service", "list", "--json"]).output().unwrap(),
+        ))
+        .unwrap()
+    };
+    let root = repo.0.to_str().unwrap();
+    assert_eq!(list(), json!([]));
+    success(
+        command(&["service", "add"])
+            .current_dir(repo.0.join(MAIN))
+            .output()
+            .unwrap(),
+    );
+    success(command(&["service", "add", root]).output().unwrap());
+    let repos = list();
+    assert_eq!(repos.as_array().unwrap().len(), 1);
+    assert_eq!(
+        repos[0]["path"],
+        repo.0.canonicalize().unwrap().to_string_lossy().as_ref()
+    );
+    let status: Value = serde_json::from_str(&success(
+        command(&["service", "status", "--json"]).output().unwrap(),
+    ))
+    .unwrap();
+    assert_eq!(status["installed"], false);
+    assert_eq!(status["port"], 4280);
+    assert_eq!(status["repositories"], repos);
+    success(command(&["service", "remove", root]).output().unwrap());
+    assert_eq!(list(), json!([]));
+}
+
+#[test]
+fn serve_all_prints_the_url_without_a_terminal_or_repository() {
+    use std::io::{BufRead, BufReader};
+    use std::net::TcpListener;
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    let temp = Repo::empty();
+    let mut command = temp.command(&["serve", "--all", "--port", "0", "--json"]);
+    command
+        .env("HOME", &temp.0)
+        .env("XDG_CONFIG_HOME", &temp.0)
+        .env("APPDATA", &temp.0)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let opener = temp.0.join("xdg-open");
+        fs::write(&opener, "#!/bin/sh\ntouch browser-opened\n").unwrap();
+        fs::set_permissions(opener, fs::Permissions::from_mode(0o700)).unwrap();
+        let path = std::env::join_paths(std::iter::once(temp.0.clone()).chain(
+            std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()),
+        ))
+        .unwrap();
+        command.env("PATH", path);
+    }
+    if let Err(error) = TcpListener::bind(("127.0.0.1", 0)) {
+        assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
+        let out = command.output().unwrap();
+        assert_eq!(out.status.code(), Some(1));
+        assert!(String::from_utf8_lossy(&out.stderr).starts_with("error: serve: "));
+        return;
+    }
+    let mut child = command.spawn().unwrap();
+    let stdout = child.stdout.take().unwrap();
+    let (send, receive) = mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = send.send(BufReader::new(stdout).lines().next());
+    });
+    let line = receive.recv_timeout(Duration::from_secs(10));
+    let _ = child.kill();
+    let output = child.wait_with_output().unwrap();
+    let line = line
+        .unwrap()
+        .unwrap_or_else(|| panic!("missing server URL: {output:?}"))
+        .unwrap();
+    let announced: Value = serde_json::from_str(&line).unwrap();
+    let port = announced["url"]
+        .as_str()
+        .unwrap()
+        .strip_prefix("http://tasklode.localhost:")
+        .unwrap()
+        .strip_suffix('/')
+        .unwrap();
+    assert!(port.parse::<u16>().is_ok_and(|port| port > 0));
+    assert!(output.stderr.is_empty(), "{output:?}");
+    assert!(!temp.0.join("browser-opened").exists());
+}
+
+#[test]
 fn selects_the_explicit_board_then_config_default_then_first_board() {
     let repo = Repo::demo();
     let config = repo.0.join(".tasklode/config.yml");
@@ -1892,7 +2000,7 @@ fn run_wizard(repo: &Repo, board: &str) -> String {
         for line in BufReader::new(stdout).lines().map_while(Result::ok) {
             output.push_str(&line);
             output.push('\n');
-            if line.starts_with("Tasklode: http://127.0.0.1:") {
+            if line.starts_with("Tasklode: http://tasklode.localhost:") {
                 break;
             }
         }
@@ -1903,10 +2011,10 @@ fn run_wizard(repo: &Repo, board: &str) -> String {
     let _ = child.wait();
     let output = result.expect("setup should print the board URL");
     assert!(
-        output
-            .lines()
-            .any(|line| line.starts_with("Tasklode: http://127.0.0.1:")
-                && line.ends_with(&format!("?board={board}"))),
+        output.lines().any(
+            |line| line.starts_with("Tasklode: http://tasklode.localhost:")
+                && line.ends_with(&format!("?board={board}"))
+        ),
         "{output}"
     );
     output

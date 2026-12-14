@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use axum::{
     Json,
-    extract::{Query, State},
+    extract::{Extension, Query},
     http::StatusCode,
     response::Response,
 };
@@ -11,7 +11,7 @@ use tasklode_core::{AgentQueue, BoardChange, Config, WriteError};
 
 use crate::{App, Move, written};
 
-pub(super) async fn boards(State(app): State<App>) -> Response {
+pub(super) async fn boards(Extension(app): Extension<App>) -> Response {
     written(
         Config::board_settings(&app.root).map(|settings| {
             Json(serde_json::json!({
@@ -33,7 +33,10 @@ pub(super) struct NewBoard {
     version: String,
 }
 
-pub(super) async fn add_board(State(app): State<App>, Json(new): Json<NewBoard>) -> Response {
+pub(super) async fn add_board(
+    Extension(app): Extension<App>,
+    Json(new): Json<NewBoard>,
+) -> Response {
     let _guard = app.writer.lock().await;
     written(
         Config::change_board(
@@ -58,7 +61,7 @@ pub(super) struct UpdateBoard {
 }
 
 pub(super) async fn update_board(
-    State(app): State<App>,
+    Extension(app): Extension<App>,
     Json(update): Json<UpdateBoard>,
 ) -> Response {
     let id = &update.id;
@@ -89,7 +92,7 @@ pub(super) struct RemoveBoard {
 }
 
 pub(super) async fn remove_board(
-    State(app): State<App>,
+    Extension(app): Extension<App>,
     Json(remove): Json<RemoveBoard>,
 ) -> Response {
     let _guard = app.writer.lock().await;
@@ -111,7 +114,10 @@ pub(super) struct NewPriority {
     animate: Option<bool>,
 }
 
-pub(super) async fn add_priority(State(app): State<App>, Json(new): Json<NewPriority>) -> Response {
+pub(super) async fn add_priority(
+    Extension(app): Extension<App>,
+    Json(new): Json<NewPriority>,
+) -> Response {
     let _guard = app.writer.lock().await;
     written(
         Config::add_priority(&app.root, &new.name, new.color.as_deref(), new.animate),
@@ -143,7 +149,7 @@ pub(super) struct PriorityId {
 }
 
 pub(super) async fn rename_priority(
-    State(app): State<App>,
+    Extension(app): Extension<App>,
     Query(priority): Query<PriorityId>,
     Json(change): Json<PriorityChange>,
 ) -> Response {
@@ -168,7 +174,7 @@ pub(super) struct Remove {
 }
 
 pub(super) async fn remove_priority(
-    State(app): State<App>,
+    Extension(app): Extension<App>,
     Query(query): Query<Remove>,
 ) -> Response {
     let _guard = app.writer.lock().await;
@@ -179,7 +185,7 @@ pub(super) async fn remove_priority(
 }
 
 pub(super) async fn move_priority(
-    State(app): State<App>,
+    Extension(app): Extension<App>,
     Query(priority): Query<PriorityId>,
     Json(movement): Json<Move>,
 ) -> Response {
@@ -197,7 +203,7 @@ pub(super) struct IdPrefix {
 }
 
 pub(super) async fn set_id_prefix(
-    State(app): State<App>,
+    Extension(app): Extension<App>,
     Json(prefix): Json<IdPrefix>,
 ) -> Response {
     let _guard = app.writer.lock().await;
@@ -218,7 +224,7 @@ pub(super) struct AgentQueueChange {
 }
 
 pub(super) async fn set_agent_queue(
-    State(app): State<App>,
+    Extension(app): Extension<App>,
     Json(change): Json<AgentQueueChange>,
 ) -> Response {
     let _guard = app.writer.lock().await;

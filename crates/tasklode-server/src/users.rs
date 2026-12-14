@@ -1,5 +1,5 @@
 use axum::Json;
-use axum::extract::{Path, Query, State};
+use axum::extract::{Extension, Path, Query};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
@@ -10,17 +10,17 @@ use tasklode_core::{
 
 use crate::{App, written};
 
-pub(super) async fn list(State(app): State<App>) -> Response {
+pub(super) async fn list(Extension(app): Extension<App>) -> Response {
     let _guard = app.writer.lock().await;
     written(list_users(&app.root).map(Json), StatusCode::OK)
 }
 
-pub(super) async fn add(State(app): State<App>, Json(new): Json<NewUser>) -> Response {
+pub(super) async fn add(Extension(app): Extension<App>, Json(new): Json<NewUser>) -> Response {
     let _guard = app.writer.lock().await;
     written(add_user(&app.root, &new), StatusCode::CREATED)
 }
 
-pub(super) async fn import_plan(State(app): State<App>) -> Result<Response, Response> {
+pub(super) async fn import_plan(Extension(app): Extension<App>) -> Result<Response, Response> {
     let result = tokio::task::spawn_blocking(move || plan_user_import(&app.root))
         .await
         .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response())?;
@@ -28,7 +28,7 @@ pub(super) async fn import_plan(State(app): State<App>) -> Result<Response, Resp
 }
 
 pub(super) async fn import(
-    State(app): State<App>,
+    Extension(app): Extension<App>,
     Json(selected): Json<Vec<UserImportSelection>>,
 ) -> Result<Response, Response> {
     let guard = app.writer.lock_owned().await;
@@ -55,7 +55,7 @@ pub(super) struct Rename {
 }
 
 pub(super) async fn update(
-    State(app): State<App>,
+    Extension(app): Extension<App>,
     Path(id): Path<String>,
     Json(change): Json<Change>,
 ) -> Response {
@@ -76,7 +76,7 @@ pub(super) struct Remove {
 }
 
 pub(super) async fn remove(
-    State(app): State<App>,
+    Extension(app): Extension<App>,
     Path(id): Path<String>,
     Query(query): Query<Remove>,
 ) -> Response {

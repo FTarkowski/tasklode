@@ -122,6 +122,16 @@ main() {
             printf '%s\n' 'Add this line to your shell profile:' "  export PATH='$quoted':\"\$PATH\"" >&2
             ;;
     esac
+    autostart=${TASKLODE_AUTOSTART:-}
+    if [ "$autostart" != 1 ] && [ -t 1 ] && ( : </dev/tty ) 2>/dev/null; then
+        printf 'Start Tasklode at login? [y/N] ' >/dev/tty
+        if IFS= read -r answer </dev/tty; then
+            case "$answer" in [yY]|[yY][eE][sS]) autostart=1 ;; esac
+        fi
+    fi
+    if [ "$autostart" = 1 ]; then
+        "$install_dir/tasklode" service install
+    fi
     printf '%s\n' 'Next: cd your-repo && tasklode'
     quoted=$(printf '%s' "$install_dir/tasklode" | sed "s/'/'\\\\''/g")
     printf "Uninstall: rm '%s'\n" "$quoted"

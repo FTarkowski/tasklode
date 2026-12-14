@@ -12,6 +12,7 @@ mod init;
 mod notes;
 mod preferences;
 mod priorities;
+pub mod repositories;
 mod settings;
 mod setup;
 mod tasks;

@@ -2,6 +2,7 @@
 
 mod git;
 mod profile;
+mod routing;
 mod settings;
 mod users;
 
@@ -14,8 +15,8 @@ use std::time::Duration;
 use axum::Json;
 use axum::Router;
 use axum::extract::rejection::JsonRejection;
-use axum::extract::{Path, Query, Request, State};
-use axum::http::{HeaderValue, Method, StatusCode, Uri, header};
+use axum::extract::{Extension, Path, Query, Request};
+use axum::http::{HeaderValue, StatusCode, Uri, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, patch, post, put};
@@ -26,6 +27,8 @@ use tasklode_core::{
     TaskPatch, WriteError, board_fingerprint,
 };
 use tokio::sync::Mutex;
+
+pub use crate::routing::Repositories;
 
 #[derive(Embed)]
 #[folder = "../../web/dist"]
@@ -43,16 +46,15 @@ const CONTENT_SECURITY_POLICY: &str = concat!(
 #[derive(Clone)]
 struct App {
     root: Arc<PathBuf>,
-    port: u16,
     /// `--read-only`: every change is refused.
     read_only: bool,
     /// One write at a time: every change re-reads the file it edits.
     writer: Arc<Mutex<()>>,
 }
 
-/// Serve the repository at `root` on `127.0.0.1:port` until the process stops.
+/// Serve local repositories on `127.0.0.1:port` until the process stops.
 pub async fn serve(
-    root: PathBuf,
+    repos: Repositories,
     port: u16,
     read_only: bool,
     on_listen: impl FnOnce(u16) -> std::io::Result<()>,
@@ -60,16 +62,15 @@ pub async fn serve(
     let listener = tokio::net::TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], port))).await?;
     let port = listener.local_addr()?.port();
     on_listen(port)?;
-    axum::serve(listener, router(root, port, read_only)).await
+    axum::serve(listener, repository_router(repos, port, read_only)).await
 }
 
+#[cfg(test)]
 fn router(root: PathBuf, port: u16, read_only: bool) -> Router {
-    let app = App {
-        root: Arc::new(root),
-        port,
-        read_only,
-        writer: Arc::default(),
-    };
+    repository_router(Repositories::Single(Arc::new(root)), port, read_only)
+}
+
+fn repository_router(repos: Repositories, port: u16, read_only: bool) -> Router {
     Router::new()
         .route("/api/me", get(profile::me))
         .route(
@@ -131,9 +132,11 @@ fn router(root: PathBuf, port: u16, read_only: bool) -> Router {
         .route("/api/statuses/{id}/move", post(move_status))
         .route("/api/boards/{id}/move", post(move_card))
         .fallback(asset)
-        .layer(middleware::from_fn_with_state(app.clone(), local_host_only))
+        .layer(middleware::from_fn_with_state(
+            routing::Access::new(repos, port, read_only),
+            routing::local_host_only,
+        ))
         .layer(middleware::from_fn(security_headers))
-        .with_state(app)
 }
 
 async fn security_headers(req: Request, next: Next) -> Response {
@@ -150,39 +153,6 @@ async fn security_headers(req: Request, next: Next) -> Response {
     response
 }
 
-/// Refuse requests whose `Host` is not this server, so a web page cannot reach
-/// the API through a DNS name pointed at 127.0.0.1 (DNS rebinding). Changes
-/// also need an `Origin` of this server, so other sites cannot send them.
-async fn local_host_only(State(app): State<App>, req: Request, next: Next) -> Response {
-    if let Err(refused) = check_origin(&req, app.port) {
-        return (StatusCode::FORBIDDEN, refused).into_response();
-    }
-    if app.read_only && ![Method::GET, Method::HEAD].contains(req.method()) {
-        return (
-            StatusCode::FORBIDDEN,
-            "the board is read-only (tasklode serve --read-only)",
-        )
-            .into_response();
-    }
-    next.run(req).await
-}
-
-fn check_origin(req: &Request, port: u16) -> Result<(), &'static str> {
-    let header = |name| req.headers().get(name).and_then(|h| h.to_str().ok());
-    let hosts = [format!("127.0.0.1:{port}"), format!("localhost:{port}")];
-    if !header(header::HOST).is_some_and(|h| hosts.iter().any(|a| a == h)) {
-        return Err("unexpected Host header");
-    }
-    let reads = [Method::GET, Method::HEAD].contains(req.method());
-    let origin_ok = header(header::ORIGIN)
-        .and_then(|o| o.strip_prefix("http://"))
-        .is_some_and(|o| hosts.iter().any(|a| a == o));
-    if !reads && !origin_ok {
-        return Err("changes must come from the Tasklode page");
-    }
-    Ok(())
-}
-
 // Config is read on every request, so edits on disk show up after a reload.
 fn config(app: &App) -> Result<Config, Response> {
     Config::load(&app.root).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e).into_response())
@@ -194,7 +164,7 @@ struct BoardList {
     boards: Vec<BoardDef>,
 }
 
-async fn boards(State(app): State<App>) -> Result<Json<BoardList>, Response> {
+async fn boards(Extension(app): Extension<App>) -> Result<Json<BoardList>, Response> {
     let config = config(&app)?;
     let project_name =
         tokio::task::spawn_blocking(move || git::project_name(&app.root, config.name))
@@ -212,7 +182,7 @@ struct Changes {
 }
 
 async fn changes(
-    State(app): State<App>,
+    Extension(app): Extension<App>,
     Query(query): Query<Changes>,
 ) -> Result<Response, Response> {
     let scan = || {
@@ -249,7 +219,10 @@ async fn changes(
         .into_response())
 }
 
-async fn board(State(app): State<App>, Path(id): Path<String>) -> Result<Response, Response> {
+async fn board(
+    Extension(app): Extension<App>,
+    Path(id): Path<String>,
+) -> Result<Response, Response> {
     let board = config(&app)?.load_board(&app.root, &id);
     Ok(match board {
         Some(board) => {
@@ -274,7 +247,7 @@ fn include_card_dates(json: &mut serde_json::Value, cards: Vec<Card>) {
 }
 
 async fn archived_cards(
-    State(app): State<App>,
+    Extension(app): Extension<App>,
     Path(id): Path<String>,
 ) -> Result<Json<serde_json::Value>, Response> {
     config(&app)?
@@ -307,7 +280,7 @@ fn written(result: Result<impl IntoResponse, WriteError>, ok: StatusCode) -> Res
     (status, e.to_string()).into_response()
 }
 
-async fn about(State(app): State<App>) -> Json<serde_json::Value> {
+async fn about(Extension(app): Extension<App>) -> Json<serde_json::Value> {
     Json(serde_json::json!({
         "version": env!("CARGO_PKG_VERSION"),
         "path": app.root.canonicalize().unwrap_or_else(|_| app.root.as_ref().clone()).display().to_string(),
@@ -327,7 +300,7 @@ fn task_config(app: &App, actor: &Actor) -> Result<Config, WriteError> {
         .with_actor(&app.root, actor.id.as_deref())
 }
 
-async fn git_status(State(app): State<App>) -> Result<Response, Response> {
+async fn git_status(Extension(app): Extension<App>) -> Result<Response, Response> {
     let result = tokio::task::spawn_blocking(move || git::status(&app.root))
         .await
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response())?;
@@ -341,7 +314,7 @@ struct CommitMessage {
 }
 
 async fn git_commit(
-    State(app): State<App>,
+    Extension(app): Extension<App>,
     Json(commit): Json<CommitMessage>,
 ) -> Result<Response, Response> {
     let guard = app.writer.lock_owned().await;
@@ -355,7 +328,7 @@ async fn git_commit(
 }
 
 async fn update_status(
-    State(app): State<App>,
+    Extension(app): Extension<App>,
     Path(id): Path<String>,
     Json(patch): Json<StatusPatch>,
 ) -> Response {
@@ -372,7 +345,7 @@ struct NewArea {
     name: String,
 }
 
-async fn add_area(State(app): State<App>, Json(new): Json<NewArea>) -> Response {
+async fn add_area(Extension(app): Extension<App>, Json(new): Json<NewArea>) -> Response {
     let _guard = app.writer.lock().await;
     written(
         Config::add_area(&app.root, &new.name).map(Json),
@@ -394,7 +367,7 @@ fn required_area_replacement<'de, D: serde::Deserializer<'de>>(
     Option::<String>::deserialize(value)
 }
 
-async fn change_area(State(app): State<App>, Json(change): Json<AreaChange>) -> Response {
+async fn change_area(Extension(app): Extension<App>, Json(change): Json<AreaChange>) -> Response {
     let _guard = app.writer.lock().await;
     written(
         Config::change_area(&app.root, &change.name, change.replacement.as_deref()).map(Json),
@@ -402,12 +375,12 @@ async fn change_area(State(app): State<App>, Json(change): Json<AreaChange>) -> 
     )
 }
 
-async fn add_status(State(app): State<App>, Json(new): Json<NewStatus>) -> Response {
+async fn add_status(Extension(app): Extension<App>, Json(new): Json<NewStatus>) -> Response {
     let _guard = app.writer.lock().await;
     written(Config::add_status(&app.root, &new), StatusCode::CREATED)
 }
 
-async fn delete_status(State(app): State<App>, Path(id): Path<String>) -> Response {
+async fn delete_status(Extension(app): Extension<App>, Path(id): Path<String>) -> Response {
     let _guard = app.writer.lock().await;
     written(
         Config::delete_status(&app.root, &id),
@@ -421,7 +394,7 @@ struct Move {
 }
 
 async fn move_status(
-    State(app): State<App>,
+    Extension(app): Extension<App>,
     Path(id): Path<String>,
     Json(m): Json<Move>,
 ) -> Response {
@@ -442,7 +415,7 @@ struct MoveCard {
 }
 
 async fn move_card(
-    State(app): State<App>,
+    Extension(app): Extension<App>,
     Path(board): Path<String>,
     Query(actor): Query<Actor>,
     Json(m): Json<MoveCard>,
@@ -460,7 +433,7 @@ async fn move_card(
 }
 
 async fn create_task(
-    State(app): State<App>,
+    Extension(app): Extension<App>,
     Path(board): Path<String>,
     Query(actor): Query<Actor>,
     Json(task): Json<NewTask>,
@@ -480,7 +453,7 @@ struct CopyTask {
 }
 
 async fn copy_task(
-    State(app): State<App>,
+    Extension(app): Extension<App>,
     Path((board, id)): Path<(String, String)>,
     Query(actor): Query<Actor>,
     Json(task): Json<CopyTask>,
@@ -492,7 +465,7 @@ async fn copy_task(
 }
 
 async fn task_details(
-    State(app): State<App>,
+    Extension(app): Extension<App>,
     Path((board, id)): Path<(String, String)>,
 ) -> Result<Response, Response> {
     let result = config(&app)?.task_details(&app.root, &board, &id).map(Json);
@@ -500,7 +473,7 @@ async fn task_details(
 }
 
 async fn edit_task(
-    State(app): State<App>,
+    Extension(app): Extension<App>,
     Path((board, id)): Path<(String, String)>,
     Query(actor): Query<Actor>,
     patch: Result<Json<TaskPatch>, JsonRejection>,
@@ -519,7 +492,7 @@ async fn edit_task(
 }
 
 async fn add_note(
-    State(app): State<App>,
+    Extension(app): Extension<App>,
     Path((board, id)): Path<(String, String)>,
     Query(actor): Query<Actor>,
     Json(note): Json<NewNote>,
@@ -534,7 +507,7 @@ async fn add_note(
 }
 
 async fn archive_column(
-    State(app): State<App>,
+    Extension(app): Extension<App>,
     Path((board, status)): Path<(String, String)>,
     Query(actor): Query<Actor>,
 ) -> Response {
@@ -547,7 +520,7 @@ async fn archive_column(
 }
 
 async fn archive_task(
-    State(app): State<App>,
+    Extension(app): Extension<App>,
     Path((board, id)): Path<(String, String)>,
     Query(actor): Query<Actor>,
 ) -> Result<Response, Response> {
@@ -558,7 +531,7 @@ async fn archive_task(
 }
 
 async fn restore_task(
-    State(app): State<App>,
+    Extension(app): Extension<App>,
     Path((board, id)): Path<(String, String)>,
     Query(actor): Query<Actor>,
 ) -> Result<Response, Response> {
@@ -569,7 +542,7 @@ async fn restore_task(
 }
 
 async fn open_task(
-    State(app): State<App>,
+    Extension(app): Extension<App>,
     Path((board, id)): Path<(String, String)>,
 ) -> Result<Response, Response> {
     let result = config(&app)?
@@ -687,6 +660,7 @@ async fn asset(uri: Uri) -> Response {
 mod tests {
     use super::*;
     use axum::body::{Body, to_bytes};
+    use axum::http::Method;
     use tower::ServiceExt;
 
     async fn get(path: &str, host: &str) -> (StatusCode, String) {
@@ -822,9 +796,9 @@ mod tests {
             .status()
     }
 
-    fn patch(origin: Option<&str>, content_type: &str, body: &str) -> Request {
+    fn patch(host: &str, origin: Option<&str>, content_type: &str, body: &str) -> Request {
         let mut req = Request::patch("/api/statuses/todo")
-            .header(header::HOST, "127.0.0.1:4280")
+            .header(header::HOST, host)
             .header(header::CONTENT_TYPE, content_type);
         if let Some(origin) = origin {
             req = req.header(header::ORIGIN, origin);
@@ -844,6 +818,7 @@ mod tests {
         for (origin, content_type, expected) in [
             (None, json, StatusCode::FORBIDDEN),
             (Some("http://evil.example"), json, StatusCode::FORBIDDEN),
+            (Some("http://localhost:4280"), json, StatusCode::FORBIDDEN),
             (
                 Some("http://127.0.0.1:4280"),
                 "text/plain",
@@ -851,7 +826,11 @@ mod tests {
             ),
         ] {
             assert_eq!(
-                send(dir.clone(), patch(origin, content_type, body)).await,
+                send(
+                    dir.clone(),
+                    patch("127.0.0.1:4280", origin, content_type, body)
+                )
+                .await,
                 expected
             );
         }
@@ -860,16 +839,178 @@ mod tests {
             "statuses: [todo, done]\nboards: []\n"
         );
 
-        let ok = patch(Some("http://localhost:4280"), json, body);
+        let ok = patch("localhost:4280", Some("http://localhost:4280"), json, body);
         assert_eq!(send(dir.clone(), ok).await, StatusCode::NO_CONTENT);
         assert!(
             std::fs::read_to_string(&config)
                 .unwrap()
                 .contains("name: To do\n")
         );
-        let bad = patch(Some("http://localhost:4280"), json, r#"{"color": "teal"}"#);
+        let bad = patch(
+            "localhost:4280",
+            Some("http://localhost:4280"),
+            json,
+            r#"{"color": "teal"}"#,
+        );
         assert_eq!(send(dir.clone(), bad).await, StatusCode::BAD_REQUEST);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn routes_registered_repositories_and_guards_their_writes() {
+        use tasklode_core::repositories;
+
+        let dir = std::env::temp_dir().join(format!("tasklode-routing-{}", std::process::id()));
+        let list = dir.join("config/repos.json");
+        let first = dir.join("first");
+        let second = dir.join("second");
+        let app = repository_router(Repositories::All(list.clone()), 4280, false);
+        let send = |req| app.clone().oneshot(req);
+        let read = |path, host, repo| {
+            let mut req = Request::get(path).header(header::HOST, host);
+            if let Some(repo) = repo {
+                req = req.header("x-tasklode-repository", repo);
+            }
+            req.body(Body::empty()).unwrap()
+        };
+        let response = send(read("/api/repositories", "tasklode.localhost:4280", None))
+            .await
+            .unwrap();
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&body).unwrap(),
+            serde_json::json!({"repos":[],"pinned":null})
+        );
+
+        let before = "statuses: [todo, done]\nboards: []\n";
+        for root in [&first, &second] {
+            std::fs::create_dir_all(root.join(".tasklode")).unwrap();
+            std::fs::write(root.join(".tasklode/config.yml"), before).unwrap();
+            repositories::add(&list, root).unwrap();
+        }
+        let response = send(read(
+            "/api/repositories",
+            "second.tasklode.localhost:4280",
+            None,
+        ))
+        .await
+        .unwrap();
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&body).unwrap(),
+            serde_json::json!({"repos":[],"pinned":"second"})
+        );
+        let probe = Request::head("/api/repositories")
+            .header(header::HOST, "tasklode.localhost:4280")
+            .body(Body::empty())
+            .unwrap();
+        assert_eq!(
+            send(probe).await.unwrap().headers()["x-tasklode-service"],
+            "all"
+        );
+
+        for (host, repo, root) in [
+            ("tasklode.localhost:4280", None, &first),
+            ("tasklode.localhost:4280", Some("second"), &second),
+            ("SECOND.tasklode.localhost:4280", None, &second),
+            ("other.localhost:4280", None, &first),
+        ] {
+            let response = send(read("/api/about", host, repo)).await.unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+            let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+            let data = serde_json::from_slice::<serde_json::Value>(&body).unwrap();
+            assert_eq!(
+                data["path"],
+                root.canonicalize().unwrap().to_string_lossy().as_ref()
+            );
+        }
+        for host in [
+            "tasklode.localhost.example:4280",
+            "evil.example:4280",
+            "localhost:4281",
+            "localhost",
+            ".localhost:4280",
+            "foo..localhost:4280",
+            "user@localhost:4280",
+        ] {
+            assert_eq!(
+                send(read("/api/about", host, None)).await.unwrap().status(),
+                StatusCode::FORBIDDEN,
+                "{host}"
+            );
+        }
+        let mut duplicate = read("/api/about", "localhost:4280", None);
+        duplicate
+            .headers_mut()
+            .append(header::HOST, HeaderValue::from_static("evil.example:4280"));
+        assert_eq!(
+            send(duplicate).await.unwrap().status(),
+            StatusCode::FORBIDDEN
+        );
+        assert_eq!(
+            send(read(
+                "/api/about",
+                "first.tasklode.localhost:4280",
+                Some("second")
+            ))
+            .await
+            .unwrap()
+            .status(),
+            StatusCode::FORBIDDEN
+        );
+        assert_eq!(
+            send(read("/", "missing.tasklode.localhost:4280", None))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+
+        for (origin, content_type, status) in [
+            (
+                "http://first.tasklode.localhost:4280",
+                "application/json",
+                StatusCode::FORBIDDEN,
+            ),
+            (
+                "http://second.tasklode.localhost:4280",
+                "text/plain",
+                StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            ),
+            (
+                "http://second.tasklode.localhost:4280",
+                "application/json",
+                StatusCode::NO_CONTENT,
+            ),
+        ] {
+            let req = patch(
+                "second.tasklode.localhost:4280",
+                Some(origin),
+                content_type,
+                r#"{"name":"Waiting"}"#,
+            );
+            assert_eq!(send(req).await.unwrap().status(), status);
+        }
+        let first_config = first.join(".tasklode/config.yml");
+        assert_eq!(std::fs::read_to_string(first_config).unwrap(), before);
+        assert!(
+            std::fs::read_to_string(second.join(".tasklode/config.yml"))
+                .unwrap()
+                .contains("Waiting")
+        );
+        repositories::remove(&list, &second).unwrap();
+        assert_eq!(
+            send(read(
+                "/api/about",
+                "tasklode.localhost:4280",
+                Some("second")
+            ))
+            .await
+            .unwrap()
+            .status(),
+            StatusCode::NOT_FOUND
+        );
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     fn write(method: Method, path: &str, body: &str) -> Request {

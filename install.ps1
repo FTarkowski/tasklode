@@ -86,6 +86,16 @@
             $env:Path = "$installDir;$env:Path"
         }
         Write-Output "Installed Tasklode $tag in $installDir"
+        $autostart = $env:TASKLODE_AUTOSTART -ceq '1'
+        if (-not $autostart -and $Host.Name -eq 'ConsoleHost' -and [Environment]::UserInteractive -and
+            -not [Console]::IsInputRedirected -and -not [Console]::IsOutputRedirected -and
+            -not ([Environment]::GetCommandLineArgs() -match '^[-/]noni')) {
+            $autostart = (Read-Host 'Start Tasklode at login? [y/N]') -match '^y(es)?$'
+        }
+        if ($autostart) {
+            & $destination service install
+            if ($LASTEXITCODE -ne 0) { throw 'Could not install the Tasklode login service.' }
+        }
         Write-Output 'Next: cd your-repo; tasklode'
         Write-Output "Uninstall: remove $installDir and remove its entry from your user Path."
     } finally {

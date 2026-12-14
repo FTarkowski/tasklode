@@ -1,6 +1,6 @@
 # Tasklode CLI
 
-Run `tasklode` from your repository root to open the board or start the setup wizard. Run other board commands in a Tasklode repository or pass `--root`. The CLI reads and writes the same Markdown files as the local web board. `self-update` runs from any directory.
+Run `tasklode` from your repository root to open the board or start the setup wizard. Run other board commands in a Tasklode repository or pass `--root`. The CLI reads and writes the same Markdown files as the local web board. `self-update`, `service`, and `serve --all` can run from any directory.
 
 ## Global options
 
@@ -8,7 +8,7 @@ Run `tasklode` from your repository root to open the board or start the setup wi
 |---|---|
 | `--root <dir>` | Walk up from the current directory and use the first directory containing `.tasklode/`. `init`, `setup`, and bare `tasklode` default to the current directory. |
 | `--board <id>` | Select a board explicitly. If omitted, use `default_board` from `config.yml` or the first listed board when that setting is absent or points to a missing board. With `init`, pass a folder instead. `adopt` selects its board by the folder argument. `validate` and `serve` use all boards. |
-| `--no-open` | Skip launching a browser with bare `tasklode` or `setup`. |
+| `--no-open` | Skip launching a browser with bare `tasklode`, `setup`, or `serve --all`. |
 | `--json` | Print one JSON value to stdout. Diagnostics go to stderr. |
 | `--as @user` | Attribute a writing command to an ID from `users.yml`. When a task changes, the CLI records `updated_by` alongside `updated`. It also uses the ID as the note author. |
 
@@ -55,7 +55,13 @@ The [personal display and interaction preferences](task-format.md#8-preferencesi
 | `config done-statuses [STATUS...]` | Replace the list of columns skipped by `next`. Supply configured status IDs, for example `tasklode config done-statuses done cancelled`. Pass no IDs to clear the list. |
 | `validate` | Check every configured board, including archived tasks. Skip ordinary notes. Report invalid tasks, duplicate IDs across boards, unknown assignees and unknown priorities. Prints `ok: N tasks in M boards` on success. Validation is read-only. |
 | `self-update [--check] [--version TAG]` | Check for or install a published release for the running binary's target. See [Update Tasklode](#update-tasklode). |
-| `serve` | Open the local board at `http://127.0.0.1:4280/`. Set `--port N` to change the port, `--port 0` for a free port, or `--read-only` to refuse edits through the server. With no repository discovered, the server uses the current directory. |
+| `serve [--all]` | Start the local board server and print its URL, `http://tasklode.localhost:4280/` by default. Set `--port N` to change the port, `--port 0` for a free port, or `--read-only` to refuse edits through the server. With no repository discovered, single-repository serving uses the current directory. `--all` serves the registered repositories and opens the browser in an interactive terminal unless `--no-open` is set. |
+| `service add [PATH]` | Register a configured repository. Omit the path to discover it from the current directory. Adding the same repository again leaves the list as it was. |
+| `service remove [PATH]` | Remove a repository from the list. Omit the path to discover it from the current directory. |
+| `service list` | Show repository paths and their direct addresses on the default port. |
+| `service install` | Register and start the current user's login service. Also register the current repository when it has a Tasklode config. |
+| `service uninstall` | Stop and unregister the login service. Keep the repository list. |
+| `service status` | Show login registration, whether the multi-repository server responds on port 4280, the log path, and the repository list. |
 
 For `new` and `edit`, pass `--body TEXT` for inline Markdown or `--body-file PATH` for a UTF-8 file. Use `--body-file -` to read stdin. An empty `--body ''` clears the body on edit.
 
@@ -78,6 +84,18 @@ For a collection file such as `docs/TODO.yml`, the wizard previews the task coun
 The wizard prints the URL after setup and runs the local server. It launches a browser when the input and output are attached to a terminal. To accept the highest-ranked candidate and the defaults with no prompts, run `tasklode setup --yes`. With no terminal and without `--yes`, setup prints the candidates and the command to continue, then exits with code 1.
 
 Run `tasklode setup --undo` from the same directory or pass the same `--root`. Undo reads `.tasklode/setup-manifest.json`, removes the task files and empty folders created during setup, and restores the previous config or removes the new one. It refuses to discard edits to recorded files unless you pass `--force`. Files added since setup are left in place, along with any folders that still contain them.
+
+## Background service
+
+`tasklode service install` registers `tasklode serve --all --no-open` using a systemd user unit on Linux, a LaunchAgent on macOS, or a per-user Scheduled Task on Windows. The service uses port 4280 and binds only to `127.0.0.1`. Installation requires a logged-in user session with the platform's service manager. Use `tasklode serve --all --no-open` to run the same server in the foreground without registering it.
+
+When the multi-repository server is already on port 4280, single-repository startup picks a free port by default. An explicit `--port` still uses the given value.
+
+The user-level list is stored in `$XDG_CONFIG_HOME/tasklode/repos.json` on Linux (defaults to `~/.config/tasklode/repos.json`), `~/Library/Application Support/tasklode/repos.json` on macOS, or `%APPDATA%\tasklode\repos.json` on Windows. Add and remove repositories while the server is running. Reload an open page to refresh the switcher. Each board uses the configuration and Git working copy of its repository.
+
+At `http://tasklode.localhost:4280/`, choose a repository in the header. The browser remembers the choice. A registered repository also opens directly at `http://<slug>.tasklode.localhost:4280/`. Slugs come from folder names, with numeric suffixes for collisions. Removed addresses stay unassigned to keep old links from opening the wrong repository. Run `tasklode service list` for the assigned addresses.
+
+The service writes `service.log` under `$XDG_STATE_HOME/tasklode/` (defaults to `~/.local/state/tasklode/`) on Linux, `~/Library/Logs/tasklode/` on macOS, or `%LOCALAPPDATA%\tasklode\Logs\` on Windows. The install scripts default to leaving start at login disabled. Set `TASKLODE_AUTOSTART=1` to enable it in an unattended install.
 
 ## Update Tasklode
 
