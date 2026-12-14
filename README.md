@@ -35,7 +35,7 @@ flowchart TB
 
 - **Plain files.** One `.md` file per task with YAML frontmatter. Readable and editable in any editor; no database, nothing hidden.
 - **Writes that keep your text.** Changing a field rewrites only that line; comments, key order and unknown fields stay. Writes are atomic and refuse to overwrite a file that changed on disk.
-- **A board for people.** Drag and drop, Board and Table views, a filter (`assignee:@anna priority:high`), a task editor with Markdown, live reload when files change outside the browser.
+- **A board for people.** Drag and drop, a Board with View and per-column sorting, a sortable Table, a filter (`assignee:@anna priority:high`), a task editor with Markdown, live reload when files change outside the browser.
 - **A CLI for agents.** `--json` and `--fields` for compact output, `next` for the next task to take, `--as @agent` to record who changed it, clear exit codes. A ready-made [skill](docs/skills/tasklode/SKILL.md) tells an agent how to work with the board.
 - **Fewer tokens.** An agent reads the one task it needs instead of the whole backlog.
 - **Git built in.** A status panel shows changed board files and commits only `.tasklode/`. Each person's settings are a file in the repository, so they follow you to every machine.

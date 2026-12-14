@@ -289,6 +289,8 @@ pub struct Card {
     pub rank: Option<String>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub has_handoff: bool,
+    #[serde(skip)]
+    pub created: String,
     pub updated: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub updated_by: Option<String>,
@@ -665,14 +667,10 @@ impl Config {
 
     pub(crate) fn card(&self, path: String, text: &str) -> Result<Card, String> {
         let file = TaskFile::parse(text).map_err(|e| e.to_string())?;
-        self.card_with_created(path, &file).map(|(card, _)| card)
+        self.card_from_file(path, &file)
     }
 
-    pub(crate) fn card_with_created(
-        &self,
-        path: String,
-        file: &TaskFile,
-    ) -> Result<(Card, String), String> {
+    pub(crate) fn card_from_file(&self, path: String, file: &TaskFile) -> Result<Card, String> {
         let docs = Yaml::load_from_str(file.frontmatter()).map_err(|e| e.to_string())?;
         let doc = docs
             .first()
@@ -705,10 +703,7 @@ impl Config {
             Ok(docs) => docs
                 .first()
                 .filter(|doc| is_task(doc))
-                .map(|doc| {
-                    self.card_from_yaml(path, doc, text, file.body())
-                        .map(|(card, _)| card)
-                })
+                .map(|doc| self.card_from_yaml(path, doc, text, file.body()))
                 .transpose(),
             Err(error) if declares_task_in_broken_yaml(file.frontmatter()) => {
                 Err(error.to_string())
@@ -723,7 +718,7 @@ impl Config {
         doc: &Yaml,
         text: &str,
         body: &str,
-    ) -> Result<(Card, String), String> {
+    ) -> Result<Card, String> {
         let required = |key: &str| text_of(doc, key).ok_or(format!("missing `{key}`"));
         let status = required(&self.fields.status)?;
         if !self.statuses.iter().any(|s| s.id == status) {
@@ -734,7 +729,7 @@ impl Config {
             None => Ok(Vec::new()),
             Some(v) => strings(Some(v)).ok_or(format!("`{key}` must be a list of strings")),
         };
-        let card = Card {
+        Ok(Card {
             path,
             id: required("id")?,
             title: required(&self.fields.title)?,
@@ -746,12 +741,12 @@ impl Config {
             due: text_of(doc, &self.fields.due),
             rank: text_of(doc, "rank"),
             has_handoff: crate::notes::has_handoff(body),
+            created,
             updated: text_of(doc, "updated"),
             updated_by: text_of(doc, "updated_by"),
             version: version(text.as_bytes()),
             archived: text_of(doc, "archived").as_deref() == Some("true"),
-        };
-        Ok((card, created))
+        })
     }
 }
 

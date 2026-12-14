@@ -101,9 +101,12 @@ export function useBoardDrag({ cards, disabled, onDragChange, onDrop }: {
     if (current !== next) next.focus({ preventScroll: true })
   }, [cards])
 
-  function describe(position: CardPosition, column?: HTMLElement) {
-    const name = (column ?? lists().find((list) => list.dataset.dropColumn === position.status))?.dataset.columnName
-    return t('drag.position', { position: position.index + 1, column: name ?? position.status })
+  function describe(position: CardPosition, drop = false) {
+    const column = lists().find((list) => list.dataset.dropColumn === position.status)
+    const name = column?.dataset.columnName ?? position.status
+    return drop && column?.dataset.sorted === 'true'
+      ? t('drag.sortedColumn', { column: name })
+      : t('drag.position', { position: position.index + 1, column: name })
   }
 
   function project(position: CardPosition | null) {
@@ -112,7 +115,7 @@ export function useBoardDrag({ cards, disabled, onDragChange, onDrop }: {
 
     active.current = { ...drag, position }
     setPreview(active.current)
-    setAnnouncement(position ? t('drag.moved', { id: drag.id, position: describe(position) }) : t('drag.outside', { id: drag.id }))
+    setAnnouncement(position ? t('drag.moved', { id: drag.id, position: describe(position, true) }) : t('drag.outside', { id: drag.id }))
   }
 
   function updatePointer(point: Point) {
@@ -156,7 +159,7 @@ export function useBoardDrag({ cards, disabled, onDragChange, onDrop }: {
     const status = column?.dataset.dropColumn
     if (status === undefined) return
 
-    const count = column.children.length - 1 - Number(status === origin.status)
+    const count = column.querySelectorAll('[data-task-slot]').length - Number(status === origin.status)
     const index = Math.max(0, Math.min(count, position.index + Number(key === 'ArrowDown') - Number(key === 'ArrowUp')))
     if (status === position.status && index === position.index) return
 
@@ -193,7 +196,7 @@ export function useBoardDrag({ cards, disabled, onDragChange, onDrop }: {
       setAnnouncement(t('drag.cancelled', { id: source.id, position: describe(drag.origin) }))
     } else if (onDrop(drag.id, drag.origin, position)) {
       if (drag.keyboard) focusAfterMove.current = { id: drag.id, status: position.status }
-      setAnnouncement(t('drag.dropped', { id: source.id, position: describe(position) }))
+      setAnnouncement(t('drag.dropped', { id: source.id, position: describe(position, true) }))
     } else {
       setAnnouncement(t('drag.stayed', { id: source.id, position: describe(drag.origin) }))
     }

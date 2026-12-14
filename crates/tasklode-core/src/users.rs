@@ -433,8 +433,8 @@ impl Config {
             let original = read_settings(&task_path)?;
             let mut file =
                 TaskFile::parse(&original).map_err(|e| settings_error(&task_path, &e))?;
-            let (current, _) = self
-                .card_with_created(card.path, &file)
+            let current = self
+                .card_from_file(card.path, &file)
                 .map_err(|_| WriteError::Conflict(task_path.clone()))?;
             if current.id != card.id || current.assignees != card.assignees {
                 return Err(WriteError::Conflict(task_path));

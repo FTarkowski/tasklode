@@ -1,5 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react'
 import type { Preferences } from './api.ts'
+import BoardSortSelect from './BoardSortSelect.tsx'
+import type { BoardSort } from './boardSort.ts'
 import MarkPicker from './MarkPicker.tsx'
 import PriorityMark from './PriorityMark.tsx'
 import StatusMark from './StatusMark.tsx'
@@ -18,7 +20,7 @@ function fieldMark(field: string, label: string) {
 }
 
 export default function ViewOptions({
-  view, cardFields, tableOrder, hiddenFields, idDisplay, sort, disabled, error, onRetry, onChange, onToggleTableField, onSortChange,
+  view, cardFields, tableOrder, hiddenFields, idDisplay, sort, boardSort, disabled, error, onRetry, onChange, onToggleTableField, onSortChange, onBoardSortChange,
 }: {
   view: View
   cardFields: CardField[]
@@ -26,12 +28,14 @@ export default function ViewOptions({
   hiddenFields: string[]
   idDisplay?: TaskIdDisplay
   sort: TableSort
+  boardSort: BoardSort
   disabled: boolean
   error: string
   onRetry: () => void
   onChange: (patch: Preferences) => void
   onToggleTableField: (field: TableField) => void
   onSortChange: (sort: TableSort) => void
+  onBoardSortChange: (sort: BoardSort) => void
 }) {
   const panelId = useId()
   const headingId = useId()
@@ -113,6 +117,8 @@ export default function ViewOptions({
             <option value="full">{t('view.taskIdFull')}</option>
           </select>
         </label>
+        {view === 'board' && <BoardSortSelect value={boardSort} disabled={disabled}
+          onChange={(sort) => onBoardSortChange(sort ?? 'manual')} />}
         {view === 'table' && (
           <div className="view-sort">
             {t('view.sortBy')}

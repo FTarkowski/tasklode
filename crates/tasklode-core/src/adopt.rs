@@ -225,8 +225,8 @@ impl Config {
                     file.frontmatter = insert_fields(file.frontmatter(), &fields, file.eol())
                         .map_err(|error| WriteError::Invalid(error.to_string()))?;
                 }
-                let (card, _) = self
-                    .card_with_created(path.clone(), &file)
+                let card = self
+                    .card_from_file(path.clone(), &file)
                     .map_err(WriteError::Invalid)?;
                 for user in &card.assignees {
                     validate_assignee(&users, user)?;

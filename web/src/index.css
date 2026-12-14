@@ -723,6 +723,12 @@ button:disabled {
   gap: 6px;
 }
 
+.column-sort-indicator {
+  flex: none;
+  color: var(--muted);
+  font-size: 12px;
+}
+
 .column-title > h2, .column-description {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -843,6 +849,11 @@ button.danger-action {
   overflow-y: auto;
   padding: 8px 9px 16px;
   list-style: none;
+}
+
+.cards[data-sorted-drop-target='true'] {
+  outline: 1px solid var(--accent);
+  outline-offset: -2px;
 }
 
 .card-slot, .drop-tail {
@@ -2005,7 +2016,7 @@ button:enabled:focus-visible, select:focus-visible {
   }
 }
 
-.move-toast.clipboard-toast {
+.move-toast.info-toast {
   border-color: var(--border);
   color: var(--text);
 }

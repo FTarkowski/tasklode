@@ -244,6 +244,12 @@ column_widths:            # Table field → width in CSS pixels
 table_sort:               # board ID → Table field and direction
   main: "-due"
   other: null
+board_sort:               # board ID → Board field and direction
+  main: priority
+board_column_sort:        # board ID → status ID → column override
+  main:
+    todo: "-due"
+    done: manual
 ```
 
 All keys are optional. Unset appearance fields use the defaults shown above. A board defaults to the Board view with all status columns visible. Table widths apply across boards for the current member. Accepted fields are `id`, `title`, `area`, `status`, `priority`, `assignees`, `tags`, `due`, and `updated`. Widths are integers from 56 to 800 inclusive. Fields without a saved width use the default layout.
@@ -253,6 +259,8 @@ Set `card_open` in **Settings → Appearance** to choose how pointer clicks open
 The web app uses `home_board` when the URL has no `board` parameter. It opens the first listed board when the requested board is unavailable or no board was selected. The server accepts a configured board ID or `null` when saving this preference.
 
 `table_sort` uses the same fields as `column_widths`. A field name sorts ascending and a `-` prefix sorts descending. A `null` or missing entry uses board order. A valid `sort` URL parameter takes precedence and is saved for that board.
+
+`board_sort` uses `manual` (the default), `priority`, `due`, `created`, `updated`, `id`, or `title`. A `-` prefix reverses a field sort. `board_column_sort` accepts the same values. A `null` or missing column entry inherits the board's sort.
 
 `card_fields` lists the visible card fields in order across boards. It accepts the fields shown above plus `updated` and `updated_by`. An empty list hides all eight fields. When the key is absent, cards use the order shown above. A legacy `hidden_fields` entry for `board:<board-id>` still applies to area, priority, assignees, tags, and due date.
 

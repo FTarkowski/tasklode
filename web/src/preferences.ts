@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { getMe, getPreferences, savePreferences, setTaskActor } from './api.ts'
 import type { Identity, Preferences } from './api.ts'
+import { parseBoardSort } from './boardSort.ts'
 import { readColumnWidths } from './columnWidths.ts'
 import { t } from './i18n/index.ts'
 import { tableFields } from './tableSort.ts'
@@ -16,6 +17,7 @@ const cardOpenKey = 'tasklode-card-open'
 const shortcutsEnabledKey = 'tasklode-shortcuts-enabled'
 const activityDisplayKey = 'tasklode-activity-display'
 const showAvatarsKey = 'tasklode-show-avatars'
+const boardSortKey = 'tasklode-board-sort'
 
 export function readLocal(key: string) {
   try {
@@ -43,10 +45,28 @@ export function localList(key: string): string[] {
   }
 }
 
+function readLocalBoardSorts(): Pick<Preferences, 'board_sort' | 'board_column_sort'> {
+  function entries(value: unknown): [string, unknown][] {
+    return value !== null && typeof value === 'object' && !Array.isArray(value) ? Object.entries(value) : []
+  }
+  try {
+    const data = JSON.parse(readLocal(boardSortKey) ?? '{}')
+    return {
+      board_sort: Object.fromEntries(entries(data?.board_sort).map(([id, sort]) => [id, parseBoardSort(sort) ?? 'manual'])),
+      board_column_sort: Object.fromEntries(entries(data?.board_column_sort).map(([id, columns]) =>
+        [id, Object.fromEntries(entries(columns).map(([status, sort]) => [status, parseBoardSort(sort)]))],
+      )),
+    }
+  } catch {
+    return {}
+  }
+}
+
 function localAppearance(): Preferences {
   const mode = readLocal('tasklode-mode')
   const activityDisplay = readLocal(activityDisplayKey)
   return {
+    ...readLocalBoardSorts(),
     theme: readLocal('tasklode-theme') === 'github' ? 'github' : 'tasklode',
     mode: mode === 'dark' || mode === 'light' ? mode : 'system',
     language: 'en',
@@ -71,6 +91,15 @@ export function mergePreferences(previous: Preferences, patch: Preferences): Pre
   if (patch.hidden_fields) result.hidden_fields = { ...previous.hidden_fields, ...patch.hidden_fields }
   if (patch.column_widths) result.column_widths = { ...previous.column_widths, ...patch.column_widths }
   if (patch.table_sort) result.table_sort = { ...previous.table_sort, ...patch.table_sort }
+  if (patch.board_sort) result.board_sort = { ...previous.board_sort, ...patch.board_sort }
+  if (patch.board_column_sort) {
+    result.board_column_sort = {
+      ...previous.board_column_sort,
+      ...Object.fromEntries(Object.entries(patch.board_column_sort).map(([board, sorts]) =>
+        [board, { ...previous.board_column_sort?.[board], ...sorts }],
+      )),
+    }
+  }
   return result
 }
 
@@ -178,6 +207,10 @@ export function usePreferences(refresh: number, fingerprint: string | undefined,
     const user = identity?.user
     if (user === null && patch.home_board !== undefined) saveLocal(homeBoardKey, patch.home_board)
     if (user === null) {
+      if (patch.board_sort || patch.board_column_sort) {
+        const { board_sort, board_column_sort } = mergePreferences(readLocalBoardSorts(), patch)
+        saveLocal(boardSortKey, JSON.stringify({ board_sort, board_column_sort }))
+      }
       if (patch.card_fields) saveLocal(cardFieldsKey, JSON.stringify(patch.card_fields))
       if (patch.table_column_order) saveLocal(tableColumnOrderKey, JSON.stringify(patch.table_column_order))
       if (patch.task_id_display) saveLocal(taskIdDisplayKey, patch.task_id_display)

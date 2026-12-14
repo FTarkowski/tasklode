@@ -5,6 +5,9 @@ import { archiveColumn, archiveTask, copyTask, deleteStatus, moveStatus, openTas
 import type { ActivityDisplay, Board, BoardColumn as Column, BoardUser, Card, CardMove, CardOpen, MoveDirection } from './api.ts'
 import { AssigneeNames } from './MemberAvatar.tsx'
 import ActionMenu from './ActionMenu.tsx'
+import BoardSortSelect from './BoardSortSelect.tsx'
+import { parseBoardSort, sortBoardCards } from './boardSort.ts'
+import type { BoardSort } from './boardSort.ts'
 import { displayTaskId, formatUpdated, localDate } from './cardDisplay.ts'
 import { dropSlot, resolveCardMove } from './cardMove.ts'
 import { cardUrl, opensCard } from './cardPanel.ts'
@@ -110,9 +113,10 @@ function CardContent({ card, column, today, presentation, activity }: {
 
 type CardActivation = (id: string, element: HTMLElement, clickCount: number) => void
 
-function TaskCard({ boardId, locked, columns, columnCards, onMove, onArchived, onCopy, card, today, presentation, activity, index, highlighted, selected, disabled, placeholder, shift, drop, instructionsId, onActivate }: {
+function TaskCard({ boardId, locked, manual, columns, columnCards, onMove, onArchived, onCopy, card, today, presentation, activity, index, highlighted, selected, disabled, placeholder, shift, drop, instructionsId, onActivate }: {
   boardId: string
   locked: boolean
+  manual: boolean
   columns: Column[]
   columnCards: Card[]
   onArchived: () => void
@@ -160,10 +164,10 @@ function TaskCard({ boardId, locked, columns, columnCards, onMove, onArchived, o
   const first = columnCards[0]?.id
   const last = columnCards.at(-1)?.id
   const moveActions = locked ? [] : [
-    { label: t('menu.position'), actions: [
+    { label: t('menu.position'), actions: manual ? [
       { label: t('card.menu.moveTop'), disabled: disabled || first === card.id, run: () => void onMove({ id: card.id, status: card.status, before: first ?? null }) },
       { label: t('card.menu.moveBottom'), disabled: disabled || last === card.id, run: () => void onMove({ id: card.id, status: card.status, before: null }) },
-    ] },
+    ] : [] },
     { label: t('card.menu.moveColumn'), actions: columns.filter(({ id }) => id !== card.status).map(({ id, name, color }) => ({
       id, label: name, content: <StatusMark name={name} color={color} />, disabled, run: () => void onMove({ id: card.id, status: id, before: null }),
     })) },
@@ -229,8 +233,8 @@ function TaskCard({ boardId, locked, columns, columnCards, onMove, onArchived, o
 }
 
 function BoardColumn({
-  board, column, index, cards, visibleCards, today, presentation, highlightedId, activity, currentUser, selectedId, locked, dragDisabled, previewId, dropIndex,
-  instructionsId, onSaved, onHide, onMove, onCopy, onPaste, onActivateCard, removalFocus,
+  board, column, index, cards, visibleCards, today, presentation, highlightedId, activity, currentUser, selectedId, locked, dragDisabled, previewId, dropIndex, sortedDropTarget,
+  instructionsId, sortOverride, boardSort, onSortChange, onSaved, onHide, onMove, onCopy, onPaste, onActivateCard, removalFocus,
 }: {
   board: Board
   column: Column
@@ -247,6 +251,10 @@ function BoardColumn({
   dragDisabled: boolean
   previewId?: string
   dropIndex?: number
+  sortedDropTarget: boolean
+  sortOverride: BoardSort | null
+  boardSort: BoardSort
+  onSortChange?: (sort: BoardSort | null) => void
   instructionsId: string
   onSaved: (createdId?: string) => void
   onActivateCard: CardActivation
@@ -257,6 +265,8 @@ function BoardColumn({
   removalFocus: () => HTMLElement | null
 }) {
   const [openDialog, setDialog] = useState<{ kind: 'edit' | 'task' | 'archive' | 'delete'; trigger: HTMLButtonElement }>()
+  const [sortDialog, setSortDialog] = useState<{ trigger: HTMLButtonElement; value: BoardSort | null }>()
+  const sort = sortOverride ?? boardSort
   const [moving, setMoving] = useState(false)
   const [moveError, setMoveError] = useState<string>()
   const moveTrigger = useRef<HTMLButtonElement>(null)
@@ -265,6 +275,11 @@ function BoardColumn({
   const { ref } = useDroppable({ id: `column:${column.id}`, accept: 'card', disabled: dragDisabled })
   const overLimit = limit !== null && count > limit
   const dialog = locked ? undefined : openDialog
+  const sortAction = {
+    label: t('board.sort.label'),
+    disabled: !onSortChange,
+    run: (trigger: HTMLButtonElement) => setSortDialog({ trigger, value: sortOverride }),
+  }
   const hideAction = { label: t('column.menu.hide'), run: onHide }
   if (locked && openDialog) setDialog(undefined)
 
@@ -293,6 +308,12 @@ function BoardColumn({
       <header className="column-heading">
         <div className="column-title">
           <h2><StatusMark name={name} color={column.color} /></h2>
+          {sort !== boardSort && (
+            <span className="column-sort-indicator" title={t('board.sort.columnOverride')}>
+              <span aria-hidden="true">↕</span>
+              <span className="visually-hidden">{t('board.sort.columnOverride')}</span>
+            </span>
+          )}
           <span className={overLimit ? 'count over-limit' : 'count'}>
             <span aria-hidden="true">{count}{limit !== null && `/${limit}`}</span>
             <span className="visually-hidden">
@@ -306,9 +327,10 @@ function BoardColumn({
             <ActionMenu
               label={t('column.menu.forColumn', { name })}
               className="icon-button"
-              groups={locked ? [{ label: t('column.menu.group'), actions: [hideAction] }] : [
+              groups={locked ? [{ label: t('column.menu.group'), actions: [sortAction, hideAction] }] : [
                 { label: t('column.menu.group'), actions: [
                   { label: t('column.menu.edit'), run: (trigger) => setDialog({ kind: 'edit', trigger }) },
+                  sortAction,
                   hideAction,
                   { label: t('common.delete'), danger: true, run: (trigger) => setDialog({ kind: 'delete', trigger }) },
                 ] },
@@ -344,7 +366,8 @@ function BoardColumn({
         {moveError && <p className="editor-error" role="alert">{moveError}</p>}
       </header>
       <ul ref={ref} className="cards" role="list" aria-label={t('column.tasks', { name })} tabIndex={-1}
-        data-drop-column={column.id} data-column-name={name}
+        data-drop-column={column.id} data-column-name={name} data-sorted={sort !== 'manual'}
+        data-sorted-drop-target={sortedDropTarget || undefined}
       >
         {visibleCards.map((card, cardIndex) => {
           const change = activity?.get(card.path)
@@ -353,6 +376,7 @@ function BoardColumn({
               key={card.path}
               boardId={board.id}
               locked={locked}
+              manual={sort === 'manual'}
               columns={board.columns}
               columnCards={cards}
               onMove={onMove}
@@ -387,6 +411,14 @@ function BoardColumn({
           </li>
         )}
       </ul>
+      {sortDialog && (
+        <EditorDialog trigger={sortDialog.trigger} title={t('board.sort.forColumn', { name })}
+          submitLabel={t('common.save')} pendingLabel={t('common.saving')} submitDisabled={!onSortChange}
+          onSubmit={async () => onSortChange?.(sortDialog.value)} onClose={() => setSortDialog(undefined)}>
+          <BoardSortSelect value={sortDialog.value} inherit disabled={!onSortChange}
+            onChange={(value) => setSortDialog({ ...sortDialog, value })} />
+        </EditorDialog>
+      )}
       {dialog?.kind === 'edit' && (
         <ColumnEditor column={column} trigger={dialog.trigger} onSaved={onSaved} onClose={() => setDialog(undefined)} />
       )}
@@ -428,13 +460,16 @@ function BoardColumn({
 }
 
 export default function BoardView({
-  board, query, hidden, cardFields, idDisplay, cardOpen, shortcutsEnabled, activityDisplay = 'highlight_and_label', membersForAvatars,
+  board, query, hidden, cardFields, boardSort, columnSorts, onColumnSortChange, idDisplay, cardOpen, shortcutsEnabled, activityDisplay = 'highlight_and_label', membersForAvatars,
   highlightedId, activity, currentUser, locked, dragDisabled, onDragChange, onSaved, onHide, onMove, onOpenCard, removalFocus,
 }: {
   board: Board
   query: string
   hidden: string[]
   cardFields: CardField[]
+  boardSort: BoardSort
+  columnSorts?: Record<string, BoardSort | null>
+  onColumnSortChange?: (column: string, sort: BoardSort | null) => void
   idDisplay?: TaskIdDisplay
   cardOpen?: CardOpen
   shortcutsEnabled: boolean
@@ -455,19 +490,19 @@ export default function BoardView({
   const [addTrigger, setAddTrigger] = useState<HTMLButtonElement>()
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [copiedId, setCopiedId] = useState<string>()
-  const [clipboardMessage, setClipboardMessage] = useState<{ text: string; error?: boolean }>()
+  const [boardMessage, setBoardMessage] = useState<{ text: string; error?: boolean }>()
   const pasting = useRef(false)
   const presentation = { ...splitCardFields(cardFields), idDisplay, membersForAvatars }
 
   useEffect(() => {
-    if (!clipboardMessage) return
-    const timer = window.setTimeout(() => setClipboardMessage(undefined), 4500)
+    if (!boardMessage) return
+    const timer = window.setTimeout(() => setBoardMessage(undefined), 4500)
     return () => window.clearTimeout(timer)
-  }, [clipboardMessage])
+  }, [boardMessage])
 
   function copyFile(id: string) {
     setCopiedId(id)
-    setClipboardMessage({ text: t('card.readyToPaste', { id }) })
+    setBoardMessage({ text: t('card.readyToPaste', { id }) })
   }
 
   async function pasteFile(status: string) {
@@ -476,9 +511,9 @@ export default function BoardView({
     try {
       const task = await copyTask(board.id, copiedId, status)
       onSaved(task.id)
-      setClipboardMessage({ text: t('card.pasteSuccess', { id: task.id }) })
+      setBoardMessage({ text: t('card.pasteSuccess', { id: task.id }) })
     } catch (error) {
-      setClipboardMessage({ text: error instanceof Error ? error.message : t('card.pasteError'), error: true })
+      setBoardMessage({ text: error instanceof Error ? error.message : t('card.pasteError'), error: true })
     } finally {
       pasting.current = false
     }
@@ -504,8 +539,12 @@ export default function BoardView({
       if (visible) visible.push(card)
       else visibleCards.set(card.status, [card])
     }
+    for (const [status, cards] of visibleCards) {
+      const sort = parseBoardSort(columnSorts?.[status]) ?? boardSort
+      visibleCards.set(status, sortBoardCards(cards, board.priorities, sort))
+    }
     return { cardsByStatus, visibleCards }
-  }, [board.cards, board.columns, query, today])
+  }, [board.cards, board.columns, board.priorities, boardSort, columnSorts, query, today])
   const { boardRef, preview, announcement, dragHandlers, updateAfterScroll, canOpenCard, resetPointerDrag } = useBoardDrag({
     cards: board.cards,
     disabled,
@@ -514,8 +553,12 @@ export default function BoardView({
       if (hidden.includes(position.status) || visibleCards.get(origin.status)?.[origin.index]?.id !== id) return false
       const targetCards = visibleCards.get(position.status) ?? []
       if (position.index > targetCards.length - Number(position.status === origin.status)) return false
-      const move = resolveCardMove(id, origin, position, cardsByStatus.get(position.status) ?? [], targetCards)
-      if (!move) return false
+      const manual = (parseBoardSort(columnSorts?.[position.status]) ?? boardSort) === 'manual'
+      const move = resolveCardMove(id, origin, position, cardsByStatus.get(position.status) ?? [], targetCards, manual)
+      if (!move) {
+        if (!manual) setBoardMessage({ text: t('board.sort.manualHint') })
+        return false
+      }
       void onMove(move)
       return true
     },
@@ -591,8 +634,12 @@ export default function BoardView({
           event.target.closest<HTMLElement>('[data-column-id]')?.focus({ preventScroll: true })
         }}
       >
-        {board.columns.map((column, index) => !hidden.includes(column.id) && (
-          <BoardColumn
+        {board.columns.map((column, index) => {
+          if (hidden.includes(column.id)) return null
+          const sortOverride = parseBoardSort(columnSorts?.[column.id])
+          const manual = (sortOverride ?? boardSort) === 'manual'
+          const dropPosition = preview?.position?.status === column.id ? preview.position : undefined
+          return <BoardColumn
             key={column.id}
             board={board}
             column={column}
@@ -608,7 +655,11 @@ export default function BoardView({
             locked={locked}
             dragDisabled={disabled}
             previewId={preview?.id}
-            dropIndex={preview?.position?.status === column.id ? dropSlot(preview.position, preview.origin) : undefined}
+            dropIndex={manual && preview && dropPosition ? dropSlot(dropPosition, preview.origin) : undefined}
+            sortedDropTarget={!manual && dropPosition !== undefined && preview?.origin.status !== column.id}
+            sortOverride={sortOverride}
+            boardSort={boardSort}
+            onSortChange={onColumnSortChange && ((sort) => onColumnSortChange(column.id, sort))}
             instructionsId={instructionsId}
             onSaved={onSaved}
             onMove={onMove}
@@ -618,7 +669,7 @@ export default function BoardView({
             onHide={() => onHide(column.id)}
             removalFocus={removalFocus}
           />
-        ))}
+        })}
         {!locked && (
           <button className="add-column" type="button" aria-haspopup="dialog" onClick={(event) => setAddTrigger(event.currentTarget)}>
             <PlusIcon /> {t('column.add')}
@@ -626,9 +677,9 @@ export default function BoardView({
         )}
         {!locked && addTrigger && <ColumnEditor trigger={addTrigger} onSaved={onSaved} onClose={() => setAddTrigger(undefined)} />}
       </div>
-      {clipboardMessage && (
-        <p className={`move-toast${clipboardMessage.error ? '' : ' clipboard-toast'}`} role={clipboardMessage.error ? 'alert' : 'status'}>
-          {clipboardMessage.text}
+      {boardMessage && (
+        <p className={`move-toast${boardMessage.error ? '' : ' info-toast'}`} role={boardMessage.error ? 'alert' : 'status'}>
+          {boardMessage.text}
         </p>
       )}
       <DragOverlay className="drag-overlay" dropAnimation={null}>
