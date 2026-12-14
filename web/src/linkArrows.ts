@@ -234,22 +234,7 @@ export function layoutLinkArrows<T extends Arrow>(
       legs.push(next)
       return next
     }
-    const short = Math.abs(end.column - start.column) === 1 && Math.abs(end.y - start.y) < 24 &&
-      (Math.abs(end.x - start.x) < 2 * (HEAD_LENGTH + BADGE_RADIUS + 1) || end.y !== start.y)
-    if (short) {
-      // Give a short link a straight run for its number, with a second lane to return to the target.
-      const gutter = Math.min(start.column, end.column)
-      const upper = Math.min(start.y, end.y) - 36
-      const lower = Math.max(start.y, end.y) + 36
-      const available: [number, number][] = [[viewport.top, upper], [lower, viewport.bottom]]
-      const used = [...turns[gutter], ...tracks[gutter], ...tracks[gutter + 1]]
-      const y = gapTrack(available, upper, used, portYs[gutter])
-        ?? gapTrack([[-Infinity, Math.min(upper, viewport.top)], [Math.max(lower, viewport.bottom), Infinity]],
-          upper, used, portYs[gutter])!
-      turns[gutter].push(y)
-      const first = addLane(gutter, start.y, y, direction, 0)
-      addLane(gutter, y, end.y, 0, direction, end).paired = { lane: first, direction }
-    } else {
+    {
       let y = start.y
       for (let column = start.column; ; column += direction) {
         const next = column + direction

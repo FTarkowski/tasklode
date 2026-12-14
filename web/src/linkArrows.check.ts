@@ -79,9 +79,10 @@ function route(links: ReturnType<typeof edge>[], columns: Column[]) {
     }
     assert.equal(previous.x, end.x)
     assert.equal(previous.y, end.y)
-    const longest = segments.filter((segment) => segment !== last || length(segment) >= 46)
-      .reduce((a, b) => length(a) > length(b) ? a : b)
-    assert.deepEqual(label, { x: (longest.from.x + longest.to.x) / 2, y: (longest.from.y + longest.to.y) / 2 })
+    const runs = segments.filter((segment) => segment !== last || length(segment) >= 46)
+    const longest = (runs.length ? runs : segments).reduce((a, b) => length(a) > length(b) ? a : b)
+    // A link with only a short final run keeps its number between the start and the head.
+    if (runs.length) assert.deepEqual(label, { x: (longest.from.x + longest.to.x) / 2, y: (longest.from.y + longest.to.y) / 2 })
     assert.ok(Math.hypot(label.x - (end.x + targetSide * 13), label.y - end.y) >= 9)
   }
   for (const [index, shape] of shapes.entries()) {
@@ -110,10 +111,10 @@ const lanes = (shapes: ReturnType<typeof route>, min: number) => {
 }
 
 for (const [from, to] of [['A', 'D'], ['D', 'A']]) {
+  // Neighbouring cards on one row: a straight run, no detour.
   const [short] = route([edge(from, to, 1)], [left, middle])
-  assert.match(short.path, / A /)
-  assert.equal(vertical(short).length, 2)
-  lanes([short], 8)
+  assert.doesNotMatch(short.path, / A /)
+  assert.equal(vertical(short).length, 0)
 }
 
 const fan = route([edge('A', 'F', 1), edge('D', 'A', 2), edge('A', 'E', 3)], [left, middle])
