@@ -148,6 +148,19 @@ export function AppearanceSettings({ prefs, disabled, onChange }: {
           onChange={(event) => onChange({ shortcuts_enabled: event.target.checked })} />
       </label>
       <label className="settings-option">
+        {t('settings.showLinkArrows')}
+        <input type="checkbox" checked={prefs.show_link_arrows !== false}
+          onChange={(event) => onChange({ show_link_arrows: event.target.checked })} />
+      </label>
+      <label className="settings-option">
+        {t('settings.linkArrowSeconds')}
+        <select value={prefs.link_arrow_seconds ?? 5} disabled={prefs.show_link_arrows === false}
+          onChange={(event) => onChange({ link_arrow_seconds: Number(event.target.value) })}>
+          {Array.from({ length: 30 }, (_, index) => index + 1).map((value) =>
+            <option key={value} value={value}>{t('settings.seconds', { value })}</option>)}
+        </select>
+      </label>
+      <label className="settings-option">
         <span>{t('settings.activityDisplay')}<small>{t('settings.activityDisplayHelp')}</small></span>
         <select value={prefs.activity_display ?? 'highlight_and_label'} onChange={(event) => {
           const value = event.target.value

@@ -18,3 +18,4 @@ Short records of decisions that shape Tasklode. New decision = new file, numbere
 | [0012](0012-priority-standard.md) | Standard priority levels, colors and motion | accepted |
 | [0013](0013-personal-task-id-display.md) | Personal task ID display in Board and Table | accepted |
 | [0014](0014-setup-preserves-sources.md) | Setup preserves source files | proposed |
+| [0015](0015-task-links.md) | Store task links on their owning task | proposed |

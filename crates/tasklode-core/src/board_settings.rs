@@ -64,6 +64,14 @@ impl Config {
             let status = queue.status.as_deref().map(yaml_key);
             new = replace_queue_setting(&path, &new, "handoff", "status", status)?;
         }
+        if queue.respect_blocked_by != config.agent_queue.respect_blocked_by {
+            new = crate::settings::replace_setting(
+                &path,
+                &new,
+                "respect_blocked_by",
+                &queue.respect_blocked_by.to_string(),
+            )?;
+        }
         if new == text {
             return Ok(());
         }

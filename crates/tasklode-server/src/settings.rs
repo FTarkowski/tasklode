@@ -221,6 +221,7 @@ pub(super) struct AgentQueueChange {
     columns: Option<Vec<String>>,
     #[serde(deserialize_with = "Deserialize::deserialize")]
     status: Option<String>,
+    respect_blocked_by: Option<bool>,
 }
 
 pub(super) async fn set_agent_queue(
@@ -231,6 +232,9 @@ pub(super) async fn set_agent_queue(
     let queue = AgentQueue {
         columns: change.columns,
         status: change.status,
+        respect_blocked_by: change.respect_blocked_by.unwrap_or_else(|| {
+            Config::load(&app.root).map_or(true, |config| config.agent_queue.respect_blocked_by)
+        }),
     };
     written(
         Config::set_agent_queue(&app.root, &change.version, &queue),

@@ -14,8 +14,8 @@ use std::sync::Arc;
 use clap::Parser;
 use serde_json::json;
 use tasklode_core::{
-    AdoptReport, CardPosition, Config, Direction, ImportFormat, ImportReport, NewNote, NewTask,
-    TaskFields, TaskPatch, WriteError, tag_changes,
+    AdoptReport, CardPosition, Config, Direction, ImportFormat, ImportReport, LinkChange, LinkKind,
+    NewNote, NewTask, TaskFields, TaskPatch, WriteError, tag_changes,
 };
 use tasklode_server::Repositories;
 
@@ -388,6 +388,39 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
             let task = config.task_details(&root, board, &id)?;
             output::show(&task, json, fields.as_deref(), body_only)?;
         }
+        Command::Link {
+            id,
+            after: Some(after),
+            before: Some(before),
+            ..
+        } => {
+            let id = active_id(&id)?;
+            config.insert_link(&root, board, &id, &after, &before)?;
+            if json {
+                emit(json!(config.task_details(&root, board, &id)?))?;
+            }
+        }
+        command @ (Command::Link { .. } | Command::Unlink { .. }) => {
+            let remove = matches!(command, Command::Unlink { .. });
+            let (id, links) = match command {
+                Command::Link { id, links, .. } | Command::Unlink { id, links } => (id, links),
+                _ => unreachable!(),
+            };
+            let (kind, ids) = if !links.blocked_by.is_empty() {
+                (LinkKind::BlockedBy, links.blocked_by)
+            } else if !links.next.is_empty() {
+                (LinkKind::NextSteps, links.next)
+            } else {
+                return Err(WriteError::Invalid(
+                    "supply --blocked-by, --next or an insertion".into(),
+                ));
+            };
+            let id = active_id(&id)?;
+            config.change_links(&root, board, &id, None, &LinkChange { kind, ids, remove })?;
+            if json {
+                emit(json!(config.task_details(&root, board, &id)?))?;
+            }
+        }
         Command::Next {
             claim,
             assignee,
@@ -432,6 +465,7 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
                         .as_ref()
                         .is_none_or(|id| card.assignees.contains(id))
                 })
+                .filter(|card| !config.agent_queue.respect_blocked_by || card.ready)
                 .filter_map(|card| {
                     let column = eligible.iter().position(|id| **id == card.status)?;
                     let priority = config
@@ -686,18 +720,28 @@ fn init(root: &Path, board: &str, prefix: &str, json: bool) -> Result<ExitCode, 
 }
 
 fn validate(root: &Path, json: bool) -> Result<ExitCode, WriteError> {
-    let (tasks, boards, problems) = match Config::load_with_diagnostic(root) {
+    let (tasks, boards, problems, links) = match Config::load_with_diagnostic(root) {
         Ok(config) => {
-            let (tasks, problems) = config.validate_tasks(root);
-            (tasks, config.boards.len(), problems)
+            let (tasks, problems, links) = config.validate_tasks(root);
+            (tasks, config.boards.len(), problems, links)
         }
-        Err(problem) => (0, 0, vec![problem]),
+        Err(problem) => (0, 0, vec![problem], Vec::new()),
     };
-    let ok = problems.is_empty();
+    let ok = problems.is_empty() && links.iter().all(|problem| problem.warning);
     for problem in &problems {
         report_error(&format!("{}: {}", problem.path, problem.error));
     }
+    for problem in &links {
+        let message = format!("{}: {}", problem.path, problem.error);
+        if problem.warning {
+            eprintln!("warning: {}", output::single_line(&message));
+        } else {
+            report_error(&message);
+        }
+    }
     if json {
+        let mut problems: Vec<_> = problems.iter().map(|problem| json!(problem)).collect();
+        problems.extend(links.iter().map(|problem| json!(problem)));
         emit(json!({ "ok": ok, "tasks": tasks, "problems": problems }))?;
     } else if ok {
         emit(format!("ok: {tasks} tasks in {boards} boards"))?;

@@ -59,6 +59,11 @@ export interface Card {
   tags: string[]
   due: string | null
   rank: string | null
+  blocked_by?: string[]
+  blocks?: string[]
+  next_steps?: string[]
+  previous_steps?: string[]
+  ready?: boolean
   has_handoff?: boolean
   created?: string
   updated: string | null
@@ -83,6 +88,15 @@ export interface TaskPatch {
 export interface InvalidFile {
   path: string
   error: string
+  warning?: boolean
+}
+
+export type LinkTask = Pick<Card, 'id' | 'title' | 'version'> & { board: string; archived: boolean }
+export type LinkKind = 'blocked_by' | 'next_steps'
+export interface LinkChange {
+  kind: LinkKind
+  ids: string[]
+  remove: boolean
 }
 
 export const statusColors = ['gray', 'blue', 'green', 'yellow', 'orange', 'red', 'pink', 'purple'] as const
@@ -158,6 +172,8 @@ export interface Board extends BoardSummary {
   cards: Card[]
   archived_count: number
   invalid: InvalidFile[]
+  link_problems: InvalidFile[]
+  link_tasks: LinkTask[]
   id_prefix: string
   fields: Record<'status' | 'assignees' | 'priority' | 'tags' | 'due' | 'title' | 'created' | 'area', string>
   priorities: string[]
@@ -169,6 +185,7 @@ export interface Board extends BoardSummary {
 }
 
 export interface AgentQueue {
+  respect_blocked_by: boolean
   columns: string[] | null
   status: string | null
 }
@@ -340,6 +357,8 @@ export interface Preferences {
   card_open?: CardOpen
   shortcuts_enabled?: boolean
   activity_display?: ActivityDisplay
+  show_link_arrows?: boolean
+  link_arrow_seconds?: number
   edit_locked?: boolean
   home_board?: string | null
   default_view?: Record<string, 'board' | 'table'>
@@ -460,6 +479,10 @@ export function getTask(board: string, id: string, signal?: AbortSignal): Promis
 
 export async function updateTask(board: string, id: string, patch: TaskPatch): Promise<TaskDetails> {
   return writeTaskEdit(taskPath(board, id), 'PATCH', patch)
+}
+
+export async function updateTaskLinks(board: string, id: string, version: string, change: LinkChange): Promise<void> {
+  await write(attributed(`${taskPath(board, id)}/links`), 'PATCH', { version, change })
 }
 
 export async function addNote(board: string, id: string, note: { version: string; text: string }): Promise<TaskDetails> {

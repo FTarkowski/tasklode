@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { getBoard, getBoards, getChanges, moveCard, RequestError, takeLocalCardChanges, taskActor, writeActivity } from './api.ts'
-import type { Board, BoardSummary, CardMove, Preferences, RepositoryOption } from './api.ts'
+import type { Board, BoardSummary, CardMove, LinkTask, Preferences, RepositoryOption } from './api.ts'
 import ActionMenu from './ActionMenu.tsx'
 import ArchiveDialog from './ArchiveDialog.tsx'
 import BoardView from './BoardView.tsx'
@@ -103,6 +103,7 @@ export default function App({ repositories, repository }: { repositories?: Repos
   const previouslyOpen = useRef<string | null>(null)
   const closingCard = useRef(false)
   const [highlighted, setHighlighted] = useState<{ boardId: string; id: string } | null>(null)
+  const [linkedTarget, setLinkedTarget] = useState<LinkTask>()
   const filterRef = useRef<HTMLInputElement>(null)
   const viewsId = useId()
   const problemsId = useId()
@@ -227,6 +228,9 @@ export default function App({ repositories, repository }: { repositories?: Repos
   const gitCommit = useGitCommit(git, locked || !board, offline)
   const lockLabel = readOnly ? t('lock.serverReadOnly') : locked ? t('lock.unlock') : t('lock.lock')
   const invalidFiles = board?.invalid ?? []
+  const diagnostics = [...invalidFiles, ...(board?.link_problems ?? [])]
+  const revealed = linkedTarget?.board === boardId && !linkedTarget?.archived ? linkedTarget : undefined
+  const revealedStatus = revealed && board?.cards.find(({ id }) => id === revealed.id)?.status
   const hidden = boardId === undefined ? [] : Object.hasOwn(prefs.hidden_columns ?? {}, boardId)
     ? prefs.hidden_columns?.[boardId] ?? []
     : personal ? [] : localList(hiddenStorageKey(boardId))
@@ -271,6 +275,7 @@ export default function App({ repositories, repository }: { repositories?: Repos
   useEffect(() => {
     function syncUrl() {
       closingCard.current = false
+      setLinkedTarget(undefined)
       const params = new URLSearchParams(location.search)
       setQuery(params.get('q') ?? '')
       setPreferredBoardId(params.get('board'))
@@ -313,6 +318,14 @@ export default function App({ repositories, repository }: { repositories?: Repos
     if (card) card.focus()
     else filterRef.current?.focus({ preventScroll: true })
   }, [cardId])
+
+  const revealedBoardId = board?.id
+  useLayoutEffect(() => {
+    if (!revealed || !revealedBoardId) return
+    const card = document.querySelector<HTMLElement>(`.columns [data-card-id="${CSS.escape(revealed.id)}"]`)
+    card?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' })
+    card?.focus({ preventScroll: true })
+  }, [revealed, revealedBoardId])
 
   useEffect(() => {
     if (!hasHighlightedCard) return
@@ -398,6 +411,7 @@ export default function App({ repositories, repository }: { repositories?: Repos
   }
 
   function updateQuery(value: string) {
+    setLinkedTarget(undefined)
     setQuery(value)
     history.replaceState(history.state, '', withUrlParam(location.href, 'q', value))
   }
@@ -424,6 +438,19 @@ export default function App({ repositories, repository }: { repositories?: Repos
     if (!personal) saveLocal(viewFieldsKey, JSON.stringify(next))
   }
 
+  function navigateToLink(target: LinkTask) {
+    const url = withUrlParam(location.href, 'board', target.board)
+    url.searchParams.delete('card')
+    url.searchParams.set('view', 'board')
+    history.replaceState(null, '', url)
+    previouslyOpen.current = null
+    setCardId(null)
+    setPreferredBoardId(target.board)
+    setViewParam('board')
+    setLinkedTarget({ ...target })
+    setHighlighted(target.archived ? null : { boardId: target.board, id: target.id })
+  }
+
   function openCard(id: string) {
     if (boardId === undefined || new URLSearchParams(location.search).has('card')) return
     history.pushState({ tasklodeCard: id }, '', cardUrl(location.href, boardId, id))
@@ -444,6 +471,7 @@ export default function App({ repositories, repository }: { repositories?: Repos
 
   function updateHidden(columnId: string, hide: boolean) {
     if (boardId === undefined) return
+    if (revealedStatus === columnId) setLinkedTarget(undefined)
 
     const next = hide ? [...hidden, columnId] : hidden.filter((id) => id !== columnId)
     profile.change({ hidden_columns: { [boardId]: next } })
@@ -498,6 +526,7 @@ export default function App({ repositories, repository }: { repositories?: Repos
                       url.searchParams.delete('view')
                       url.searchParams.delete('sort')
                       history.replaceState(history.state, '', url)
+                      setLinkedTarget(undefined)
                       setPreferredBoardId(id)
                       setViewParam(null)
                       setSortOverride(undefined)
@@ -526,16 +555,17 @@ export default function App({ repositories, repository }: { repositories?: Repos
           >
             <LockIcon locked={locked} />
           </button>
-          {invalidFiles.length > 0 && (
+          {diagnostics.length > 0 && (
             <button
               className="problems-toggle"
+              data-warning={diagnostics.every(({ warning }) => warning) || undefined}
               type="button"
-              aria-label={t(invalidFiles.length === 1 ? 'board.invalidCount.one' : 'board.invalidCount.other', { count: invalidFiles.length })}
+              aria-label={t(diagnostics.length === 1 ? 'board.diagnostics.one' : 'board.diagnostics.other', { count: diagnostics.length })}
               popoverTarget={problemsId}
-              title={t('board.invalidFiles')}
+              title={t('board.diagnostics.title')}
             >
               <AlertIcon />
-              {invalidFiles.length}
+              {diagnostics.length}
             </button>
           )}
           <button ref={gearRef} className="icon-button" type="button" aria-haspopup="dialog"
@@ -543,13 +573,14 @@ export default function App({ repositories, repository }: { repositories?: Repos
             <SettingsIcon />
           </button>
         </div>
-        {invalidFiles.length > 0 && (
+        {diagnostics.length > 0 && (
           <section className="problems" id={problemsId} aria-labelledby={problemsHeadingId} popover="auto">
-            <h2 id={problemsHeadingId}>{t('board.invalidFilesHelp')}</h2>
+            <h2 id={problemsHeadingId}>{t('board.diagnostics.title')}</h2>
+            {invalidFiles.length > 0 && <p>{t('board.invalidFilesHelp')}</p>}
             <ul aria-labelledby={problemsHeadingId}>
-              {invalidFiles.map(({ path, error }, index) => (
-                <li key={`${path}-${index}`}>
-                  <code>{path}</code> · <span>{error}</span>
+              {diagnostics.map(({ path, error, warning }, index) => (
+                <li key={`${path}-${index}`} data-warning={warning || undefined}>
+                  <code>{path}</code> · <span>{t(warning ? 'board.diagnostics.warning' : 'board.diagnostics.error', { error })}</span>
                 </li>
               ))}
             </ul>
@@ -565,6 +596,8 @@ export default function App({ repositories, repository }: { repositories?: Repos
               key={boardContentKey}
               board={board}
               fingerprint={snapshot?.fingerprint}
+              linkedId={linkedTarget?.archived && linkedTarget.board === board.id ? linkedTarget.id : undefined}
+              onClearLink={() => setLinkedTarget(undefined)}
               locked={locked}
               focusFilter={() => filterRef.current?.focus({ preventScroll: true })}
               onRestored={(id) => setHighlighted({ boardId: board.id, id })}
@@ -634,7 +667,8 @@ export default function App({ repositories, repository }: { repositories?: Repos
                 dragDisabled={pendingMove !== null}
                 onDragChange={(active) => { dragging.current = active }}
                 query={query}
-                hidden={hidden}
+                hidden={revealed ? hidden.filter((status) => status !== revealedStatus) : hidden}
+                revealedId={revealed?.id}
                 cardFields={cardFields}
                 boardSort={boardSort}
                 columnSorts={columnSorts}
@@ -644,6 +678,7 @@ export default function App({ repositories, repository }: { repositories?: Repos
                 cardOpen={prefs.card_open}
                 shortcutsEnabled={shortcutsEnabled}
                 activityDisplay={prefs.activity_display}
+                linkArrowSeconds={prefs.show_link_arrows === false ? 0 : prefs.link_arrow_seconds ?? 5}
                 membersForAvatars={membersForAvatars}
                 highlightedId={highlightedId}
                 activity={snapshot?.activity}
@@ -694,6 +729,7 @@ export default function App({ repositories, repository }: { repositories?: Repos
           fingerprint={snapshot?.fingerprint}
           covered={settings !== null}
           onClose={closeCard}
+          onNavigate={navigateToLink}
         />
       )}
       {moveError && moveError.boardId === boardId && <p className="move-toast" role="alert">{moveError.message}</p>}

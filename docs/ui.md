@@ -152,6 +152,12 @@ Press Enter to save the title. If the new title matches another active task in t
 
 The task editor shows `## Handoff` as a highlighted block below the body preview. Cards with that section show a **Handoff** badge in a column named **Review**, with ID `review`, or marked `review: true` in `config.yml`.
 
+### Linked tasks
+
+Add prerequisites, dependents, and suggested next steps from **Linked tasks** in the task editor. Search by full ID or title. Choose a linked task to locate and highlight it on its Board or in the archive. Board cards with prerequisites show a lock while waiting and a check once all prerequisites are done.
+
+Select a Board card or choose **Show task links** from its action menu to display numbered arrows. Solid arrows run from prerequisites to the selected card. Dashed arrows run from the selected card to suggested next steps. The other cards dim while arrows are visible. Click elsewhere or press Escape to dismiss the arrows. **Settings → Appearance** controls whether arrows show and how long they stay. Reduced motion removes the fade.
+
 ### Git status
 
 The toolbar shows the branch, a dot for changes in `.tasklode/` or any configured board folder, and ahead/behind counts based on the locally known upstream. Hover or focus the button for a summary with the count and up to three changed paths. Open it for the full list and an editable commit message. **Commit** stages and commits changes in those folders. The suggested message uses full task IDs from frontmatter, falling back to conventional filenames or **Update board files** when it finds no IDs.

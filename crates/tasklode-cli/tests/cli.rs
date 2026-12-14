@@ -531,7 +531,8 @@ fn lists_in_column_order_and_combines_filters() {
             "id": "TL-2", "title": "Login form", "status": "in-progress",
             "path": format!("{MAIN}/{TL2}"), "assignees": ["@coder-bot"], "tags": ["ui", "auth"],
             "priority": "high", "due": "2026-12-18", "rank": "0|i00000", "updated": null,
-            "version": details["version"]
+            "version": details["version"], "blocked_by": [], "blocks": ["TL-3"],
+            "next_steps": [], "previous_steps": [], "ready": true
         })
     );
     assert_eq!(
@@ -2266,4 +2267,219 @@ fn handoff_adds_then_replaces_only_its_section_and_moves_in_one_write() {
     let out = repo.run(&["handoff", "1", "--as", "@jo", "--done", "Multi\nline"]);
     assert_eq!(out.status.code(), Some(1));
     assert_eq!(fs::read_to_string(path).unwrap(), written);
+}
+
+fn link_task(id: u32, status: &str, extra: &str) -> String {
+    format!(
+        "\u{feff}---\r\ntype: task\r\nid: TL-{id}\r\ntitle: Garden task {id}\r\ntask_status: {status}\r\n{extra}custom: {{ color: 'blue' }} # keep\r\ncreated: 2000-01-01\r\n---\r\n\r\n# Planting notes\r\nKeep this byte for byte."
+    )
+}
+
+fn without_update(text: &str) -> String {
+    text.split_inclusive('\n')
+        .filter(|line| !line.starts_with("updated: "))
+        .collect()
+}
+
+#[test]
+fn links_round_trip_and_compute_both_reverse_directions() {
+    let repo = Repo::empty();
+    repo.text(&["init"]);
+    let old = link_task(
+        5,
+        "todo",
+        "blocked_by: [TL-4] # keep\r\nnext_steps:\r\n  - TL-8\r\n",
+    );
+    fs::write(repo.task("middle.md"), &old).unwrap();
+    for id in [4, 7, 8, 9] {
+        fs::write(repo.task(&format!("{id}.md")), link_task(id, "done", "")).unwrap();
+    }
+    let initial = repo.json(&["show", "TL-5"]);
+    assert_eq!(initial["blocked_by"], json!(["TL-4"]));
+    assert_eq!(initial["next_steps"], json!(["TL-8"]));
+
+    let linked = repo.json(&["link", "5", "--blocked-by", "TL-4", "TL-7"]);
+    assert_eq!(linked["blocked_by"], json!(["TL-4", "TL-7"]));
+    assert_eq!(linked["ready"], true);
+    repo.text(&["link", "TL-5", "--next", "TL-9"]);
+    let added = old
+        .replace("[TL-4]", "[TL-4, TL-7]")
+        .replace("  - TL-8\r\n", "  - TL-8\r\n  - TL-9\r\n");
+    assert_eq!(
+        without_update(&fs::read_to_string(repo.task("middle.md")).unwrap()),
+        added
+    );
+
+    let blocker = repo.json(&["show", "TL-4", "--fields", "blocked_by,blocks,ready"]);
+    assert_eq!(
+        blocker,
+        json!({"blocked_by": [], "blocks": ["TL-5"], "ready": true})
+    );
+    assert_eq!(
+        repo.json(&["show", "TL-9"])["previous_steps"],
+        json!(["TL-5"])
+    );
+    assert!(
+        repo.text(&["show", "TL-5"])
+            .contains("Next steps: TL-8, TL-9")
+    );
+
+    repo.text(&["unlink", "TL-5", "--blocked-by", "TL-7"]);
+    repo.text(&["unlink", "TL-5", "--next", "TL-9"]);
+    assert_eq!(
+        without_update(&fs::read_to_string(repo.task("middle.md")).unwrap()),
+        old
+    );
+    assert_eq!(repo.json(&["show", "TL-9"])["previous_steps"], json!([]));
+}
+
+#[test]
+fn link_insertion_rolls_back_both_files_on_write_failure() {
+    let repo = Repo::empty();
+    repo.text(&["init"]);
+    let source = link_task(13, "todo", "");
+    let dependent = link_task(5, "todo", "blocked_by: [TL-7, TL-4] # ordered\r\n");
+    fs::write(repo.task("middle.md"), &source).unwrap();
+    fs::write(repo.task("dependent.md"), &dependent).unwrap();
+    fs::write(repo.task("first.md"), link_task(4, "done", "")).unwrap();
+    fs::write(repo.task("parallel.md"), link_task(7, "done", "")).unwrap();
+    let args = ["link", "TL-13", "--after", "TL-4", "--before", "TL-5"];
+    let busy = repo.task("dependent.tasklode-tmp");
+    fs::write(&busy, "").unwrap();
+    assert!(!repo.run(&args).status.success());
+    assert_eq!(fs::read_to_string(repo.task("middle.md")).unwrap(), source);
+    assert_eq!(
+        fs::read_to_string(repo.task("dependent.md")).unwrap(),
+        dependent
+    );
+    fs::remove_file(busy).unwrap();
+
+    let result = repo.json(&args);
+    assert_eq!(result["blocked_by"], json!(["TL-4"]));
+    assert_eq!(result["blocks"], json!(["TL-5"]));
+    let expected = source.replace(
+        "created: 2000-01-01\r\n",
+        "created: 2000-01-01\r\nblocked_by: [TL-4]\r\n",
+    );
+    assert_eq!(
+        without_update(&fs::read_to_string(repo.task("middle.md")).unwrap()),
+        expected
+    );
+    assert_eq!(
+        without_update(&fs::read_to_string(repo.task("dependent.md")).unwrap()),
+        dependent.replace("[TL-7, TL-4]", "[TL-7, TL-13]")
+    );
+    assert!(!repo.run(&args).status.success());
+}
+
+#[test]
+fn next_checks_all_blockers_including_archived_and_other_boards() {
+    let repo = Repo::empty();
+    repo.text(&["init"]);
+    let config = repo.0.join(".tasklode/config.yml");
+    let settings = format!(
+        "{}  - id: supplies\n    path: supplies\n",
+        fs::read_to_string(&config).unwrap()
+    );
+    fs::write(&config, &settings).unwrap();
+    fs::create_dir(repo.0.join("supplies")).unwrap();
+    let first = link_task(1, "todo", "blocked_by: [TL-3, TL-4]\r\n");
+    fs::write(repo.task("first.md"), &first).unwrap();
+    fs::write(
+        repo.task("fallback.md"),
+        link_task(2, "todo", "next_steps: [TL-1]\r\n"),
+    )
+    .unwrap();
+    fs::write(
+        repo.task("archived.md"),
+        link_task(3, "done", "archived: true\r\n"),
+    )
+    .unwrap();
+    let other = repo.0.join("supplies/order.md");
+    fs::write(&other, link_task(4, "in-progress", "")).unwrap();
+
+    repo.text(&["user", "add", "@gardener", "--kind", "agent"]);
+    let claim = repo.run(&["claim", "TL-1", "--as", "@gardener"]);
+    assert_eq!(claim.status.code(), Some(1));
+    assert!(
+        String::from_utf8_lossy(&claim.stderr).contains("waiting for unfinished prerequisites")
+    );
+    assert_eq!(repo.json(&["next"])["id"], "TL-2");
+    assert_eq!(repo.json(&["show", "TL-1"])["ready"], false);
+    fs::write(&config, format!("{settings}respect_blocked_by: false\n")).unwrap();
+    assert_eq!(repo.json(&["next"])["id"], "TL-1");
+    assert_eq!(repo.json(&["next"])["ready"], false);
+    fs::write(&config, settings).unwrap();
+    fs::write(&other, link_task(4, "done", "")).unwrap();
+    assert_eq!(repo.json(&["next"])["id"], "TL-1");
+    assert_eq!(repo.json(&["next"])["ready"], true);
+}
+
+#[test]
+fn link_validation_reports_unknown_ids_cycles_and_warnings() {
+    let repo = Repo::empty();
+    repo.text(&["init"]);
+    fs::write(
+        repo.task("early.md"),
+        link_task(1, "done", "blocked_by: [TL-2]\r\n"),
+    )
+    .unwrap();
+    fs::write(
+        repo.task("drawing.md"),
+        link_task(2, "in-progress", "blocked_by: [TL-3]\r\n"),
+    )
+    .unwrap();
+    fs::write(
+        repo.task("review.md"),
+        link_task(3, "todo", "next_steps: [TL-999]\r\n"),
+    )
+    .unwrap();
+    assert!(
+        !repo
+            .run(&["link", "TL-1", "--next", "TL-3"])
+            .status
+            .success()
+    );
+    assert!(
+        !repo
+            .run(&["link", "TL-1", "--blocked-by", "TL-999"])
+            .status
+            .success()
+    );
+
+    let unknown = repo.run(&["validate", "--json"]);
+    assert_eq!(unknown.status.code(), Some(1));
+    let result: Value = serde_json::from_slice(&unknown.stdout).unwrap();
+    let problems = result["problems"].as_array().unwrap();
+    assert!(problems.iter().any(|problem| {
+        problem["error"]
+            .as_str()
+            .unwrap()
+            .contains("unknown task ID `TL-999`")
+    }));
+    assert_eq!(
+        problems
+            .iter()
+            .filter(|problem| problem["warning"] == true)
+            .count(),
+        2
+    );
+
+    fs::write(repo.task("review.md"), link_task(3, "todo", "")).unwrap();
+    let warnings = repo.run(&["validate", "--json"]);
+    assert!(warnings.status.success());
+    assert_eq!(
+        serde_json::from_slice::<Value>(&warnings.stdout).unwrap()["ok"],
+        true
+    );
+    assert!(String::from_utf8_lossy(&warnings.stderr).starts_with("warning: "));
+
+    fs::write(
+        repo.task("review.md"),
+        link_task(3, "todo", "blocked_by: [TL-1]\r\n"),
+    )
+    .unwrap();
+    let cycle = repo.run(&["validate"]);
+    assert_eq!(cycle.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&cycle.stderr).contains("task link cycle"));
 }

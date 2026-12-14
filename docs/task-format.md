@@ -35,6 +35,8 @@ priority: high
 tags: [observability, backups]
 due: 2026-12-20
 rank: hzzzzz
+blocked_by: [TL-4, TL-7]
+next_steps: [TL-9]
 related:
   - "docs/adr/0007-backup-alerts.md"
 created: 2026-12-10
@@ -70,7 +72,8 @@ Command output, test results, links to commits — required by some rules before
 | `due` | no | yes | ISO date |
 | `rank` | no | yes | order inside a column: base-36 text (`0-9a-z`) compared as text; moving a card changes only its own rank, unless cards in the target column have no usable rank — then they get evenly spaced ranks once |
 | `related` | no | preserved | links to docs, ADRs, other tasks (repository-relative paths or IDs) |
-| `blocked_by` | no | preserved | task IDs this task waits for |
+| `blocked_by` | no | yes | ordered list of task IDs that must all be done before this task is ready |
+| `next_steps` | no | yes | ordered list of task IDs suggested after this task |
 | `archived` | no | yes | `true` hides the task from the board; the file stays where it is |
 | `created`, `updated` | yes / no | yes | ISO date / ISO datetime |
 | `updated_by` | no | with `--as` | registered ID of the last explicitly attributed update |
@@ -83,8 +86,16 @@ The canonical form uses the repository's `id_prefix` from `config.yml` and a dec
 ### Field notes
 
 - The table gives the default frontmatter keys. Use `fields` in `.tasklode/config.yml` to map `status`, `assignees`, `priority`, `tags`, `due`, `title`, `created`, and `area` to keys already used by your notes. Tasklode uses the selected keys for reading, creating, adopting and editing files. For example, `fields: { assignees: owner, status: state }` reads and writes `owner` and `state` while keeping the default keys for the other fields.
-- A mapping changes the key, while the value format stays the same. For example, `owner` still holds a YAML list of member IDs. Use distinct keys made of ASCII letters, digits, underscores or hyphens that YAML reads as plain text. The fixed task keys `type`, `id`, `rank`, `updated`, `updated_by`, `archived`, `related`, and `blocked_by` are reserved. Changing the config does not rename existing keys.
+- A mapping changes the key, while the value format stays the same. For example, `owner` still holds a YAML list of member IDs. Use distinct keys made of ASCII letters, digits, underscores or hyphens that YAML reads as plain text. The fixed task keys `type`, `id`, `rank`, `updated`, `updated_by`, `archived`, `related`, `blocked_by`, and `next_steps` are reserved. Changing the config does not rename existing keys.
 - Use the **Area** field or `tasklode new --area AREA` and `tasklode edit ID --area AREA` to set the configured area key. Clear it in the card editor or with `tasklode edit ID --no-area`.
+
+### Task links
+
+Use full task IDs in `blocked_by` and `next_steps`. An omitted or empty list represents no links. IDs resolve across the repository, including archived tasks. A task is ready when every prerequisite is in a column listed in `done_statuses`. Archiving a prerequisite leaves its status and readiness effect intact. Suggested next steps are advisory and have no effect on readiness.
+
+Tasklode computes `blocks` and `previous_steps` from the saved links. The list order is used when numbering Board arrows. A prerequisite points toward its dependent, and a suggested next step points away from the task that suggests it. Unknown IDs and directed cycles in these links are validation errors. An in-progress or done task with unfinished prerequisites produces a warning.
+
+Link edits use the line editor and version-checked writes. Insertion checks both files before writing and rolls back an earlier write if the later write fails. A forced process exit between file replacements can interrupt rollback. See [decision 0015](decisions/0015-task-links.md).
 
 ## 4. Body sections
 
@@ -129,6 +140,7 @@ statuses:                      # columns, in board order
   - done
   - cancelled
 done_statuses: [done, cancelled]
+respect_blocked_by: true       # skip tasks with unfinished prerequisites in next
 next:
   columns: [queue, todo]        # eligible column IDs in search order
 handoff:
@@ -171,7 +183,7 @@ Columns can declare `in_progress: true` for claim or `review: true` for handoff 
 
 The CLI skips `done_statuses` when choosing work with `next`. When the key is absent, it skips `done` and `cancelled`. Set the list with `tasklode config done-statuses [STATUS...]`. With no status IDs, the command stores an empty list.
 
-Edit `next.columns` and `handoff.status` in **Settings → Board → Agent queue** or in `.tasklode/config.yml`. Both settings apply to all boards in the repository. Use configured column IDs and list each ID at most once in `next.columns`. When `next.columns` is absent or null, `next` searches only the first non-done column in board order. An empty list selects no columns. When `handoff.status` is absent or null, `handoff` moves the task to the column immediately after its current one. Explicit `--status` flags override these settings. Clear any queue references to a column before deleting it.
+Edit `next.columns`, `respect_blocked_by`, and `handoff.status` in **Settings → Board → Agent queue** or in `.tasklode/config.yml`. These settings apply to all boards in the repository. Set `respect_blocked_by: false` to include blocked tasks in `next` and allow claiming them. The default is `true`. Use configured column IDs and list each ID at most once in `next.columns`. When `next.columns` is absent or null, `next` searches only the first non-done column in board order. An empty list selects no columns. When `handoff.status` is absent or null, `handoff` moves the task to the column immediately after its current one. Explicit `--status` flags override these settings. Clear any queue references to a column before deleting it.
 
 Set `default_board` to the ID of the board the CLI should use when `--board` is omitted. If the key is absent or the ID is no longer listed, the CLI uses the first board under `boards`.
 
@@ -227,6 +239,8 @@ show_avatars: false          # opt in to remote member avatars
 card_open: double_click      # double_click | single_click
 shortcuts_enabled: true     # true | false
 activity_display: highlight_and_label # highlight_and_label | label | off
+show_link_arrows: true      # show linked task arrows on the Board
+link_arrow_seconds: 5      # visibility in seconds, from 1 to 30
 edit_locked: false
 home_board: main          # board ID, or null to use the first board
 default_view:             # board ID → board | table

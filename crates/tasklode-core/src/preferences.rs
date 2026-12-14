@@ -63,6 +63,10 @@ pub struct Preferences {
     #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "present")]
     pub activity_display: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "present")]
+    pub show_link_arrows: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "present")]
+    pub link_arrow_seconds: Option<u16>,
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "present")]
     pub edit_locked: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "present")]
     pub home_board: Option<Option<String>>,
@@ -141,6 +145,11 @@ impl Preferences {
                 &mut current.reduce_motion,
             ),
             ("show_avatars", self.show_avatars, &mut current.show_avatars),
+            (
+                "show_link_arrows",
+                self.show_link_arrows,
+                &mut current.show_link_arrows,
+            ),
             ("edit_locked", self.edit_locked, &mut current.edit_locked),
             (
                 "shortcuts_enabled",
@@ -152,6 +161,10 @@ impl Preferences {
                 set(key, value.to_string())?;
                 *field = Some(value);
             }
+        }
+        if let Some(seconds) = self.link_arrow_seconds {
+            set("link_arrow_seconds", seconds.to_string())?;
+            current.link_arrow_seconds = Some(seconds);
         }
         if let Some(board) = self.home_board {
             let value = board.as_deref().map_or_else(|| "null".into(), quote);
@@ -288,6 +301,14 @@ impl Preferences {
                 }
             }
         }
+        if self
+            .link_arrow_seconds
+            .is_some_and(|seconds| !(1..=30).contains(&seconds))
+        {
+            return Err(WriteError::Invalid(
+                "link_arrow_seconds must be an integer from 1 to 30".into(),
+            ));
+        }
         for view in self.default_view.values() {
             allowed("default_view", Some(view), &["board", "table"])?;
         }
@@ -361,6 +382,15 @@ impl Preferences {
             card_open: string("card_open")?,
             shortcuts_enabled: boolean("shortcuts_enabled")?,
             activity_display: string("activity_display")?,
+            show_link_arrows: boolean("show_link_arrows")?,
+            link_arrow_seconds: get("link_arrow_seconds")
+                .map(|value| match value {
+                    Yaml::Value(Scalar::Integer(seconds)) => {
+                        u16::try_from(*seconds).map_err(|_| invalid("link_arrow_seconds"))
+                    }
+                    _ => Err(invalid("link_arrow_seconds")),
+                })
+                .transpose()?,
             edit_locked: boolean("edit_locked")?,
             home_board: match get("home_board") {
                 Some(Yaml::Value(Scalar::Null)) => Some(None),
@@ -505,6 +535,29 @@ fn read(path: &Path) -> Result<Option<String>, WriteError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn link_arrow_preferences_preserve_other_settings() {
+        let root = crate::tempdir::Dir::new();
+        let path = preference_path(&root.0, "@sample").unwrap();
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let initial =
+            "# Personal\r\nunknown: keep # preserve\r\nshow_link_arrows: true # board only\r\n";
+        fs::write(&path, initial).unwrap();
+        let patch: Preferences =
+            serde_json::from_str(r#"{"show_link_arrows":false,"link_arrow_seconds":9}"#).unwrap();
+        let saved = patch.save(&root.0, "@sample").unwrap();
+        assert_eq!(Preferences::load(&root.0, "@sample").unwrap(), saved);
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            format!(
+                "{}link_arrow_seconds: 9\r\n",
+                initial.replace("true", "false")
+            )
+        );
+        assert!(Preferences::parse("link_arrow_seconds: 0").is_err());
+        assert!(Preferences::parse("link_arrow_seconds: 31").is_err());
+    }
 
     #[test]
     fn avatar_preferences_are_optional_booleans() {

@@ -8,6 +8,9 @@ All notable changes to this project are documented here. The format follows [Kee
 - Sort Board cards through View or a column’s menu, with personal settings for each board.
 - Serve several registered repositories from one local process with `tasklode serve --all`, with a remembered repository switcher and direct addresses.
 - Manage start at login with `tasklode service install`, `uninstall`, and `status` on Linux, macOS, and Windows. Installers offer to enable it in an interactive terminal.
+- Link tasks with hard prerequisites and suggested next steps, with reverse links, Board arrows, and readiness marks in the web UI.
+- Add `tasklode link` and `tasklode unlink`, including insertion between a prerequisite and its dependent. Validate links from the CLI and the Board diagnostics panel.
+- Skip blocked tasks in `next` and refuse to claim blocked tasks by default. Change this in **Settings → Board → Agent queue**.
 
 ### Changed
 

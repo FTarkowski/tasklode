@@ -49,6 +49,15 @@ pub struct TaskDetails {
     notes: Option<NotesRange>,
 }
 
+impl TaskDetails {
+    fn with_links(mut self, snapshot: Card) -> Self {
+        self.card.blocks = snapshot.blocks;
+        self.card.previous_steps = snapshot.previous_steps;
+        self.card.ready = snapshot.ready;
+        self
+    }
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct NewNote {
@@ -245,9 +254,9 @@ impl Config {
     ) -> Result<Created, WriteError> {
         let def = self.board(board)?;
         self.validate_status(status)?;
-        let (path, text) = self.read_task(root, board, source)?;
+        let (snapshot, text) = self.read_task(root, board, source)?;
         let mut file = TaskFile::parse(&text).map_err(|e| WriteError::Invalid(e.to_string()))?;
-        let original = self.details(path, &file)?.card;
+        let original = self.details(snapshot.path, &file)?.card;
         if original.id != source || original.archived {
             return Err(WriteError::NotFound(format!("no task `{source}`")));
         }
@@ -348,9 +357,11 @@ impl Config {
         board: &str,
         id: &str,
     ) -> Result<TaskDetails, WriteError> {
-        let (path, text) = self.read_task(root, board, id)?;
+        let (snapshot, text) = self.read_task(root, board, id)?;
         let file = TaskFile::parse(&text).map_err(|e| WriteError::Invalid(e.to_string()))?;
-        let details = self.details(path, &file)?;
+        let details = self
+            .details(snapshot.path.clone(), &file)?
+            .with_links(snapshot);
         if details.card.id != id || details.card.archived {
             return Err(WriteError::NotFound(format!("no task `{id}`")));
         }
@@ -364,7 +375,7 @@ impl Config {
         id: &str,
         patch: &TaskPatch,
     ) -> Result<TaskDetails, WriteError> {
-        self.update_task(root, board, id, &patch.version, |file| {
+        self.update_task(root, board, id, &patch.version, |file, _| {
             if let Some(fields) = &patch.fields {
                 self.edit_task_fields(root, file, fields)?;
             }
@@ -416,7 +427,13 @@ impl Config {
             assignees.push(actor);
         }
 
-        self.update_task(root, board, &card.id, &card.version, |file| {
+        self.update_task(root, board, &card.id, &card.version, |file, snapshot| {
+            if self.agent_queue.respect_blocked_by && !snapshot.ready {
+                return Err(WriteError::Refused(format!(
+                    "{} is waiting for unfinished prerequisites",
+                    card.id
+                )));
+            }
             apply(
                 file,
                 Edit::Set {
@@ -459,7 +476,7 @@ impl Config {
                     WriteError::Refused("no next column for handoff; specify --status".into())
                 })?,
         };
-        self.update_task(root, board, &card.id, &card.version, |file| {
+        self.update_task(root, board, &card.id, &card.version, |file, _| {
             file.replace_handoff(entries)?;
             apply(
                 file,
@@ -494,9 +511,10 @@ impl Config {
         board: &str,
         id: &str,
         expected: &str,
-        edit: impl FnOnce(&mut TaskFile) -> Result<(), WriteError>,
+        edit: impl FnOnce(&mut TaskFile, &Card) -> Result<(), WriteError>,
     ) -> Result<TaskDetails, WriteError> {
-        let (path, text) = self.read_task(root, board, id)?;
+        let (snapshot, text) = self.read_task(root, board, id)?;
+        let path = &snapshot.path;
         if version(text.as_bytes()) != expected {
             return Err(WriteError::Conflict(path.into()));
         }
@@ -505,9 +523,9 @@ impl Config {
         if original.card.id != id || original.card.archived {
             return Err(WriteError::Conflict(path.into()));
         }
-        edit(&mut file)?;
+        edit(&mut file, &snapshot)?;
         if file.to_text() == text {
-            return Ok(original);
+            return Ok(original.with_links(snapshot));
         }
 
         stamp_update(&mut file, &now(), self.actor.as_deref())?;
@@ -551,7 +569,7 @@ impl Config {
             ));
         }
         write_if_unchanged(&canonical, &text, &new)?;
-        Ok(details)
+        Ok(details.with_links(snapshot))
     }
 
     pub fn add_note(
@@ -561,7 +579,8 @@ impl Config {
         id: &str,
         note: &NewNote,
     ) -> Result<TaskDetails, WriteError> {
-        let (path, text) = self.read_task(root, board, id)?;
+        let (snapshot, text) = self.read_task(root, board, id)?;
+        let path = &snapshot.path;
         let mut file = TaskFile::parse(&text).map_err(|e| WriteError::Invalid(e.to_string()))?;
         let card = self
             .card_from_file(path.clone(), &file)
@@ -618,19 +637,17 @@ impl Config {
         let new = file.to_text();
         let details = self.details(path.clone(), &file)?;
         write_if_unchanged(&root.join(path), &text, &new)?;
-        Ok(details)
+        Ok(details.with_links(snapshot))
     }
 
     // Use the board's duplicate and archive checks before resolving an ID to a path.
-    fn read_task(
-        &self,
-        root: &Path,
-        board: &str,
-        id: &str,
-    ) -> Result<(String, String), WriteError> {
+    fn read_task(&self, root: &Path, board: &str, id: &str) -> Result<(Card, String), WriteError> {
         let card = self.find_task(root, board, id, false)?;
         let text = read_task_file(root, &card)?;
-        Ok((card.path, text))
+        if version(text.as_bytes()) != card.version {
+            return Err(WriteError::Conflict(root.join(card.path)));
+        }
+        Ok((card, text))
     }
 
     fn find_task(

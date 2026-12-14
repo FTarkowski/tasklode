@@ -89,6 +89,7 @@ fn repository_router(repos: Repositories, port: u16, read_only: bool) -> Router 
             "/api/boards/{board}/tasks/{id}",
             get(task_details).patch(edit_task),
         )
+        .route("/api/boards/{board}/tasks/{id}/links", patch(change_links))
         .route("/api/boards/{board}/tasks/{id}/copy", post(copy_task))
         .route("/api/boards/{board}/tasks/{id}/notes", post(add_note))
         .route("/api/boards/{board}/tasks/{id}/archive", post(archive_task))
@@ -489,6 +490,26 @@ async fn edit_task(
         return Ok((StatusCode::CONFLICT, "the task changed on disk; reload it").into_response());
     }
     Ok(written(result.map(Json), StatusCode::OK))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TaskLinks {
+    version: String,
+    change: tasklode_core::LinkChange,
+}
+
+async fn change_links(
+    Extension(app): Extension<App>,
+    Path((board, id)): Path<(String, String)>,
+    Query(actor): Query<Actor>,
+    Json(patch): Json<TaskLinks>,
+) -> Response {
+    let _guard = app.writer.lock().await;
+    let result = task_config(&app, &actor).and_then(|config| {
+        config.change_links(&app.root, &board, &id, Some(&patch.version), &patch.change)
+    });
+    written(result, StatusCode::NO_CONTENT)
 }
 
 async fn add_note(
@@ -1339,6 +1360,68 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn task_link_route_writes_checked_versions_and_exposes_links_and_diagnostics() {
+        let root =
+            std::env::temp_dir().join(format!("tasklode-server-links-{}", std::process::id()));
+        std::fs::create_dir(&root).unwrap();
+        Config::init(&root, "tasks", "TL").unwrap().unwrap();
+        let card = "---\r\ntype: task\r\nid: TL-1\r\ntitle: Build a planter\r\ntask_status: in-progress\r\ncreated: 2000-01-01\r\ncustom: [keep] # comment\r\n---\r\nNotes without a final newline";
+        let owner = root.join("tasks/owner.md");
+        std::fs::write(&owner, card).unwrap();
+        std::fs::write(
+            root.join("tasks/blocker.md"),
+            card.replace("TL-1", "TL-2")
+                .replace("Build a planter", "Buy boards")
+                .replace("in-progress", "todo"),
+        )
+        .unwrap();
+
+        let app = router(root.clone(), 4280, false);
+        let config = Config::load(&root).unwrap();
+        let initial = config.task_details(&root, "main", "TL-1").unwrap();
+        let patch = serde_json::json!({
+            "version": initial.card.version,
+            "change": {"kind": "blocked_by", "ids": ["TL-2"], "remove": false}
+        })
+        .to_string();
+        let path = "/api/boards/main/tasks/TL-1/links";
+        for (router, expected) in [
+            (router(root.clone(), 4280, true), StatusCode::FORBIDDEN),
+            (app.clone(), StatusCode::NO_CONTENT),
+            (app.clone(), StatusCode::CONFLICT),
+        ] {
+            let response = router
+                .oneshot(write(Method::PATCH, path, &patch))
+                .await
+                .unwrap();
+            assert_eq!(response.status(), expected);
+        }
+        let saved = std::fs::read_to_string(&owner).unwrap();
+        let unstamped: String = saved
+            .split_inclusive('\n')
+            .filter(|line| !line.starts_with("updated: "))
+            .collect();
+        assert_eq!(
+            unstamped,
+            card.replace(
+                "custom: [keep] # comment\r\n",
+                "custom: [keep] # comment\r\nblocked_by: [TL-2]\r\n"
+            )
+        );
+
+        let response = app
+            .oneshot(write(Method::GET, "/api/boards/main", ""))
+            .await
+            .unwrap();
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let board: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(board["cards"][0]["blocks"], serde_json::json!(["TL-1"]));
+        assert_eq!(board["cards"][1]["ready"], false);
+        assert_eq!(board["link_problems"][0]["warning"], true);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test]
     async fn agent_queue_settings_validate_and_write_together() {
         let dir = std::env::temp_dir().join(format!(
             "tasklode-server-agent-queue-{}",
@@ -1369,7 +1452,7 @@ mod tests {
         let first = board().await;
         assert_eq!(
             first["agent_queue"],
-            serde_json::json!({"columns": ["todo"], "status": null})
+            serde_json::json!({"columns": ["todo"], "status": null, "respect_blocked_by": true})
         );
         let version = first["config_version"].as_str().unwrap();
         for (columns, status) in [
@@ -1388,12 +1471,15 @@ mod tests {
             assert_eq!(res.status(), StatusCode::BAD_REQUEST);
         }
         assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
+        let body = serde_json::json!({
+            "version": version, "columns": ["review", "todo"], "status": "done", "respect_blocked_by": false
+        });
         let res = app
             .clone()
-            .oneshot(save(
-                version,
-                serde_json::json!(["review", "todo"]),
-                serde_json::json!("done"),
+            .oneshot(write(
+                Method::PUT,
+                "/api/settings/agent-queue",
+                &body.to_string(),
             ))
             .await
             .unwrap();
@@ -1401,12 +1487,12 @@ mod tests {
         let saved = std::fs::read_to_string(&path).unwrap();
         assert_eq!(
             saved,
-            "statuses: [todo, review, done] # keep\r\nnext:\r\n  columns:\r\n    - review\r\n    - todo\r\n  extra: keep\r\nboards: [{id: main, path: tasks}]\r\nhandoff:\r\n  status: done\r\n"
+            "statuses: [todo, review, done] # keep\r\nnext:\r\n  columns:\r\n    - review\r\n    - todo\r\n  extra: keep\r\nboards: [{id: main, path: tasks}]\r\nhandoff:\r\n  status: done\r\nrespect_blocked_by: false\r\n"
         );
         let current = board().await;
         assert_eq!(
             current["agent_queue"],
-            serde_json::json!({"columns": ["review", "todo"], "status": "done"})
+            serde_json::json!({"columns": ["review", "todo"], "status": "done", "respect_blocked_by": false})
         );
 
         let clear = |version| save(version, serde_json::Value::Null, serde_json::Value::Null);
@@ -1426,10 +1512,10 @@ mod tests {
         assert_eq!(res.status(), StatusCode::NO_CONTENT);
         assert_eq!(
             board().await["agent_queue"],
-            serde_json::json!({"columns": null, "status": null})
+            serde_json::json!({"columns": null, "status": null, "respect_blocked_by": false})
         );
         assert_eq!(std::fs::read_to_string(&path).unwrap().as_bytes(),
-            b"statuses: [todo, review, done] # keep\r\nnext:\r\n  extra: keep\r\nboards: [{id: main, path: tasks}]\r\nhandoff: {}\r\n");
+            b"statuses: [todo, review, done] # keep\r\nnext:\r\n  extra: keep\r\nboards: [{id: main, path: tasks}]\r\nhandoff: {}\r\nrespect_blocked_by: false\r\n");
         std::fs::remove_dir_all(dir).unwrap();
     }
 
