@@ -43,7 +43,7 @@ export function nextTableSort(sort: TableSort, field: TableField): TableSort {
 
 export function sortTableCards(cards: Card[], board: Pick<Board, 'columns' | 'priorities'>, sort: TableSort): Card[] {
   const columns = new Map(board.columns.map(({ id }, index) => [id, index]))
-  const priorities = new Map(board.priorities.map((id, index) => [id, index]))
+  const priorities = new Map(board.priorities.map((id, index) => [id, board.priorities.length - index]))
   const descending = sort?.startsWith('-') ?? false
   const field = descending ? sort?.slice(1) : sort
   const direction = descending ? -1 : 1
