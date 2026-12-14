@@ -87,9 +87,19 @@ pub fn add(file: &Path, path: &Path) -> Result<(), WriteError> {
     })
 }
 
+/// A removed repository no longer exists, so resolve its nearest existing parent instead:
+/// temp and home folders can sit behind a symlink (`/var` on macOS) or a verbatim prefix (Windows).
+fn canonical_even_if_missing(path: &Path) -> Option<PathBuf> {
+    if let Ok(path) = path.canonicalize() {
+        return Some(path);
+    }
+    let parent = canonical_even_if_missing(path.parent()?)?;
+    Some(parent.join(path.file_name()?))
+}
+
 pub fn remove(file: &Path, path: &Path) -> Result<(), WriteError> {
     let absolute = std::path::absolute(path).map_err(|e| file_error(path, e))?;
-    let canonical = absolute.canonicalize().ok();
+    let canonical = canonical_even_if_missing(&absolute);
     let root = canonical.as_deref().and_then(discover);
     change(file, |registry| {
         let repos = &mut registry.repositories;
@@ -97,7 +107,9 @@ pub fn remove(file: &Path, path: &Path) -> Result<(), WriteError> {
             .iter()
             .position(|repo| {
                 same_path(&repo.path, &absolute)
-                    || canonical.as_ref().is_some_and(|path| repo.path == *path)
+                    || canonical
+                        .as_ref()
+                        .is_some_and(|path| same_path(&repo.path, path))
             })
             .or_else(|| {
                 repos
