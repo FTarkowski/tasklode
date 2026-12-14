@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.0.7] — sorting, background service, task links
+
 ### Added
 - Sort Board cards through View or a column’s menu, with personal settings for each board.
 - Serve several registered repositories from one local process with `tasklode serve --all`, with a remembered repository switcher and direct addresses.
@@ -95,7 +97,8 @@ All notable changes to this project are documented here. The format follows [Kee
 - CLI for people and agents: `list`, `show`, `new`, `move`, `edit`, `note`, `next`, `archive`, `restore`, `validate`, `user`, `priority`, `serve`; `--json`, `--fields`, `--as`.
 - Agent workflow guide and a reusable skill.
 
-[Unreleased]: https://github.com/FTarkowski/tasklode/compare/v0.0.6...HEAD
+[Unreleased]: https://github.com/FTarkowski/tasklode/compare/v0.0.7...HEAD
+[0.0.7]: https://github.com/FTarkowski/tasklode/compare/v0.0.6...v0.0.7
 [0.0.6]: https://github.com/FTarkowski/tasklode/compare/v0.0.5...v0.0.6
 [0.0.5]: https://github.com/FTarkowski/tasklode/compare/v0.0.4...v0.0.5
 [0.0.4]: https://github.com/FTarkowski/tasklode/compare/v0.0.3...v0.0.4
