@@ -1,6 +1,7 @@
 mod args;
 mod output;
 mod people;
+mod service;
 mod setup;
 mod setup_ignore;
 mod update;
@@ -8,6 +9,7 @@ mod update;
 use std::io::{self, IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::Arc;
 
 use clap::Parser;
 use serde_json::json;
@@ -15,6 +17,7 @@ use tasklode_core::{
     AdoptReport, CardPosition, Config, Direction, ImportFormat, ImportReport, NewNote, NewTask,
     TaskFields, TaskPatch, WriteError, tag_changes,
 };
+use tasklode_server::Repositories;
 
 use args::{BoardConfig, Body, Cli, Command, Edit, Priority, PriorityDirection};
 use output::{emit, report_error};
@@ -71,7 +74,14 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
             .unwrap_or_else(std::env::current_dir)
             .map_err(|error| WriteError::File(error.to_string()))?;
         if command.is_none() && root.join(".tasklode/config.yml").is_file() {
-            return launch(root, 4280, false, json, !no_open, None);
+            return launch(
+                single(root),
+                service::single_port(None),
+                false,
+                json,
+                !no_open,
+                None,
+            );
         }
         let (yes, undo, force) = match command {
             Some(Command::Setup { yes, undo, force }) => (yes, undo, force),
@@ -84,7 +94,14 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
         }
         let interactive = io::stdin().is_terminal() && io::stdout().is_terminal();
         if let Some(board) = setup::run(&root, explicit_root, yes, interactive)? {
-            return launch(root, 0, false, json, interactive && !no_open, Some(&board));
+            return launch(
+                single(root),
+                0,
+                false,
+                json,
+                interactive && !no_open,
+                Some(&board),
+            );
         }
         return Ok(ExitCode::SUCCESS);
     }
@@ -98,6 +115,36 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
         update::run(check, version, json)
             .map_err(|e| WriteError::File(format!("self-update: {e}")))?;
         return Ok(ExitCode::SUCCESS);
+    }
+    if let Command::Service(action) = command {
+        if actor.is_some() {
+            return Err(WriteError::Invalid("service does not accept --as".into()));
+        }
+        service::run(action, root, json)
+            .map_err(|error| WriteError::File(format!("service: {error}")))?;
+        return Ok(ExitCode::SUCCESS);
+    }
+    if let Command::Serve {
+        port,
+        read_only,
+        all: true,
+    } = command
+    {
+        if actor.is_some() {
+            return Err(WriteError::Invalid(
+                "--as requires a writing command".into(),
+            ));
+        }
+        let file = service::repo_file().map_err(|error| WriteError::File(error.to_string()))?;
+        let open = !no_open && io::stdin().is_terminal() && io::stdout().is_terminal();
+        return launch(
+            Repositories::All(file),
+            port.unwrap_or(service::DEFAULT_PORT),
+            read_only,
+            json,
+            open,
+            None,
+        );
     }
     let root = match root {
         Some(dir) => dir,
@@ -181,8 +228,18 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
         }
         return Ok(ExitCode::SUCCESS);
     }
-    if let Command::Serve { port, read_only } = command {
-        return launch(root, port, read_only, json, false, None);
+    if let Command::Serve {
+        port, read_only, ..
+    } = command
+    {
+        return launch(
+            single(root),
+            service::single_port(port),
+            read_only,
+            json,
+            false,
+            None,
+        );
     }
     if matches!(command, Command::Validate) {
         return validate(&root, json);
@@ -531,6 +588,7 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
         | Command::Setup { .. }
         | Command::Adopt { .. }
         | Command::Serve { .. }
+        | Command::Service(_)
         | Command::SelfUpdate { .. }
         | Command::Validate
         | Command::User(_)
@@ -731,30 +789,59 @@ fn report_adoption(report: &AdoptReport, json: bool) -> Result<ExitCode, WriteEr
     Ok(ExitCode::from(code))
 }
 
+fn single(root: PathBuf) -> Repositories {
+    Repositories::Single(Arc::new(root))
+}
+
 fn launch(
-    root: PathBuf,
+    repos: Repositories,
     port: u16,
     read_only: bool,
     json: bool,
     open: bool,
     board: Option<&str>,
 ) -> Result<ExitCode, WriteError> {
-    serve(root, port, read_only, json, open, board)
+    #[cfg(windows)]
+    let mut log = if matches!(repos, Repositories::All(_)) {
+        std::env::var_os("TASKLODE_SERVICE_LOG")
+            .map(|path| {
+                std::fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(path)
+            })
+            .transpose()
+            .map_err(|error| WriteError::File(format!("service log: {error}")))?
+    } else {
+        None
+    };
+    #[cfg(windows)]
+    if let Some(log) = log.as_mut() {
+        let result = serve(repos, port, read_only, json, open, board, log);
+        if let Err(error) = &result {
+            let _ = writeln!(log, "error: serve: {error}");
+        }
+        return result
+            .map(|()| ExitCode::SUCCESS)
+            .map_err(|error| WriteError::File(format!("serve: {error}")));
+    }
+    serve(repos, port, read_only, json, open, board, &mut io::stdout())
         .map_err(|error| WriteError::File(format!("serve: {error}")))?;
     Ok(ExitCode::SUCCESS)
 }
 
 #[tokio::main]
 async fn serve(
-    root: PathBuf,
+    repos: Repositories,
     port: u16,
     read_only: bool,
     json: bool,
     open: bool,
     board: Option<&str>,
+    out: &mut impl Write,
 ) -> io::Result<()> {
-    tasklode_server::serve(root, port, read_only, |port| {
-        let mut url = format!("http://127.0.0.1:{port}/");
+    tasklode_server::serve(repos, port, read_only, |port| {
+        let mut url = service::url(port);
         if let Some(board) = board {
             url.push_str("?board=");
             url.push_str(board);
@@ -765,7 +852,6 @@ async fn serve(
             let mode = if read_only { " (read-only)" } else { "" };
             format!("Tasklode: {url}{mode}")
         };
-        let mut out = io::stdout().lock();
         writeln!(out, "{line}")?;
         out.flush()?;
         if open && let Err(error) = open_browser(&url) {

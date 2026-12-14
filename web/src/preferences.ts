@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { getMe, getPreferences, savePreferences, setTaskActor } from './api.ts'
+import { getMe, getPreferences, repositorySlug, savePreferences, setTaskActor } from './api.ts'
 import type { Identity, Preferences } from './api.ts'
 import { parseBoardSort } from './boardSort.ts'
 import { readColumnWidths } from './columnWidths.ts'
@@ -21,7 +21,7 @@ const boardSortKey = 'tasklode-board-sort'
 
 export function readLocal(key: string) {
   try {
-    return localStorage.getItem(key)
+    return localStorage.getItem(storageKey(key))
   } catch {
     return null
   }
@@ -29,11 +29,18 @@ export function readLocal(key: string) {
 
 export function saveLocal(key: string, value: string | null) {
   try {
+    key = storageKey(key)
     if (value === null) localStorage.removeItem(key)
     else localStorage.setItem(key, value)
   } catch {
     // The preference still applies for this page.
   }
+}
+
+function storageKey(key: string) {
+  return repositorySlug && key !== 'tasklode-theme-cache' && key !== 'tasklode-mode-cache'
+    ? `${key}:repo:${repositorySlug}`
+    : key
 }
 
 export function localList(key: string): string[] {

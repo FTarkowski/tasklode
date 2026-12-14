@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use clap::{Args, Parser, Subcommand};
 
 use crate::people::People;
+use crate::service::Service;
 
 #[derive(Parser)]
 #[command(
@@ -180,16 +181,22 @@ pub enum Command {
         #[arg(long, value_name = "TAG")]
         version: Option<String>,
     },
-    /// Open the board of a repository on http://127.0.0.1
+    /// Serve task boards on http://tasklode.localhost
     #[command(after_help = "Example: tasklode serve --root examples/demo --read-only")]
     Serve {
-        /// Port on 127.0.0.1 (0 picks a free one)
-        #[arg(long, default_value_t = 4280)]
-        port: u16,
+        /// Port on 127.0.0.1 (defaults to 4280, 0 picks a free one)
+        #[arg(long)]
+        port: Option<u16>,
         /// Refuse every change (show the board without editing)
         #[arg(long)]
         read_only: bool,
+        /// Serve the user-level repository list
+        #[arg(long, conflicts_with = "root")]
+        all: bool,
     },
+    /// Manage the repository list and the login service
+    #[command(subcommand)]
+    Service(Service),
 }
 
 #[derive(clap::Subcommand)]

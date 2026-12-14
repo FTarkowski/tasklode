@@ -506,6 +506,10 @@ button:disabled {
   color: var(--muted);
 }
 
+.repository-picker {
+  max-inline-size: 24ch;
+}
+
 .board-picker select {
   appearance: none;
   overflow: hidden;

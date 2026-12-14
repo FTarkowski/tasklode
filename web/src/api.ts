@@ -15,6 +15,22 @@ export interface BoardList {
   boards: BoardSummary[]
 }
 
+export interface RepositoryOption {
+  slug: string
+  name: string
+}
+
+export interface RepositoryList {
+  repos: RepositoryOption[]
+  pinned: string | null
+}
+
+export let repositorySlug: string | undefined
+
+export function setRepository(slug: string) {
+  repositorySlug = slug
+}
+
 export interface BoardSettingsData {
   version: string
   read_only: boolean
@@ -167,7 +183,11 @@ export class RequestError extends Error {
 }
 
 async function request(path: string, options: RequestInit): Promise<Response> {
-  const response = await fetch(path, options)
+  const headers = new Headers(options.headers)
+  if (repositorySlug && path !== '/api/repositories') {
+    headers.set('X-Tasklode-Repository', repositorySlug)
+  }
+  const response = await fetch(path, { ...options, headers })
 
   if (response.headers.get('Content-Type')?.startsWith('text/html')) {
     throw new RequestError(response.status, t('request.html'))
@@ -188,6 +208,10 @@ async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
 
 export function getBoards(signal?: AbortSignal): Promise<BoardList> {
   return getJson('/api/boards', signal)
+}
+
+export function getRepositories(): Promise<RepositoryList | null> {
+  return getJson('/api/repositories')
 }
 
 export function getGit(signal?: AbortSignal): Promise<GitStatus> {
