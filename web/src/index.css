@@ -556,17 +556,21 @@ button:disabled {
   opacity: 0;
 }
 
-.board-link-arrows marker path, .board-link-arrows text {
-  fill: var(--accent);
+.board-link-head {
+  fill: var(--board);
+}
+
+.board-link-head polygon + polygon, .board-link-arrows text {
+  fill: var(--link-color);
 }
 
 .board-link-line, .board-link-arrows circle {
-  stroke: var(--accent);
-  stroke-width: 2;
+  stroke: var(--link-color);
 }
 
 .board-link-line {
   fill: none;
+  stroke-width: 2.5;
   filter: drop-shadow(0 0 1px var(--board));
 }
 
@@ -576,11 +580,44 @@ button:disabled {
 
 .board-link-arrows circle {
   fill: var(--card);
+  stroke-width: 2;
 }
 
 .board-link-arrows text {
   font-size: 11px;
   font-weight: 700;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-reduce-motion]) .board-link-line {
+    animation: board-link-reveal 400ms ease-out both;
+  }
+
+  :root:not([data-reduce-motion]) [data-link-kind='waiting'] .board-link-line {
+    animation-name: board-link-draw;
+  }
+
+  :root:not([data-reduce-motion]) :is(.board-link-head, .board-link-number) {
+    animation: board-link-reveal 80ms ease-out 400ms both;
+  }
+}
+
+@keyframes board-link-draw {
+  from { stroke-dasharray: 1 1; stroke-dashoffset: 1; }
+  to { stroke-dasharray: 1 1; stroke-dashoffset: 0; }
+}
+
+@keyframes board-link-reveal {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.card[data-link-endpoint='source'] {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--link-color) 45%, transparent);
+}
+
+.card[data-link-endpoint='target'] {
+  box-shadow: inset 0 0 0 2px var(--link-color);
 }
 
 .card-slot[data-link-dimmed] > .card {

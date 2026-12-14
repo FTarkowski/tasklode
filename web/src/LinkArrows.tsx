@@ -1,16 +1,16 @@
-import { useId, useLayoutEffect, useState } from 'react'
-import type { RefObject } from 'react'
-import { linkCurve, selectLinkArrows } from './linkArrows.ts'
+import { useLayoutEffect, useState } from 'react'
+import type { CSSProperties, RefObject } from 'react'
+import { layoutLinkArrows } from './linkArrows.ts'
+import type { selectLinkArrows } from './linkArrows.ts'
 
-type Arrow = ReturnType<typeof selectLinkArrows>[number]
+type Arrow = ReturnType<typeof selectLinkArrows>[number] & { color: string }
 
 export default function LinkArrows({ board, arrows, fading }: {
   board: RefObject<HTMLDivElement | null>
   arrows: Arrow[]
   fading: boolean
 }) {
-  const marker = useId()
-  const [shapes, setShapes] = useState<(Arrow & ReturnType<typeof linkCurve>)[]>([])
+  const [shapes, setShapes] = useState<ReturnType<typeof layoutLinkArrows<Arrow>>>([])
   useLayoutEffect(() => {
     const columns = board.current
     if (!columns || !arrows.length) return
@@ -21,6 +21,10 @@ export default function LinkArrows({ board, arrows, fading }: {
         .map((card) => [card.dataset.cardId!, card]),
     )
     let frame = 0
+    const clearHighlight = (card: HTMLElement) => {
+      delete card.dataset.linkEndpoint
+      card.style.removeProperty('--link-color')
+    }
 
     const measure = () => {
       const viewport = columns.getBoundingClientRect()
@@ -32,11 +36,22 @@ export default function LinkArrows({ board, arrows, fading }: {
         const center = (rect.top + rect.bottom) / 2
         if (!list || (center >= list.top && center <= list.bottom)) rects.set(id, rect)
       }
-      setShapes(arrows.flatMap((arrow) => {
-        const from = rects.get(arrow.from)
-        const to = rects.get(arrow.to)
-        return from && to ? [{ ...arrow, ...linkCurve(from, to, origin) }] : []
-      }))
+      const shapes = layoutLinkArrows(arrows, rects, origin)
+      const sources = new Map<string, string>()
+      const targets = new Map<string, string>()
+      for (const { from, to, color } of shapes) {
+        sources.set(from, color)
+        if (!targets.has(to)) targets.set(to, color)
+      }
+      for (const [id, card] of cards) {
+        const target = targets.get(id)
+        const color = target ?? sources.get(id)
+        if (color) {
+          card.dataset.linkEndpoint = target ? 'target' : 'source'
+          card.style.setProperty('--link-color', color)
+        } else clearHighlight(card)
+      }
+      setShapes(shapes)
     }
 
     function schedule() {
@@ -53,20 +68,23 @@ export default function LinkArrows({ board, arrows, fading }: {
       cancelAnimationFrame(frame)
       resizing.disconnect()
       columns.removeEventListener('scroll', schedule, true)
+      for (const card of cards.values()) clearHighlight(card)
     }
   }, [board, arrows])
 
   return (
     <svg className="board-link-arrows" aria-hidden="true" data-fading={fading || undefined}>
-      <defs>
-        <marker id={marker} markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto" markerUnits="userSpaceOnUse">
-          <path d="M 0 0 L 7 3.5 L 0 7 Z" />
-        </marker>
-      </defs>
-      {shapes.map(({ path, label, kind, number }) => <g key={number} data-link-kind={kind}>
-        <path className="board-link-line" d={path} markerEnd={`url(#${marker})`} />
-        <circle cx={label.x} cy={label.y} r="9" />
-        <text x={label.x} y={label.y} dy=".35em" textAnchor="middle">{number}</text>
+      {shapes.map(({ from, to, path, headOutline, headFill, label, kind, number, color }) => <g
+        key={`${from}:${to}:${kind}`} data-link-kind={kind} style={{ '--link-color': color } as CSSProperties}>
+        <path className="board-link-line" d={path} pathLength={kind === 'waiting' ? 1 : undefined} />
+        <g className="board-link-head">
+          <polygon points={headOutline} />
+          <polygon points={headFill} />
+        </g>
+        <g className="board-link-number">
+          <circle cx={label.x} cy={label.y} r="9" />
+          <text x={label.x} y={label.y} dy=".35em" textAnchor="middle">{number}</text>
+        </g>
       </g>)}
     </svg>
   )

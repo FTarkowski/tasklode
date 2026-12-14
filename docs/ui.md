@@ -156,7 +156,9 @@ The task editor shows `## Handoff` as a highlighted block below the body preview
 
 Add prerequisites, dependents, and suggested next steps from **Linked tasks** in the task editor. Search by full ID or title. Choose a linked task to locate and highlight it on its Board or in the archive. Board cards with prerequisites show a lock while waiting and a check once all prerequisites are done.
 
-Select a Board card or choose **Show task links** from its action menu to display numbered arrows. Solid arrows run from prerequisites to the selected card. Dashed arrows run from the selected card to suggested next steps. The other cards dim while arrows are visible. Click elsewhere or press Escape to dismiss the arrows. **Settings → Appearance** controls whether arrows show and how long they stay. Reduced motion removes the fade.
+Select a Board card or choose **Show task links** from its action menu to display numbered arrows. Solid arrows run from prerequisites to the selected card. Dashed arrows run from the selected card to suggested next steps. Each line, arrowhead, and number uses the source task's priority color from **Settings → Board**, or the theme accent when there is no priority color. The same color highlights the target card edge and appears more subtly on the source. When several arrows end on one card, its highlight uses the first visible incoming arrow's color. Other cards dim while arrows are visible.
+
+Solid lines draw toward the target and dashed lines fade in with their dash pattern intact. Arrowheads and numbers appear after the lines. Reduced motion shows the complete arrows immediately. Click elsewhere or press Escape to dismiss the arrows. **Settings → Appearance** controls whether arrows show and how long they stay.
 
 ### Git status
 
