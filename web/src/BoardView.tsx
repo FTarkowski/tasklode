@@ -17,7 +17,7 @@ import EditorDialog from './EditorDialog.tsx'
 import { createCardFilter } from './filter.ts'
 import { LockIcon, MoreIcon, PlusIcon } from './icons.tsx'
 import LinkArrows from './LinkArrows.tsx'
-import { selectLinkArrows } from './linkArrows.ts'
+import { linkColor, selectLinkArrows } from './linkArrows.ts'
 import { activityDuration } from './liveReload.ts'
 import type { CardActivity } from './liveReload.ts'
 import PriorityMark from './PriorityMark.tsx'
@@ -572,12 +572,14 @@ export default function BoardView({
   const selectedLinks = useMemo(() => {
     const card = linkSelection && board.cards.find(({ id }) => id === linkSelection.id)
     if (!card || !linkArrowSeconds) return []
-    const visibleIds = new Set<string>()
+    const priorities = new Map<string, Card['priority']>()
     for (const [status, cards] of visibleCards) {
-      if (!hidden.includes(status)) for (const { id } of cards) visibleIds.add(id)
+      if (!hidden.includes(status)) for (const { id, priority } of cards) priorities.set(id, priority)
     }
-    return selectLinkArrows(card, visibleIds)
-  }, [board.cards, hidden, linkArrowSeconds, linkSelection, visibleCards])
+    return selectLinkArrows(card, new Set(priorities.keys())).map((arrow) => ({
+      ...arrow, color: linkColor(priorities.get(arrow.from) ?? null, board),
+    }))
+  }, [board, hidden, linkArrowSeconds, linkSelection, visibleCards])
   const activeLinks = selectedLinks.length && !fading
     ? new Set(selectedLinks.flatMap(({ from, to }) => [from, to]))
     : undefined

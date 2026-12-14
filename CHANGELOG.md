@@ -14,6 +14,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Changed
 
+- Make Board links easier to follow with outlined arrowheads, source priority colors, and numbered right-angle routes that use separate lanes in gutters and pass between cards.
 - Local board URLs use `tasklode.localhost`. The server binds to loopback and checks the request host and write origin.
 
 ## [0.0.6] — setup wizard
