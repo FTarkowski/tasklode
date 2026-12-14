@@ -17,6 +17,8 @@ const base = {
   hidden_fields: { 'table:main': ['updated'] },
   column_widths: { title: 240, tags: 90 },
   table_sort: { main: 'title', other: '-due' } as const,
+  board_sort: { main: 'priority', other: 'manual' } as const,
+  board_column_sort: { main: { todo: 'manual', done: '-created' }, other: { todo: 'due' } } as const,
 }
 const patch = {
   reduce_motion: false,
@@ -25,6 +27,8 @@ const patch = {
   hidden_fields: { 'board:main': ['tags'] },
   column_widths: { tags: 100 },
   table_sort: { main: null },
+  board_sort: { other: '-title' } as const,
+  board_column_sort: { main: { todo: null }, third: { done: 'id' } } as const,
 }
 assert.deepEqual(mergePreferences(base, patch), {
   theme: 'github',
@@ -34,6 +38,8 @@ assert.deepEqual(mergePreferences(base, patch), {
   hidden_fields: { 'table:main': ['updated'], 'board:main': ['tags'] },
   column_widths: { title: 240, tags: 100 },
   table_sort: { main: null, other: '-due' },
+  board_sort: { main: 'priority', other: '-title' },
+  board_column_sort: { main: { todo: null, done: '-created' }, other: { todo: 'due' }, third: { done: 'id' } },
 })
 assert.deepEqual(base.hidden_columns.main, ['todo'])
 

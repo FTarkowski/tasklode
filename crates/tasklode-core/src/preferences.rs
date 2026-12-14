@@ -30,6 +30,7 @@ const TABLE_FIELDS: &[&str] = &[
     "due",
     "updated",
 ];
+const BOARD_SORT_FIELDS: &[&str] = &["priority", "due", "created", "updated", "id", "title"];
 const CARD_FIELDS: &[&str] = &[
     "status",
     "id",
@@ -75,6 +76,10 @@ pub struct Preferences {
     pub column_widths: BTreeMap<String, u16>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub table_sort: BTreeMap<String, Option<String>>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub board_sort: BTreeMap<String, String>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub board_column_sort: BTreeMap<String, BTreeMap<String, Option<String>>>,
     #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "present")]
     pub card_fields: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "present")]
@@ -201,9 +206,28 @@ impl Preferences {
             current.table_sort.extend(self.table_sort);
             set(
                 "table_sort",
-                render_map(&current.table_sort, |sort| match sort {
-                    Some(sort) => quote(sort),
-                    None => "null".into(),
+                render_map(&current.table_sort, render_optional_sort),
+            )?;
+        }
+        if !self.board_sort.is_empty() {
+            current.board_sort.extend(self.board_sort);
+            set(
+                "board_sort",
+                render_map(&current.board_sort, |sort| quote(sort)),
+            )?;
+        }
+        if !self.board_column_sort.is_empty() {
+            for (board, columns) in self.board_column_sort {
+                current
+                    .board_column_sort
+                    .entry(board)
+                    .or_default()
+                    .extend(columns);
+            }
+            set(
+                "board_column_sort",
+                render_map(&current.board_column_sort, |columns| {
+                    render_map(columns, render_optional_sort)
                 }),
             )?;
         }
@@ -283,6 +307,22 @@ impl Preferences {
                 ));
             }
         }
+        let column_sorts = self.board_column_sort.values().flat_map(|columns| {
+            columns
+                .values()
+                .flatten()
+                .map(|sort| ("board_column_sort", sort))
+        });
+        let board_sorts = self.board_sort.values().map(|sort| ("board_sort", sort));
+        for (key, sort) in board_sorts.chain(column_sorts) {
+            if sort != "manual"
+                && !BOARD_SORT_FIELDS.contains(&sort.strip_prefix('-').unwrap_or(sort))
+            {
+                return Err(WriteError::Invalid(format!(
+                    "invalid sort `{sort}` in `{key}`"
+                )));
+            }
+        }
         Ok(())
     }
 
@@ -337,11 +377,14 @@ impl Preferences {
                 _ => None,
             })
             .ok_or_else(|| invalid("column_widths"))?,
-            table_sort: parse_map(get("table_sort"), |value| match value {
-                Yaml::Value(Scalar::Null) => Some(None),
-                _ => yaml_string(value).map(Some),
+            table_sort: parse_map(get("table_sort"), parse_optional_sort)
+                .ok_or_else(|| invalid("table_sort"))?,
+            board_sort: parse_map(get("board_sort"), yaml_string)
+                .ok_or_else(|| invalid("board_sort"))?,
+            board_column_sort: parse_map(get("board_column_sort"), |columns| {
+                parse_map(Some(columns), parse_optional_sort)
             })
-            .ok_or_else(|| invalid("table_sort"))?,
+            .ok_or_else(|| invalid("board_column_sort"))?,
             card_fields: list("card_fields")?,
             table_column_order: list("table_column_order")?,
             task_id_display: string("task_id_display")?,
@@ -349,6 +392,17 @@ impl Preferences {
         prefs.validate()?;
         Ok(prefs)
     }
+}
+
+fn parse_optional_sort(value: &Yaml) -> Option<Option<String>> {
+    match value {
+        Yaml::Value(Scalar::Null) => Some(None),
+        _ => yaml_string(value).map(Some),
+    }
+}
+
+fn render_optional_sort(sort: &Option<String>) -> String {
+    sort.as_deref().map_or_else(|| "null".into(), quote)
 }
 
 fn yaml_string(value: &Yaml) -> Option<String> {
@@ -709,6 +763,37 @@ mod tests {
             fs::read_to_string(&path).unwrap(),
             "# personal\r\ncolumn_widths: {tags: 56, title: 240} # pixels\r\nunknown: [one, two]\r\n"
         );
+    }
+
+    #[test]
+    fn board_sort_patches_merge_and_preserve_other_preferences() {
+        let root = crate::tempdir::Dir::new();
+        let path = preference_path(&root.0, "@sample").unwrap();
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let initial = "# personal\r\nboard_sort: {main: priority} # sort\r\nboard_column_sort: {main: {todo: manual, done: \"-created\"}}\r\ntable_sort: {main: title}\r\nunknown: [one, two]\r\n";
+        fs::write(&path, initial).unwrap();
+
+        let patch: Preferences = serde_json::from_str(
+            r#"{"board_sort":{"other":"-updated"},"board_column_sort":{"main":{"todo":null},"other":{"todo":"due"}}}"#,
+        )
+        .unwrap();
+        let saved = patch.save(&root.0, "@sample").unwrap();
+        assert_eq!(Preferences::load(&root.0, "@sample").unwrap(), saved);
+        let expected = initial
+            .replace("main: priority", "main: priority, other: \"-updated\"")
+            .replace(
+                "todo: manual, done: \"-created\"",
+                "done: \"-created\", todo: null",
+            )
+            .replace("todo: null}}", "todo: null}, other: {todo: due}}");
+        assert_eq!(fs::read_to_string(&path).unwrap(), expected);
+
+        let invalid: Preferences =
+            serde_json::from_str(r#"{"board_column_sort":{"main":{"todo":"-manual"}}}"#).unwrap();
+        assert!(invalid.save(&root.0, "@sample").is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), expected);
+        assert!(Preferences::parse("board_sort: {main: null}").is_err());
+        assert!(Preferences::parse("board_column_sort: {main: {todo: false}}").is_err());
     }
 
     #[test]

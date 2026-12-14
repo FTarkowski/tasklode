@@ -253,7 +253,8 @@ async fn board(State(app): State<App>, Path(id): Path<String>) -> Result<Respons
     let board = config(&app)?.load_board(&app.root, &id);
     Ok(match board {
         Some(board) => {
-            let mut json = serde_json::to_value(board).expect("board serializes");
+            let mut json = serde_json::to_value(&board).expect("board serializes");
+            include_card_dates(&mut json["cards"], board.cards);
             json["read_only"] = app.read_only.into();
             Json(json).into_response()
         }
@@ -261,13 +262,28 @@ async fn board(State(app): State<App>, Path(id): Path<String>) -> Result<Respons
     })
 }
 
+fn include_card_dates(json: &mut serde_json::Value, cards: Vec<Card>) {
+    for (json_card, card) in json
+        .as_array_mut()
+        .expect("board cards serialize as an array")
+        .iter_mut()
+        .zip(cards)
+    {
+        json_card["created"] = card.created.into();
+    }
+}
+
 async fn archived_cards(
     State(app): State<App>,
     Path(id): Path<String>,
-) -> Result<Json<Vec<Card>>, Response> {
+) -> Result<Json<serde_json::Value>, Response> {
     config(&app)?
         .load_board_with_archive_state(&app.root, &id, true)
-        .map(|board| Json(board.cards))
+        .map(|board| {
+            let mut cards = serde_json::to_value(&board.cards).expect("board cards serialize");
+            include_card_dates(&mut cards, board.cards);
+            Json(cards)
+        })
         .ok_or_else(|| (StatusCode::NOT_FOUND, format!("no board `{id}`")).into_response())
 }
 
@@ -699,6 +715,14 @@ mod tests {
         let (status, body) = get("/api/boards/main", "localhost:4280").await;
         assert_eq!(status, StatusCode::OK);
         assert!(body.contains(r#""id":"TL-2""#) && body.contains(r#""invalid":[{"#));
+        let board: serde_json::Value = serde_json::from_str(&body).unwrap();
+        let card = board["cards"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|card| card["id"] == "TL-2")
+            .unwrap();
+        assert_eq!(card["created"], "2026-12-05");
         assert_eq!(
             get("/api/boards/x", "127.0.0.1:4280").await.0,
             StatusCode::NOT_FOUND

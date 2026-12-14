@@ -15,9 +15,11 @@ export function resolveCardMove(
   destination: CardPosition,
   column: readonly Card[],
   visibleColumn: readonly Card[],
+  manual = true,
 ): CardMove | undefined {
   const { status, index } = destination
-  if (status === origin.status && index === origin.index) return
+  if (status === origin.status && (!manual || index === origin.index)) return
+  if (!manual) return { id, status, before: null }
 
   const full = column.filter((card) => card.id !== id)
   const visible = visibleColumn.filter((card) => card.id !== id)

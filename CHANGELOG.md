@@ -4,6 +4,9 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+- Sort Board cards through View or a column’s menu, with personal settings for each board.
+
 ## [0.0.6] — setup wizard
 
 ### Added

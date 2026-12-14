@@ -563,8 +563,8 @@ impl Config {
     ) -> Result<TaskDetails, WriteError> {
         let (path, text) = self.read_task(root, board, id)?;
         let mut file = TaskFile::parse(&text).map_err(|e| WriteError::Invalid(e.to_string()))?;
-        let (card, _) = self
-            .card_with_created(path.clone(), &file)
+        let card = self
+            .card_from_file(path.clone(), &file)
             .map_err(WriteError::Invalid)?;
         if version(text.as_bytes()) != note.version || card.id != id || card.archived {
             return Err(WriteError::Conflict(path.into()));
@@ -649,12 +649,12 @@ impl Config {
     }
 
     fn details(&self, path: String, file: &TaskFile) -> Result<TaskDetails, WriteError> {
-        let (card, created) = self
-            .card_with_created(path, file)
+        let card = self
+            .card_from_file(path, file)
             .map_err(WriteError::Invalid)?;
         Ok(TaskDetails {
+            created: card.created.clone(),
             card,
-            created,
             body: file.body().into(),
             notes: notes_range(file.body()),
         })
@@ -759,9 +759,8 @@ impl Config {
         })?;
         let mut file = TaskFile::parse(&text).map_err(|_| conflict())?;
         let current = self
-            .card_with_created(card.path.clone(), &file)
-            .map_err(|_| conflict())?
-            .0;
+            .card_from_file(card.path.clone(), &file)
+            .map_err(|_| conflict())?;
         if current.id != card.id
             || current.status != card.status
             || current.archived != card.archived
@@ -780,9 +779,8 @@ impl Config {
         stamp_update(&mut file, &now(), self.actor.as_deref())
             .map_err(|e| WriteError::Invalid(format!("{}: {e}", card.path)))?;
         let updated = self
-            .card_with_created(card.path.clone(), &file)
-            .map_err(WriteError::Invalid)?
-            .0;
+            .card_from_file(card.path.clone(), &file)
+            .map_err(WriteError::Invalid)?;
         if updated.id != current.id
             || updated.status != current.status
             || updated.archived == current.archived
@@ -892,8 +890,8 @@ impl Config {
             _ => e,
         })?;
         let mut file = TaskFile::parse(&text).map_err(|_| conflict())?;
-        let (current, _) = self
-            .card_with_created(card.path.clone(), &file)
+        let current = self
+            .card_from_file(card.path.clone(), &file)
             .map_err(|_| conflict())?;
         if current.id != card.id
             || current.status != card.status

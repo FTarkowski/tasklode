@@ -40,4 +40,13 @@ if (dropSlot({ status: 'todo', index: 1 }, origin) !== 2 || dropSlot({ status: '
   throw new Error('Only destinations following the original slot leave room for the placeholder.')
 }
 
-console.log(`Card move checks passed (${cases.length + 4} cases).`)
+const sorted = [second, first]
+const sortedReorder = resolveCardMove(second.id, origin, { status: 'todo', index: 1 }, full, sorted, false)
+if (sortedReorder) throw new Error('Dropping inside a sorted column must not change its manual order.')
+
+const sortedTransfer = resolveCardMove(source.id, { status: source.status, index: 0 }, origin, full, sorted, false)
+if (sortedTransfer?.status !== 'todo' || sortedTransfer.before !== null) {
+  throw new Error('Dropping into a sorted column must append to its manual order.')
+}
+
+console.log(`Card move checks passed (${cases.length + 6} cases).`)

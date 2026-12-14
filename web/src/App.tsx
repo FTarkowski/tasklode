@@ -18,6 +18,7 @@ import SettingsWindow, { AboutSettings, AppearanceSettings, ProfileSettings } fr
 import { cardUrl, withUrlParam } from './cardPanel.ts'
 import { applyCardMove } from './cardMove.ts'
 import { selectBoard } from './boardSelection.ts'
+import { parseBoardSort } from './boardSort.ts'
 import { AlertIcon, ChevronDownIcon, LockIcon, SearchIcon, SettingsIcon } from './icons.tsx'
 import { deferReload, detectCardActivity, retryDelay } from './liveReload.ts'
 import type { CardActivity } from './liveReload.ts'
@@ -412,6 +413,8 @@ export default function App() {
   const viewFieldsKey = `tasklode-view-fields:${view}:${boardId}`
   const preferenceView = `${view}:${boardId}`
   const hiddenFields = prefs.hidden_fields?.[preferenceView] ?? (personal ? [] : localList(viewFieldsKey))
+  const boardSort = board ? parseBoardSort(prefs.board_sort?.[board.id]) ?? 'manual' : 'manual'
+  const columnSorts = board ? prefs.board_column_sort?.[board.id] : undefined
   const cardFields = resolveCardFields(prefs.card_fields, hiddenFields)
   const tableOrder = resolveTableColumns(prefs.table_column_order)
 
@@ -588,7 +591,8 @@ export default function App() {
             </ActionMenu>
           )}
         {board && <ViewOptions view={view} cardFields={cardFields} tableOrder={tableOrder}
-          hiddenFields={hiddenFields} idDisplay={prefs.task_id_display} sort={sort}
+          hiddenFields={hiddenFields} idDisplay={prefs.task_id_display} sort={sort} boardSort={boardSort}
+          onBoardSortChange={(sort) => profile.change({ board_sort: { [board.id]: sort } })}
           disabled={preferencesDisabled} error={profile.error} onRetry={profile.retry}
           onChange={profile.change} onToggleTableField={toggleTableField} onSortChange={setSortOverride} />}
       </div>
@@ -613,6 +617,10 @@ export default function App() {
                 query={query}
                 hidden={hidden}
                 cardFields={cardFields}
+                boardSort={boardSort}
+                columnSorts={columnSorts}
+                onColumnSortChange={preferencesDisabled ? undefined : (column, sort) =>
+                  profile.change({ board_column_sort: { [board.id]: { [column]: sort } } })}
                 idDisplay={prefs.task_id_display}
                 cardOpen={prefs.card_open}
                 shortcutsEnabled={shortcutsEnabled}

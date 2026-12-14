@@ -1,4 +1,5 @@
 import { t } from './i18n/index.ts'
+import type { BoardSort, ColumnSorts } from './boardSort.ts'
 import type { ColumnWidths } from './columnWidths.ts'
 import type { LocalCardChange } from './liveReload.ts'
 import type { TableField, TableSort } from './tableSort.ts'
@@ -43,6 +44,7 @@ export interface Card {
   due: string | null
   rank: string | null
   has_handoff?: boolean
+  created?: string
   updated: string | null
   updated_by?: string
   version: string
@@ -321,6 +323,8 @@ export interface Preferences {
   hidden_fields?: Record<string, string[]>
   column_widths?: ColumnWidths
   table_sort?: Record<string, TableSort>
+  board_sort?: Record<string, BoardSort>
+  board_column_sort?: ColumnSorts
   card_fields?: CardField[]
   table_column_order?: TableField[]
   task_id_display?: TaskIdDisplay
