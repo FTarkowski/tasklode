@@ -68,6 +68,22 @@ export default function ViewOptions({
       </button>
       <section id={panelId} className="view-options" popover="auto" aria-labelledby={headingId}>
         <h2 id={headingId}>{view === 'board' ? t('view.boardTitle') : t('view.tableTitle')}</h2>
+        {view === 'board' && <BoardSortSelect value={boardSort} disabled={disabled}
+          onChange={(sort) => onBoardSortChange(sort ?? 'manual')} />}
+        {view === 'table' && (
+          <div className="view-sort">
+            {t('view.sortBy')}
+            <MarkPicker label={t('view.sortBy')} value={sort ?? ''} onChange={(value) => onSortChange(parseTableSort(value))}
+              options={[
+                { value: '', label: t('view.boardOrder'), mark: t('view.boardOrder') },
+                ...tableFields.flatMap((field) => [false, true].map((descending) => {
+                  const value = descending ? `-${field}` : field
+                  const label = t(descending ? 'view.sortDescending' : 'view.sortAscending', { field: tableFieldLabels[field] })
+                  return { value, label, mark: fieldMark(field, label) }
+                })),
+              ]} />
+          </div>
+        )}
         <fieldset disabled={disabled}>
           <legend>{view === 'board' ? t('view.cardFields') : t('view.tableColumns')}</legend>
           {options.map((field, index) => {
@@ -117,22 +133,6 @@ export default function ViewOptions({
             <option value="full">{t('view.taskIdFull')}</option>
           </select>
         </label>
-        {view === 'board' && <BoardSortSelect value={boardSort} disabled={disabled}
-          onChange={(sort) => onBoardSortChange(sort ?? 'manual')} />}
-        {view === 'table' && (
-          <div className="view-sort">
-            {t('view.sortBy')}
-            <MarkPicker label={t('view.sortBy')} value={sort ?? ''} onChange={(value) => onSortChange(parseTableSort(value))}
-              options={[
-                { value: '', label: t('view.boardOrder'), mark: t('view.boardOrder') },
-                ...tableFields.flatMap((field) => [false, true].map((descending) => {
-                  const value = descending ? `-${field}` : field
-                  const label = t(descending ? 'view.sortDescending' : 'view.sortAscending', { field: tableFieldLabels[field] })
-                  return { value, label, mark: fieldMark(field, label) }
-                })),
-              ]} />
-          </div>
-        )}
         {error && <p className="view-sort error" role="alert">
           {error}
           <button type="button" onClick={onRetry}>{t('people.retry')}</button>

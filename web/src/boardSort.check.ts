@@ -20,8 +20,8 @@ const priorities = ['critical', 'high', 'medium', 'low']
 
 const cases: [BoardSort, Card[]][] = [
   ['manual', cards],
-  ['priority', [b, c, e, a, d]],
-  ['-priority', [a, e, b, c, d]],
+  ['priority', [a, e, b, c, d]],
+  ['-priority', [b, c, e, a, d]],
   ['due', [c, a, b, d, e]],
   ['-due', [a, c, b, d, e]],
   ['created', [b, c, a, d, e]],
@@ -35,7 +35,7 @@ const cases: [BoardSort, Card[]][] = [
 ]
 for (const [sort, expected] of cases) assert.deepEqual(sortBoardCards(cards, priorities, sort), expected, sort)
 assert.deepEqual(cards, [a, b, d, c, e])
-assert.deepEqual(sortBoardCards(cards, ['low', 'medium', 'critical'], 'priority'), [a, e, b, c, d])
+assert.deepEqual(sortBoardCards(cards, ['low', 'medium', 'critical'], 'priority'), [b, c, e, a, d])
 assert.equal(parseBoardSort('manual'), 'manual')
 assert.equal(parseBoardSort('-created'), '-created')
 assert.equal(parseBoardSort('-manual'), null)

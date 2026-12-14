@@ -18,7 +18,7 @@ export function sortBoardCards(cards: Card[], priorities: readonly string[], sor
   if (sort === 'manual') return cards
   const descending = sort.startsWith('-')
   const field = descending ? sort.slice(1) : sort
-  const priorityOrder = new Map(priorities.map((id, index) => [id, index]))
+  const priorityOrder = new Map(priorities.map((id, index) => [id, priorities.length - index]))
 
   function value(card: Card): string | number | undefined {
     switch (field) {
