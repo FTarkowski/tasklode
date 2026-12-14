@@ -37,6 +37,8 @@ export default function AgentQueueSettings({ board, disabled, onSaved }: {
             </ol>
           )}
         </dd>
+        <dt>{t('agentQueue.respectBlockedBy')}</dt>
+        <dd>{t(board.agent_queue.respect_blocked_by ? 'agentQueue.skipBlocked' : 'agentQueue.includeBlocked')}</dd>
         <dt>{t('agentQueue.handoffStatus')}</dt>
         <dd>{handoff ? mark(handoff) : t('agentQueue.handoffDefault')}</dd>
       </dl>
@@ -51,6 +53,7 @@ function QueueEditor({ board, disabled, onSaved, onClose }: {
 }) {
   const [columns, setColumns] = useState(board.agent_queue.columns)
   const [status, setStatus] = useState(board.agent_queue.status)
+  const [respectBlockedBy, setRespectBlockedBy] = useState(board.agent_queue.respect_blocked_by)
   const restoreFocus = useRef<HTMLElement | null>(null)
   const ordered = (columns ?? []).map((id) => board.columns.find((column) => column.id === id)!)
   const available = board.columns.filter((column) => !columns?.includes(column.id))
@@ -66,7 +69,7 @@ function QueueEditor({ board, disabled, onSaved, onClose }: {
     <SettingsForm title={t('agentQueue.edit')} disabled={disabled} onClose={onClose}
       onSubmit={async () => {
         try {
-          await updateAgentQueue(board.config_version, { columns, status })
+          await updateAgentQueue(board.config_version, { columns, status, respect_blocked_by: respectBlockedBy })
         } catch (failure) {
           if (failure instanceof RequestError && failure.status === 409) {
             throw new Error(t('agentQueue.conflict'))
@@ -118,6 +121,11 @@ function QueueEditor({ board, disabled, onSaved, onClose }: {
           })}
         </>}
       </fieldset>
+      <label className="settings-option">
+        {t('agentQueue.skipBlocked')}
+        <input type="checkbox" checked={respectBlockedBy}
+          onChange={(event) => setRespectBlockedBy(event.target.checked)} />
+      </label>
       <div className="editor-field">
         <span>{t('agentQueue.handoffStatus')}</span>
         <MarkPicker label={t('agentQueue.handoffStatus')}

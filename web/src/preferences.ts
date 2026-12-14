@@ -16,6 +16,8 @@ const taskIdDisplayKey = 'tasklode-task-id-display'
 const cardOpenKey = 'tasklode-card-open'
 const shortcutsEnabledKey = 'tasklode-shortcuts-enabled'
 const activityDisplayKey = 'tasklode-activity-display'
+const linkArrowsKey = 'tasklode-show-link-arrows'
+const linkArrowSecondsKey = 'tasklode-link-arrow-seconds'
 const showAvatarsKey = 'tasklode-show-avatars'
 const boardSortKey = 'tasklode-board-sort'
 
@@ -72,6 +74,7 @@ function readLocalBoardSorts(): Pick<Preferences, 'board_sort' | 'board_column_s
 function localAppearance(): Preferences {
   const mode = readLocal('tasklode-mode')
   const activityDisplay = readLocal(activityDisplayKey)
+  const linkArrowSeconds = Number(readLocal(linkArrowSecondsKey))
   return {
     ...readLocalBoardSorts(),
     theme: readLocal('tasklode-theme') === 'github' ? 'github' : 'tasklode',
@@ -82,6 +85,9 @@ function localAppearance(): Preferences {
     card_open: readLocal(cardOpenKey) === 'single_click' ? 'single_click' : 'double_click',
     shortcuts_enabled: readLocal(shortcutsEnabledKey) !== 'false',
     activity_display: activityDisplay === 'label' || activityDisplay === 'off' ? activityDisplay : 'highlight_and_label',
+    show_link_arrows: readLocal(linkArrowsKey) !== 'false',
+    link_arrow_seconds: Number.isInteger(linkArrowSeconds) && linkArrowSeconds >= 1 && linkArrowSeconds <= 30
+      ? linkArrowSeconds : undefined,
     edit_locked: readLocal('tasklode-edit-locked') === 'true',
     home_board: readLocal(homeBoardKey),
     column_widths: readColumnWidths(readLocal(columnWidthsKey)),
@@ -223,6 +229,8 @@ export function usePreferences(refresh: number, fingerprint: string | undefined,
       if (patch.task_id_display) saveLocal(taskIdDisplayKey, patch.task_id_display)
       if (patch.card_open) saveLocal(cardOpenKey, patch.card_open)
       if (patch.shortcuts_enabled !== undefined) saveLocal(shortcutsEnabledKey, String(patch.shortcuts_enabled))
+      if (patch.show_link_arrows !== undefined) saveLocal(linkArrowsKey, String(patch.show_link_arrows))
+      if (patch.link_arrow_seconds !== undefined) saveLocal(linkArrowSecondsKey, String(patch.link_arrow_seconds))
       if (patch.activity_display) saveLocal(activityDisplayKey, patch.activity_display)
       if (patch.show_avatars !== undefined) saveLocal(showAvatarsKey, String(patch.show_avatars))
     }

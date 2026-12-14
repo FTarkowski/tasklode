@@ -1,7 +1,8 @@
 import { lazy, Suspense, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { addNote, archiveTask, getTask, openTaskFile, RequestError, updateTask } from './api.ts'
-import type { Board, TaskDetails, TaskFields, TaskPatch } from './api.ts'
+import { addNote, archiveTask, getTask, openTaskFile, RequestError, updateTask, updateTaskLinks } from './api.ts'
+import type { Board, LinkTask, TaskDetails, TaskFields } from './api.ts'
+import LinkedTasks from './LinkedTasks.tsx'
 import ActionMenu from './ActionMenu.tsx'
 import MarkPicker from './MarkPicker.tsx'
 import PriorityMark from './PriorityMark.tsx'
@@ -23,7 +24,7 @@ function PlainMarkdown({ children }: { children?: string | null }) {
 // shortcut: a failed chunk leaves the preview as plain text until the page reloads, add a retry if needed.
 const Markdown = lazy(() => import('react-markdown').catch(() => ({ default: PlainMarkdown })))
 
-type Field = keyof TaskFields | 'body' | 'note'
+type Field = keyof TaskFields | 'body' | 'note' | 'links'
 const noteLimit = 500
 
 function MarkdownPreview({ task, handoff, section = 'body' }: {
@@ -75,7 +76,7 @@ function errorMessage(error: unknown): string {
 }
 
 export default function CardPanel({
-  board, id, locked, offline, fingerprint, covered, onClose,
+  board, id, locked, offline, fingerprint, covered, onClose, onNavigate,
 }: {
   board: Board
   id: string
@@ -84,6 +85,7 @@ export default function CardPanel({
   fingerprint?: string
   covered: boolean
   onClose: () => void
+  onNavigate: (target: LinkTask) => void
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null)
   const closeRef = useRef<HTMLButtonElement>(null)
@@ -101,6 +103,7 @@ export default function CardPanel({
   const [action, setAction] = useState<'open' | 'archive' | null>(null)
   const [actionError, setActionError] = useState('')
   const [confirmClose, setConfirmClose] = useState(false)
+  const [navigation, setNavigation] = useState<LinkTask>()
   const [copyStatus, setCopyStatus] = useState<{ text: string } | null>(null)
   const task = draft?.base ?? result?.task
   const column = board.columns.find(({ id }) => id === task?.status)
@@ -163,7 +166,8 @@ export default function CardPanel({
   }
 
   function requestClose() {
-    if (saving === 'body' || saving === 'note') return
+    if (saving === 'body' || saving === 'note' || saving === 'links') return
+    setNavigation(undefined)
     if (draft) {
       setConfirmClose(true)
       return
@@ -243,7 +247,7 @@ export default function CardPanel({
           <MoreIcon />
         </ActionMenu>
         <button ref={closeRef} type="button" className="icon-button" aria-label={t('card.close')} title={t('card.close')}
-          disabled={saving === 'body' || saving === 'note'} onClick={requestClose}>
+          disabled={saving === 'body' || saving === 'note' || saving === 'links'} onClick={requestClose}>
           <CloseIcon />
         </button>
       </header>
@@ -255,7 +259,7 @@ export default function CardPanel({
               setConfirmClose(false)
               focusDraft()
             }}>{t('card.keepEditing')}</button>
-            <button type="button" className="danger-action" onClick={onClose}>{t('common.discard')}</button>
+            <button type="button" className="danger-action" onClick={() => navigation ? onNavigate(navigation) : onClose()}>{t('common.discard')}</button>
           </div>
         </div>
       )}
@@ -271,6 +275,14 @@ export default function CardPanel({
         )}
         {task && <CardDetails key={reload} task={task} board={board} locked={locked} disabled={missing || action !== null}
           body={body} onBodyChange={changeBody} title={draft?.title} onTitleChange={(title) => changeDraft('title', title)}
+          onNavigate={(target) => {
+            if (draft) {
+              setNavigation(target)
+              setConfirmClose(true)
+            } else {
+              onNavigate(target)
+            }
+          }}
           changedOnDisk={Boolean(changedOnDisk)} onKeepEditing={() => {
             setDismissedVersion(diskVersion)
             focusDraft()
@@ -289,7 +301,7 @@ export default function CardPanel({
   )
 }
 
-function CardDetails({ task, board, locked, disabled, body, onBodyChange, title, onTitleChange, changedOnDisk, onKeepEditing, saving, onSavingChange, onTaskChange, onReload }: {
+function CardDetails({ task, board, locked, disabled, body, onBodyChange, title, onTitleChange, changedOnDisk, onKeepEditing, saving, onSavingChange, onTaskChange, onReload, onNavigate }: {
   task: TaskDetails
   board: Board
   locked: boolean
@@ -304,6 +316,7 @@ function CardDetails({ task, board, locked, disabled, body, onBodyChange, title,
   onSavingChange: (field: Field | null) => void
   onTaskChange: (task: TaskDetails) => void
   onReload: () => void
+  onNavigate: (target: LinkTask) => void
 }) {
   const [tag, setTag] = useState('')
   const [note, setNote] = useState('')
@@ -347,9 +360,9 @@ function CardDetails({ task, board, locked, disabled, body, onBodyChange, title,
     target?.focus({ preventScroll: true })
   }, [saving, stale, locked])
 
-  async function save(field: Field, patch: TaskPatch | { version: string; text: string } | undefined, afterSave?: () => void) {
+  async function save(field: Field, write: (() => Promise<TaskDetails>) | undefined, afterSave?: () => void) {
     if (locked || disabled || stale || writing.current) return
-    if (!patch) {
+    if (!write) {
       afterSave?.()
       return
     }
@@ -359,7 +372,7 @@ function CardDetails({ task, board, locked, disabled, body, onBodyChange, title,
     onSavingChange(field)
     setFailure(null)
     try {
-      onTaskChange(await ('text' in patch ? addNote(board.id, task.id, patch) : updateTask(board.id, task.id, patch)))
+      onTaskChange(await write())
       afterSave?.()
     } catch (error) {
       setFailure({ field, message: errorMessage(error), stale: error instanceof RequestError && error.status === 409 })
@@ -370,7 +383,8 @@ function CardDetails({ task, board, locked, disabled, body, onBodyChange, title,
   }
 
   function saveField<K extends keyof TaskFields>(key: K, value: TaskFields[K], afterSave?: () => void) {
-    void save(key, fieldPatch(task, key, value), afterSave)
+    const patch = fieldPatch(task, key, value)
+    void save(key, patch && (() => updateTask(board.id, task.id, patch)), afterSave)
   }
 
   function feedback(field: Field) {
@@ -497,6 +511,11 @@ function CardDetails({ task, board, locked, disabled, body, onBodyChange, title,
           <Property label={t('field.created')}><time dateTime={task.created}>{task.created}</time></Property>
           <Property label={t('field.updated')}>{task.updated ? <time dateTime={task.updated}>{task.updated}</time> : '—'}</Property>
         </div>
+        <LinkedTasks board={board} task={task} locked={locked} navigate={onNavigate} feedback={feedback('links')}
+          save={(owner, change, afterSave) => void save('links', async () => {
+            await updateTaskLinks(owner.board, owner.id, owner.version, change)
+            return getTask(board.id, task.id)
+          }, afterSave)} />
         <section className="card-body">
           <header>
             <h3>{t('card.body.title')}</h3>
@@ -508,7 +527,7 @@ function CardDetails({ task, board, locked, disabled, body, onBodyChange, title,
             <form onSubmit={(event) => {
               event.preventDefault()
               const patch = bodyPatch(task, body)
-              if (patch) void save('body', patch, () => onBodyChange(null))
+              if (patch) void save('body', () => updateTask(board.id, task.id, patch), () => onBodyChange(null))
               else onBodyChange(null)
             }}>
               <textarea ref={bodyRef} aria-label={t('card.body.label')} value={body} onChange={(event) => onBodyChange(event.target.value)} />
@@ -536,7 +555,7 @@ function CardDetails({ task, board, locked, disabled, body, onBodyChange, title,
               <form className="card-note-form" onSubmit={(event) => {
                 event.preventDefault()
                 if (editingBody || noteTooLong || !note.trim()) return
-                void save('note', { version: task.version, text: note }, () => setNote(''))
+                void save('note', () => addNote(board.id, task.id, { version: task.version, text: note }), () => setNote(''))
               }}>
                 <input ref={noteRef} aria-label={t('card.notes.placeholder')} placeholder={t('card.notes.placeholder')} value={note}
                   onChange={(event) => setNote(event.target.value)} />

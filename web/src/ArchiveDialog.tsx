@@ -8,14 +8,17 @@ import PriorityMark from './PriorityMark.tsx'
 import StatusMark from './StatusMark.tsx'
 import { t } from './i18n/index.ts'
 
-export default function ArchiveDialog({ board, fingerprint, locked, focusFilter, onRestored }: {
+export default function ArchiveDialog({ board, fingerprint, locked, focusFilter, onRestored, linkedId, onClearLink }: {
   board: Board
   fingerprint: string | undefined
   locked: boolean
   focusFilter: () => void
   onRestored: (id: string) => void
+  linkedId?: string
+  onClearLink: () => void
 }) {
-  const [open, setOpen] = useState(false)
+  const [manualOpen, setOpen] = useState(false)
+  const open = manualOpen || linkedId !== undefined
   const [cards, setCards] = useState<Card[]>()
   const [query, setQuery] = useState('')
   const [loadError, setLoadError] = useState<string>()
@@ -27,13 +30,21 @@ export default function ArchiveDialog({ board, fingerprint, locked, focusFilter,
   const headingId = useId()
   const boardId = board.id
   const columns = new Map(board.columns.map((column) => [column.id, column]))
-  const matches = open ? cards?.filter(createCardFilter(query, board.columns, localDate())) : undefined
+  const matchesQuery = createCardFilter(query, board.columns, localDate())
+  const matches = open ? cards?.filter((card) => card.id === linkedId || matchesQuery(card)) : undefined
 
   useLayoutEffect(() => {
     if (!open) return
     if (!dialogRef.current?.open) dialogRef.current?.showModal()
     filterRef.current?.focus()
   }, [open])
+
+  useLayoutEffect(() => {
+    if (!linkedId || !cards) return
+    const target = dialogRef.current?.querySelector<HTMLElement>(`[data-archived-id="${CSS.escape(linkedId)}"]`)
+    target?.scrollIntoView({ block: 'nearest', behavior: 'instant' })
+    target?.focus({ preventScroll: true })
+  }, [cards, linkedId])
 
   useEffect(() => {
     if (!open) return
@@ -52,6 +63,7 @@ export default function ArchiveDialog({ board, fingerprint, locked, focusFilter,
   function close(restoredId?: string) {
     dialogRef.current?.close()
     setOpen(false)
+    if (linkedId) onClearLink()
     if (restoredId) onRestored(restoredId)
     if (restoredId || !board.archived_count) focusFilter()
     else triggerRef.current?.focus({ preventScroll: true })
@@ -109,7 +121,10 @@ export default function ArchiveDialog({ board, fingerprint, locked, focusFilter,
             <h2 id={headingId}>{t('archive.title')}</h2>
             <label className="editor-field">
               {t('archive.filter')}
-              <input ref={filterRef} type="search" value={query} onChange={(event) => setQuery(event.target.value)} />
+              <input ref={filterRef} type="search" value={query} onChange={(event) => {
+                if (linkedId) { setOpen(true); onClearLink() }
+                setQuery(event.target.value)
+              }} />
             </label>
             {loadError && <p className="editor-error" role="alert">{t('archive.loadError', { error: loadError })}</p>}
             {!cards && !loadError && <p role="status">{t('archive.loading')}</p>}
@@ -119,7 +134,8 @@ export default function ArchiveDialog({ board, fingerprint, locked, focusFilter,
             {matches && matches.length > 0 && (
               <ul className="archive-list">
                 {matches.map((card) => (
-                  <li key={card.id}>
+                  <li key={card.id} data-archived-id={card.id} tabIndex={card.id === linkedId ? -1 : undefined}
+                    className={card.id === linkedId ? 'highlighted-card' : undefined}>
                     <div>
                       <div className="archive-task"><span>{card.id}</span> {card.title}</div>
                       <div className="archive-task-details">

@@ -8,6 +8,7 @@ use std::path::{Component, Path, PathBuf};
 use saphyr::{LoadableYamlNode, Scalar, Yaml};
 use serde::Serialize;
 
+use crate::links::{LinkGraph, LinkProblem, LinkTask};
 use crate::{ParseError, TaskFile, edit::key_colon, fingerprint::version};
 
 /// The parts of `.tasklode/config.yml` the board needs.
@@ -34,10 +35,21 @@ pub struct Config {
     pub(crate) actor: Option<String>,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct AgentQueue {
     pub columns: Option<Vec<String>>,
     pub status: Option<String>,
+    pub respect_blocked_by: bool,
+}
+
+impl Default for AgentQueue {
+    fn default() -> Self {
+        Self {
+            columns: None,
+            status: None,
+            respect_blocked_by: true,
+        }
+    }
 }
 
 impl AgentQueue {
@@ -52,6 +64,11 @@ impl AgentQueue {
             Ok(get(mapping, key))
         };
         Ok(Self {
+            respect_blocked_by: match get(doc, "respect_blocked_by") {
+                None => true,
+                Some(Yaml::Value(Scalar::Boolean(value))) => *value,
+                _ => return Err("`respect_blocked_by` must be true or false".into()),
+            },
             columns: setting("next", "columns")?
                 .map(|value| {
                     strings(Some(value)).ok_or("`next.columns` must be a list of status IDs")
@@ -110,6 +127,7 @@ impl FieldMapping {
             "archived",
             "related",
             "blocked_by",
+            "next_steps",
         ]);
         let mut key = |field, default| {
             let name = match fields.and_then(|fields| get(fields, field)) {
@@ -271,6 +289,8 @@ pub struct Board {
     pub cards: Vec<Card>,
     pub archived_count: usize,
     pub invalid: Vec<Invalid>,
+    pub link_tasks: Vec<LinkTask>,
+    pub link_problems: Vec<LinkProblem>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -287,6 +307,11 @@ pub struct Card {
     pub tags: Vec<String>,
     pub due: Option<String>,
     pub rank: Option<String>,
+    pub blocked_by: Vec<String>,
+    pub blocks: Vec<String>,
+    pub next_steps: Vec<String>,
+    pub previous_steps: Vec<String>,
+    pub ready: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub has_handoff: bool,
     #[serde(skip)]
@@ -541,26 +566,50 @@ impl Config {
     ) -> Option<Board> {
         let def = self.boards.iter().find(|b| b.id == id)?;
         let (mut cards, mut invalid) = self.read_board(root, def);
-        let mut archived_count = 0;
-        if !cards.is_empty() {
-            // shortcut: rescan other boards for duplicate IDs, share an index if multi-board scans become slow.
-            let other_cards: Vec<_> = self
-                .boards
-                .iter()
-                .filter(|b| b.path != def.path)
-                .flat_map(|b| self.read_board(root, b).0)
-                .collect();
-            let duplicates = duplicate_ids(root, cards.iter().chain(&other_cards));
-            cards.retain(|card| {
-                if let Some(problem) = duplicate_problem(card, &duplicates) {
-                    invalid.push(problem);
-                    false
-                } else {
-                    archived_count += usize::from(card.archived);
-                    card.archived == archived
-                }
-            });
-        }
+        let other_cards: Vec<_> = self
+            .boards
+            .iter()
+            .filter(|board| board.resolved_path != def.resolved_path)
+            .flat_map(|board| {
+                self.read_board(root, board)
+                    .0
+                    .into_iter()
+                    .map(|card| (board.id.as_str(), card))
+            })
+            .collect();
+        let duplicates = duplicate_ids(
+            root,
+            cards.iter().chain(other_cards.iter().map(|(_, card)| card)),
+        );
+        cards.retain(|card| {
+            if let Some(problem) = duplicate_problem(card, &duplicates) {
+                invalid.push(problem);
+                false
+            } else {
+                true
+            }
+        });
+        let graph = LinkGraph::new(
+            cards.iter().map(|card| (id, card)).chain(
+                other_cards
+                    .iter()
+                    .filter(|(_, card)| !duplicates.contains(&card.id))
+                    .map(|(board, card)| (*board, card)),
+            ),
+            &self.done_statuses,
+        );
+        let link_problems = graph.problems(self, &duplicates);
+        let link_tasks = graph.tasks();
+        let archived_count = cards.iter().filter(|card| card.archived).count();
+        let mut cards: Vec<_> = cards
+            .iter()
+            .filter(|card| card.archived == archived)
+            .map(|card| {
+                let mut card = card.clone();
+                graph.populate(&mut card);
+                card
+            })
+            .collect();
         invalid.sort_by(|a, b| a.path.cmp(&b.path));
 
         let column = |s: &str| self.statuses.iter().position(|x| x.id == s);
@@ -599,11 +648,13 @@ impl Config {
             cards,
             archived_count,
             invalid,
+            link_tasks,
+            link_problems,
         })
     }
 
     /// Check all configured boards, counting each parsed task file once.
-    pub fn validate_tasks(&self, root: &Path) -> (usize, Vec<Invalid>) {
+    pub fn validate_tasks(&self, root: &Path) -> (usize, Vec<Invalid>, Vec<LinkProblem>) {
         let (users, users_error) = load_users(root);
         let mut problems: Vec<_> = users_error.into_iter().collect();
         let mut paths = HashSet::new();
@@ -636,7 +687,14 @@ impl Config {
         }
         problems.sort_by(|a, b| (&a.path, &a.error).cmp(&(&b.path, &b.error)));
         problems.dedup();
-        (cards.len(), problems)
+        let graph = LinkGraph::new(
+            cards
+                .iter()
+                .filter(|card| !duplicates.contains(&card.id))
+                .map(|card| ("", card)),
+            &self.done_statuses,
+        );
+        (cards.len(), problems, graph.problems(self, &duplicates))
     }
 
     /// Look up a changed file by path, using its frontmatter as the ID source.
@@ -729,6 +787,19 @@ impl Config {
             None => Ok(Vec::new()),
             Some(v) => strings(Some(v)).ok_or(format!("`{key}` must be a list of strings")),
         };
+        let links = |key| match get(doc, key) {
+            None => Ok(Vec::new()),
+            Some(value) => value
+                .as_vec()
+                .and_then(|items| {
+                    items
+                        .iter()
+                        .map(|item| item.as_str().map(str::to_owned))
+                        .collect()
+                })
+                .ok_or(format!("`{key}` must be a list of task IDs")),
+        };
+        let blocked_by = links("blocked_by")?;
         Ok(Card {
             path,
             id: required("id")?,
@@ -740,6 +811,11 @@ impl Config {
             tags: list(&self.fields.tags)?,
             due: text_of(doc, &self.fields.due),
             rank: text_of(doc, "rank"),
+            ready: blocked_by.is_empty(),
+            blocked_by,
+            next_steps: links("next_steps")?,
+            blocks: Vec::new(),
+            previous_steps: Vec::new(),
             has_handoff: crate::notes::has_handoff(body),
             created,
             updated: text_of(doc, "updated"),

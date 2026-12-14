@@ -15,7 +15,9 @@ import ColumnEditor from './ColumnEditor.tsx'
 import DueDate from './DueDate.tsx'
 import EditorDialog from './EditorDialog.tsx'
 import { createCardFilter } from './filter.ts'
-import { MoreIcon, PlusIcon } from './icons.tsx'
+import { LockIcon, MoreIcon, PlusIcon } from './icons.tsx'
+import LinkArrows from './LinkArrows.tsx'
+import { selectLinkArrows } from './linkArrows.ts'
 import { activityDuration } from './liveReload.ts'
 import type { CardActivity } from './liveReload.ts'
 import PriorityMark from './PriorityMark.tsx'
@@ -92,7 +94,14 @@ function CardContent({ card, column, today, presentation, activity }: {
         </span>
         {trailingPriority && priority}
       </div>
-      <h3 title={card.title}>{card.title}</h3>
+      <div className="card-title-row">
+        <h3 title={card.title}>{card.title}</h3>
+        {!!card.blocked_by?.length && <span className="card-link-mark" data-ready={card.ready}
+          title={t(card.ready ? 'links.ready' : 'links.blocked')}>
+          <span className="visually-hidden">{t(card.ready ? 'links.ready' : 'links.blocked')}</span>
+          {card.ready ? <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8 3 3 6-6" /></svg> : <LockIcon locked />}
+        </span>}
+      </div>
       <div className="card-footer">
         {card.has_handoff && column?.review && <span className="card-handoff-badge">{t('card.handoff')}</span>}
         {metadata.length > 0 && (
@@ -113,7 +122,7 @@ function CardContent({ card, column, today, presentation, activity }: {
 
 type CardActivation = (id: string, element: HTMLElement, clickCount: number) => void
 
-function TaskCard({ boardId, locked, manual, columns, columnCards, onMove, onArchived, onCopy, card, today, presentation, activity, index, highlighted, selected, disabled, placeholder, shift, drop, instructionsId, onActivate }: {
+function TaskCard({ boardId, locked, manual, columns, columnCards, onMove, onArchived, onCopy, card, today, presentation, activity, index, highlighted, selected, disabled, placeholder, shift, drop, instructionsId, onActivate, dimmed, onShowLinks }: {
   boardId: string
   locked: boolean
   manual: boolean
@@ -128,6 +137,8 @@ function TaskCard({ boardId, locked, manual, columns, columnCards, onMove, onArc
   activity?: CardActivity
   index: number
   highlighted: boolean
+  dimmed: boolean
+  onShowLinks?: (id: string) => void
   selected: boolean
   disabled: boolean
   placeholder: boolean
@@ -179,7 +190,7 @@ function TaskCard({ boardId, locked, manual, columns, columnCards, onMove, onArc
   })
 
   return (
-    <li className="card-slot" data-task-slot={card.id} data-drop-line={drop} data-shift={shift}>
+    <li className="card-slot" data-task-slot={card.id} data-drop-line={drop} data-shift={shift} data-link-dimmed={dimmed || undefined}>
       <div
         ref={ref}
         className={highlighted ? 'card highlighted-card' : 'card'}
@@ -208,6 +219,9 @@ function TaskCard({ boardId, locked, manual, columns, columnCards, onMove, onArc
         <div className="card-actions">
           <ActionMenu label={t('card.menu.forCard', { id: card.id })} className="icon-button" groups={[
             { actions: [
+              ...(onShowLinks && (card.blocked_by?.length || card.next_steps?.length) ? [
+                { label: t('links.show'), run: () => onShowLinks(card.id) },
+              ] : []),
               { label: t('card.menu.edit'), shortcut: t('shortcut.enter'), run: (trigger) => onActivate(card.id, trigger, 0) },
               ...(!locked ? [{ label: t('card.menu.openFile'), run: () => void fileAction(() => openTaskFile(boardId, card.id)) }] : []),
               { label: t('card.menu.copyFile'), run: () => onCopy(card.id) },
@@ -234,7 +248,7 @@ function TaskCard({ boardId, locked, manual, columns, columnCards, onMove, onArc
 
 function BoardColumn({
   board, column, index, cards, visibleCards, today, presentation, highlightedId, activity, currentUser, selectedId, locked, dragDisabled, previewId, dropIndex, sortedDropTarget,
-  instructionsId, sortOverride, boardSort, onSortChange, onSaved, onHide, onMove, onCopy, onPaste, onActivateCard, removalFocus,
+  instructionsId, sortOverride, boardSort, onSortChange, onSaved, onHide, onMove, onCopy, onPaste, onActivateCard, removalFocus, activeLinks, onShowLinks,
 }: {
   board: Board
   column: Column
@@ -243,6 +257,8 @@ function BoardColumn({
   visibleCards: Card[]
   today: string
   presentation: CardPresentation
+  activeLinks?: ReadonlySet<string>
+  onShowLinks?: (id: string) => void
   highlightedId?: string
   activity?: ReadonlyMap<string, CardActivity>
   currentUser?: string | null
@@ -390,6 +406,8 @@ function BoardColumn({
               presentation={presentation}
               index={cardIndex}
               highlighted={card.id === highlightedId}
+              dimmed={!!activeLinks && !activeLinks.has(card.id)}
+              onShowLinks={onShowLinks}
               activity={change?.author && change.author === currentUser ? undefined : change}
               selected={card.id === selectedId}
               disabled={dragDisabled}
@@ -462,6 +480,7 @@ function BoardColumn({
 export default function BoardView({
   board, query, hidden, cardFields, boardSort, columnSorts, onColumnSortChange, idDisplay, cardOpen, shortcutsEnabled, activityDisplay = 'highlight_and_label', membersForAvatars,
   highlightedId, activity, currentUser, locked, dragDisabled, onDragChange, onSaved, onHide, onMove, onOpenCard, removalFocus,
+  revealedId, linkArrowSeconds,
 }: {
   board: Board
   query: string
@@ -475,6 +494,8 @@ export default function BoardView({
   shortcutsEnabled: boolean
   activityDisplay?: ActivityDisplay
   membersForAvatars?: ReadonlyMap<string, BoardUser>
+  revealedId?: string
+  linkArrowSeconds: number
   highlightedId?: string
   activity?: ReadonlyMap<string, CardActivity>
   currentUser?: string | null
@@ -489,6 +510,9 @@ export default function BoardView({
 }) {
   const [addTrigger, setAddTrigger] = useState<HTMLButtonElement>()
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [linkSelection, setLinkSelection] = useState<{ id: string }>()
+  const [fading, setFading] = useState(false)
+  const fadeTimer = useRef<number | undefined>(undefined)
   const [copiedId, setCopiedId] = useState<string>()
   const [boardMessage, setBoardMessage] = useState<{ text: string; error?: boolean }>()
   const pasting = useRef(false)
@@ -534,7 +558,7 @@ export default function BoardView({
       const cards = cardsByStatus.get(card.status)
       if (cards) cards.push(card)
       else cardsByStatus.set(card.status, [card])
-      if (!matches(card)) continue
+      if (card.id !== revealedId && !matches(card)) continue
       const visible = visibleCards.get(card.status)
       if (visible) visible.push(card)
       else visibleCards.set(card.status, [card])
@@ -544,7 +568,51 @@ export default function BoardView({
       visibleCards.set(status, sortBoardCards(cards, board.priorities, sort))
     }
     return { cardsByStatus, visibleCards }
-  }, [board.cards, board.columns, board.priorities, boardSort, columnSorts, query, today])
+  }, [board.cards, board.columns, board.priorities, boardSort, columnSorts, query, revealedId, today])
+  const selectedLinks = useMemo(() => {
+    const card = linkSelection && board.cards.find(({ id }) => id === linkSelection.id)
+    if (!card || !linkArrowSeconds) return []
+    const visibleIds = new Set<string>()
+    for (const [status, cards] of visibleCards) {
+      if (!hidden.includes(status)) for (const { id } of cards) visibleIds.add(id)
+    }
+    return selectLinkArrows(card, visibleIds)
+  }, [board.cards, hidden, linkArrowSeconds, linkSelection, visibleCards])
+  const activeLinks = selectedLinks.length && !fading
+    ? new Set(selectedLinks.flatMap(({ from, to }) => [from, to]))
+    : undefined
+
+  useEffect(() => {
+    if (!linkSelection || !linkArrowSeconds) return
+    function dismiss() {
+      setFading(true)
+      if (fadeTimer.current !== undefined) return
+      fadeTimer.current = window.setTimeout(() => setLinkSelection(undefined), 180)
+    }
+    function dismissOnClick(event: MouseEvent) {
+      if (event.target instanceof Element && !event.target.closest('.columns [data-card-id]')) dismiss()
+    }
+    function dismissOnEscape(event: KeyboardEvent) {
+      if (event.key === 'Escape') dismiss()
+    }
+    const timer = window.setTimeout(dismiss, linkArrowSeconds * 1000)
+    window.addEventListener('click', dismissOnClick, true)
+    window.addEventListener('keydown', dismissOnEscape)
+    return () => {
+      window.clearTimeout(timer)
+      window.clearTimeout(fadeTimer.current)
+      fadeTimer.current = undefined
+      window.removeEventListener('click', dismissOnClick, true)
+      window.removeEventListener('keydown', dismissOnEscape)
+    }
+  }, [linkArrowSeconds, linkSelection])
+
+  function showLinks(id: string) {
+    if (!linkArrowSeconds) return
+    setFading(false)
+    setLinkSelection({ id })
+  }
+
   const { boardRef, preview, announcement, dragHandlers, updateAfterScroll, canOpenCard, resetPointerDrag } = useBoardDrag({
     cards: board.cards,
     disabled,
@@ -602,6 +670,7 @@ export default function BoardView({
     const open = opensCard(clickCount, pointerType.current, coarsePointer, firstClick.current === id, cardOpen)
     firstClick.current = !open && clickCount === 1 ? id : null
     setSelectedId(id)
+    if (clickCount > 0) showLinks(id)
     element.focus({ preventScroll: true })
     if (open) onOpenCard(id)
   }
@@ -610,72 +679,78 @@ export default function BoardView({
     <DragDropProvider sensors={disabled ? [] : boardSensors} plugins={boardPlugins} {...dragHandlers}
       onDragStart={(event, manager) => {
         firstClick.current = null
+        setLinkSelection(undefined)
         dragHandlers.onDragStart(event, manager)
       }}
     >
-      <div className="columns" ref={boardRef} role="region" aria-label={t('board.columns', { id: board.id })}
-        data-activity-highlight={activityDisplay === 'highlight_and_label' || undefined}
-        tabIndex={-1} data-dragging={preview !== null} onScrollCapture={updateAfterScroll}
-        onPointerMove={(event) => {
-          if (event.target instanceof Element) {
-            hoveredColumn.current = event.target.closest<HTMLElement>('[data-column-id]')?.dataset.columnId
-          }
-        }}
-        onPointerLeave={() => { hoveredColumn.current = undefined }}
-        onPointerDownCapture={(event) => {
-          pointerType.current = event.pointerType
-          resetPointerDrag()
-        }}
-        onClick={(event) => {
-          if (!canOpenCard(event.detail > 0) || !(event.target instanceof Element) ||
-            event.target.closest('[data-card-id], button, dialog, [popover]')) return
-          firstClick.current = null
-          setSelectedId(null)
-          event.target.closest<HTMLElement>('[data-column-id]')?.focus({ preventScroll: true })
-        }}
-      >
-        {board.columns.map((column, index) => {
-          if (hidden.includes(column.id)) return null
-          const sortOverride = parseBoardSort(columnSorts?.[column.id])
-          const manual = (sortOverride ?? boardSort) === 'manual'
-          const dropPosition = preview?.position?.status === column.id ? preview.position : undefined
-          return <BoardColumn
-            key={column.id}
-            board={board}
-            column={column}
-            index={index}
-            cards={cardsByStatus.get(column.id) ?? []}
-            visibleCards={visibleCards.get(column.id) ?? []}
-            today={today}
-            presentation={presentation}
-            highlightedId={highlightedId}
-            activity={activityDisplay === 'off' ? undefined : activity}
-            currentUser={currentUser}
-            selectedId={selectedId}
-            locked={locked}
-            dragDisabled={disabled}
-            previewId={preview?.id}
-            dropIndex={manual && preview && dropPosition ? dropSlot(dropPosition, preview.origin) : undefined}
-            sortedDropTarget={!manual && dropPosition !== undefined && preview?.origin.status !== column.id}
-            sortOverride={sortOverride}
-            boardSort={boardSort}
-            onSortChange={onColumnSortChange && ((sort) => onColumnSortChange(column.id, sort))}
-            instructionsId={instructionsId}
-            onSaved={onSaved}
-            onMove={onMove}
-            onCopy={copyFile}
-            onPaste={copiedId ? () => void pasteFile(column.id) : undefined}
-            onActivateCard={activateCard}
-            onHide={() => onHide(column.id)}
-            removalFocus={removalFocus}
-          />
-        })}
-        {!locked && (
-          <button className="add-column" type="button" aria-haspopup="dialog" onClick={(event) => setAddTrigger(event.currentTarget)}>
-            <PlusIcon /> {t('column.add')}
-          </button>
-        )}
-        {!locked && addTrigger && <ColumnEditor trigger={addTrigger} onSaved={onSaved} onClose={() => setAddTrigger(undefined)} />}
+      <div className="board-surface">
+        <div className="columns" ref={boardRef} role="region" aria-label={t('board.columns', { id: board.id })}
+          data-activity-highlight={activityDisplay === 'highlight_and_label' || undefined}
+          tabIndex={-1} data-dragging={preview !== null} onScrollCapture={updateAfterScroll}
+          onPointerMove={(event) => {
+            if (event.target instanceof Element) {
+              hoveredColumn.current = event.target.closest<HTMLElement>('[data-column-id]')?.dataset.columnId
+            }
+          }}
+          onPointerLeave={() => { hoveredColumn.current = undefined }}
+          onPointerDownCapture={(event) => {
+            pointerType.current = event.pointerType
+            resetPointerDrag()
+          }}
+          onClick={(event) => {
+            if (!canOpenCard(event.detail > 0) || !(event.target instanceof Element) ||
+              event.target.closest('[data-card-id], button, dialog, [popover]')) return
+            firstClick.current = null
+            setSelectedId(null)
+            event.target.closest<HTMLElement>('[data-column-id]')?.focus({ preventScroll: true })
+          }}
+        >
+          {board.columns.map((column, index) => {
+            if (hidden.includes(column.id)) return null
+            const sortOverride = parseBoardSort(columnSorts?.[column.id])
+            const manual = (sortOverride ?? boardSort) === 'manual'
+            const dropPosition = preview?.position?.status === column.id ? preview.position : undefined
+            return <BoardColumn
+              key={column.id}
+              board={board}
+              column={column}
+              index={index}
+              cards={cardsByStatus.get(column.id) ?? []}
+              visibleCards={visibleCards.get(column.id) ?? []}
+              today={today}
+              presentation={presentation}
+              highlightedId={highlightedId}
+              activeLinks={activeLinks}
+              onShowLinks={linkArrowSeconds ? showLinks : undefined}
+              activity={activityDisplay === 'off' ? undefined : activity}
+              currentUser={currentUser}
+              selectedId={selectedId}
+              locked={locked}
+              dragDisabled={disabled}
+              previewId={preview?.id}
+              dropIndex={manual && preview && dropPosition ? dropSlot(dropPosition, preview.origin) : undefined}
+              sortedDropTarget={!manual && dropPosition !== undefined && preview?.origin.status !== column.id}
+              sortOverride={sortOverride}
+              boardSort={boardSort}
+              onSortChange={onColumnSortChange && ((sort) => onColumnSortChange(column.id, sort))}
+              instructionsId={instructionsId}
+              onSaved={onSaved}
+              onMove={onMove}
+              onCopy={copyFile}
+              onPaste={copiedId ? () => void pasteFile(column.id) : undefined}
+              onActivateCard={activateCard}
+              onHide={() => onHide(column.id)}
+              removalFocus={removalFocus}
+            />
+          })}
+          {!locked && (
+            <button className="add-column" type="button" aria-haspopup="dialog" onClick={(event) => setAddTrigger(event.currentTarget)}>
+              <PlusIcon /> {t('column.add')}
+            </button>
+          )}
+          {!locked && addTrigger && <ColumnEditor trigger={addTrigger} onSaved={onSaved} onClose={() => setAddTrigger(undefined)} />}
+        </div>
+        {selectedLinks.length > 0 && <LinkArrows board={boardRef} arrows={selectedLinks} fading={fading} />}
       </div>
       {boardMessage && (
         <p className={`move-toast${boardMessage.error ? '' : ' info-toast'}`} role={boardMessage.error ? 'alert' : 'status'}>
@@ -693,6 +768,10 @@ export default function BoardView({
         {t('board.dragInstructions')}
       </p>
       <p className="visually-hidden" role="status" aria-live="polite" aria-atomic="true">{announcement}</p>
+      <p className="visually-hidden" role="status">
+        {!fading && selectedLinks.map(({ from, to, kind, number }) =>
+          t(kind === 'waiting' ? 'links.arrow.waiting' : 'links.arrow.next', { from, to, number })).join(' ')}
+      </p>
     </DragDropProvider>
   )
 }

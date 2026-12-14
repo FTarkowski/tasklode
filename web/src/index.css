@@ -533,6 +533,92 @@ button:disabled {
   outline-offset: 2px;
 }
 
+.board-surface {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.board-link-arrows {
+  position: absolute;
+  z-index: 3;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  pointer-events: none;
+  transition: opacity var(--motion-duration) ease-out;
+}
+
+.board-link-arrows[data-fading] {
+  opacity: 0;
+}
+
+.board-link-arrows marker path, .board-link-arrows text {
+  fill: var(--accent);
+}
+
+.board-link-line, .board-link-arrows circle {
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+
+.board-link-line {
+  fill: none;
+  filter: drop-shadow(0 0 1px var(--board));
+}
+
+.board-link-arrows [data-link-kind='next'] .board-link-line {
+  stroke-dasharray: 6 4;
+}
+
+.board-link-arrows circle {
+  fill: var(--card);
+}
+
+.board-link-arrows text {
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.card-slot[data-link-dimmed] > .card {
+  opacity: .48;
+}
+
+.card-slot[data-link-dimmed]:focus-within > .card {
+  opacity: 1;
+}
+
+.card-title-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 5px;
+  min-width: 0;
+}
+
+.card-link-mark {
+  display: inline-flex;
+  flex: none;
+  color: var(--muted);
+}
+
+.card-link-mark[data-ready='true'] {
+  color: var(--accent);
+}
+
+.card-link-mark svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.5;
+}
+
 .columns {
   display: flex;
   flex: 1;
@@ -947,7 +1033,7 @@ button.danger-action {
   white-space: nowrap;
 }
 
-.card > h3 {
+.card-title-row h3 {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
@@ -1194,6 +1280,10 @@ button.danger-action {
 
 .error, .problems li span, .editor-error {
   white-space: pre-wrap;
+}
+
+.problems-toggle[data-warning], .problems li[data-warning] span {
+  color: var(--warning);
 }
 
 .problems code {
@@ -1697,6 +1787,87 @@ h3.card-panel-title {
   min-block-size: 20px;
   min-inline-size: 20px;
   padding: 0;
+}
+
+.task-links {
+  border-block-start: 1px solid var(--border);
+  padding-block: 10px;
+}
+
+.task-links dl {
+  display: grid;
+  gap: 6px;
+  margin: 8px 0;
+}
+
+.task-link-group {
+  display: grid;
+  grid-template-columns: minmax(75px, 23%) minmax(0, 1fr);
+  gap: 8px;
+}
+
+.task-link-group :is(dt, .task-links-empty) {
+  color: var(--muted);
+}
+
+.task-link-group dd {
+  min-width: 0;
+  margin: 0;
+}
+
+.task-links ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.task-link-group li {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+
+.task-link-target {
+  min-width: 0;
+  padding: 0 4px;
+  border-color: transparent;
+  background: transparent;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.task-link-target code, .task-link-results code {
+  color: var(--muted);
+}
+
+.task-link-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.task-link-form input {
+  flex: 1 1 135px;
+  min-width: 0;
+}
+
+.task-link-results {
+  flex-basis: 100%;
+  display: grid;
+  gap: 3px;
+  padding-block: 4px;
+}
+
+.task-link-results button {
+  width: 100%;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.archive-list .highlighted-card {
+  background: color-mix(in srgb, var(--card), var(--accent) 12%);
+  outline: 1px solid var(--accent);
 }
 
 .card-body {

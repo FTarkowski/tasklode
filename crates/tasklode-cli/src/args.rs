@@ -91,6 +91,24 @@ pub enum Command {
         #[arg(long)]
         fields: Option<String>,
     },
+    /// Add task links or insert a task between a blocker and its dependent
+    Link {
+        id: String,
+        #[command(flatten)]
+        links: LinkTargets,
+        /// Prerequisite of the inserted task
+        #[arg(long, requires = "before", conflicts_with_all = ["blocked_by", "next"])]
+        after: Option<String>,
+        /// Dependent whose prerequisite is replaced by the inserted task
+        #[arg(long, requires = "after")]
+        before: Option<String>,
+    },
+    /// Remove task links
+    Unlink {
+        id: String,
+        #[command(flatten)]
+        links: LinkTargets,
+    },
     /// Show the highest-priority task in the first eligible column
     Next {
         /// Claim the selected task as the member supplied with --as
@@ -253,6 +271,16 @@ pub enum BoardConfig {
 pub enum PriorityDirection {
     Up,
     Down,
+}
+
+#[derive(Args)]
+pub struct LinkTargets {
+    /// Hard prerequisites
+    #[arg(long, num_args = 1..)]
+    pub blocked_by: Vec<String>,
+    /// Soft suggestions for subsequent work
+    #[arg(long, num_args = 1.., conflicts_with = "blocked_by")]
+    pub next: Vec<String>,
 }
 
 #[derive(Args)]

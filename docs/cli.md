@@ -16,7 +16,7 @@ Global options may appear before or after a command. Run `tasklode <command> --h
 
 ## Task ID arguments
 
-Every `ID` argument, including `move --before`, accepts `3`, `'#3'`, or the full ID `TL-3` with a case-insensitive prefix. Quote `'#3'` in the shell to pass it as an argument. An unknown or ambiguous ID gives `error: no task` with the supplied argument. Output uses the full ID as stored in the task file.
+Task ID arguments for the selected board, including `move --before`, accepts `3`, `'#3'`, or the full ID `TL-3` with a case-insensitive prefix. Quote `'#3'` in the shell to pass it as an argument. An unknown or ambiguous ID gives `error: no task` with the supplied argument. Output uses the full ID as stored in the task file. Link targets in `--blocked-by`, `--next`, `--after`, and `--before` use the exact full ID and can refer to tasks on other boards.
 
 The [personal display and interaction preferences](task-format.md#8-preferencesidyml) apply to the web views. CLI input and output use the ID forms above.
 
@@ -31,8 +31,11 @@ The [personal display and interaction preferences](task-format.md#8-preferencesi
 | `import FILE --format gfm\|csv\|yaml\|todotxt [--dry-run] [--status S]` | Create one task per item on the selected board. Use `--dry-run` to preview counts, duplicates and unmapped items. See [Import a list](#import-a-list). |
 | `list` | Show active cards in column and rank order. Repeat `--status S` to match any of those statuses. Combine with exact `--assignee @x`, `--tag t` and `--priority p` filters. Use `--archived` to see only archived cards. Use `--fields id,title,status` for just those columns. The table limits titles to the available terminal width, or 60 characters when redirected. |
 | `show ID` | Show an active task's fields and plain Markdown body. Use the JSON `version` to make a later edit conditional. `--fields id,title,status` selects specific fields. `--body-only` prints the Markdown body exactly when redirected. |
-| `next` | Show one active task. Search `next.columns` from `config.yml` in order, or search only the first non-done column if the setting is absent. Pass `--status todo review` (or repeat `--status`) to override the list. Columns in `done_statuses` are skipped. In the first column with a match, choose by configured priority order, then rank and task number. Unlisted or missing priorities sort after configured values. `--assignee @x` filters by an exact ID. Use `--fields id,title,status` to select output fields as with `show`. With no match, print `error: no task` to stderr and exit 1. Add `--claim --as @member` to claim the selected task before returning it. |
-| `claim ID --as @member` | Assign yourself and move an active task into progress in one version-checked write. |
+| `next` | Show one active task. Search `next.columns` from `config.yml` in order, or search only the first non-done column if the setting is absent. Pass `--status todo review` (or repeat `--status`) to override the list. Columns in `done_statuses` are skipped. Tasks with unfinished prerequisites are also skipped by default. Set `respect_blocked_by: false` in `config.yml` or change it in **Settings → Board → Agent queue**. In the first column with a match, choose by configured priority order, then rank and task number. Unlisted or missing priorities sort after configured values. `--assignee @x` filters by an exact ID. Use `--fields id,title,status` to select output fields as with `show`. With no match, print `error: no task` to stderr and exit 1. Add `--claim --as @member` to claim the selected task before returning it. |
+| `link ID --blocked-by ID [ID...]` | Add one or more prerequisites in the given order. Use `--next ID [ID...]` to add suggested next steps. |
+| `unlink ID --blocked-by ID [ID...]` | Remove the given prerequisites. Use `--next ID [ID...]` to remove suggested next steps. |
+| `link ID --after ID --before ID` | Insert an active task into a prerequisite link. The task given by `--before` must be active and have `--after` as a prerequisite. That entry is replaced by the inserted task, which gains `--after` as a prerequisite. A failed second write rolls back the first. |
+| `claim ID --as @member` | Assign yourself and move an active task into progress in one version-checked write. Tasks with unfinished prerequisites can be claimed when `respect_blocked_by` is disabled. |
 | `handoff ID --as @member [--status S]` | Replace or add the `## Handoff` section and move the task in one version-checked write. Repeat `--done TEXT`, `--checked TEXT`, `--not-checked TEXT`, and `--ask TEXT` for several entries. Every entry must be one non-empty line. |
 | `new --title T` | Create a task in the first column by default. Set `--status S`, `--area AREA`, `--priority p`, repeatable `--assignee @x` and `--tag t`, `--due YYYY-MM-DD`, and the Markdown body. Prints the assigned ID and file path. |
 | `move ID --status S` | Put a task in column `S`. Choose `--before ID`, `--top`, or `--bottom`. The default is the bottom. If the destination has cards without usable ranks, the core assigns them ranks before moving the task. |
@@ -53,7 +56,7 @@ The [personal display and interaction preferences](task-format.md#8-preferencesi
 | `priority remove NAME` | Remove an unused priority. Pass `--clear` to clear its assignments as well. |
 | `config id-prefix PREFIX` | Set the prefix for new task IDs on all boards. Existing IDs and file names stay the same. |
 | `config done-statuses [STATUS...]` | Replace the list of columns skipped by `next`. Supply configured status IDs, for example `tasklode config done-statuses done cancelled`. Pass no IDs to clear the list. |
-| `validate` | Check every configured board, including archived tasks. Skip ordinary notes. Report invalid tasks, duplicate IDs across boards, unknown assignees and unknown priorities. Prints `ok: N tasks in M boards` on success. Validation is read-only. |
+| `validate` | Check every configured board, including archived tasks. Skip ordinary notes. Report invalid tasks, duplicate IDs across boards, unknown assignees, unknown priorities, unknown link IDs, and link cycles. An in-progress or done task with unfinished prerequisites produces a warning with exit code 0 when there are no errors. Prints `ok: N tasks in M boards` on success. Validation is read-only. |
 | `self-update [--check] [--version TAG]` | Check for or install a published release for the running binary's target. See [Update Tasklode](#update-tasklode). |
 | `serve [--all]` | Start the local board server and print its URL, `http://tasklode.localhost:4280/` by default. Set `--port N` to change the port, `--port 0` for a free port, or `--read-only` to refuse edits through the server. With no repository discovered, single-repository serving uses the current directory. `--all` serves the registered repositories and opens the browser in an interactive terminal unless `--no-open` is set. |
 | `service add [PATH]` | Register a configured repository. Omit the path to discover it from the current directory. Adding the same repository again leaves the list as it was. |
@@ -171,7 +174,7 @@ Command errors are printed as one line on stderr beginning with `error: `. Impor
 | `adopt` | `{ "dry_run": boolean, "changes": [{ "path": string, "added": [[key, value]] }], "skipped": [{ "path": string, "error": string }], "problems": [{ "path": string, "error": string }] }`. Each added field is a pair of strings. Paths are relative to the repository. |
 | `list` | Array of cards in the same shape as `GET /api/boards/{id}`'s `cards` array |
 | `show`, `next`, `edit`, `note` | Task details in the same shape as `GET /api/boards/{board}/tasks/{id}` |
-| `claim` and `handoff` | Updated task details, as with `show` |
+| `claim`, `handoff`, `link`, `unlink` | Updated task details, as with `show` |
 | `new` | `{ "id": string, "path": string }` |
 | `move` | `{ "id": string, "status": string, "previous_status": string }` |
 | `archive` | `{ "id": string, "archived": true }` |
@@ -182,11 +185,11 @@ Command errors are printed as one line on stderr beginning with `error: `. Impor
 | `priority list` | Array of `{ "name": string, "color": string or null, "animate": boolean or null }` objects. Null means the priority uses its default for that field. |
 | `priority add\|rename\|move\|remove` | No output on success |
 | `config id-prefix\|done-statuses` | No output on success |
-| `validate` | `{ "ok": boolean, "tasks": number, "problems": [{ "path": string, "error": string }] }` |
+| `validate` | `{ "ok": boolean, "tasks": number, "problems": [{ "path": string, "error": string, "warning"?: boolean }] }` |
 | `self-update` | `{ "current": string, "release": string, "update_available": boolean, "updated": boolean, "release_notes": string }` |
 | `serve` | `{ "url": string, "read_only": boolean }` at startup |
 
-A card has string fields `id`, `path`, `title`, `status` and `version`, string arrays `assignees` and `tags`, nullable string fields `priority`, `due`, `rank` and `updated`, an optional `has_handoff: true` flag, and optional strings `area` and `updated_by`. The version is a hash of the full task file. Task details add the strings `created` and `body`. Paths are relative to the repository. `validate` counts each successfully parsed task file once, including archived tasks and tasks with duplicate IDs or unknown references. It emits its JSON report even when it finds problems.
+A card has string fields `id`, `path`, `title`, `status` and `version`, string arrays `assignees`, `tags`, `blocked_by`, `blocks`, `next_steps`, and `previous_steps`, a boolean `ready`, nullable string fields `priority`, `due`, `rank` and `updated`, an optional `has_handoff: true` flag, and optional strings `area` and `updated_by`. The version is a hash of the full task file. Task details add the strings `created` and `body`. Paths are relative to the repository. `validate` counts each successfully parsed task file once, including archived tasks and tasks with duplicate IDs or unknown references. It emits its JSON report even when it finds problems.
 
 When a `## Notes` section is present, task details include `notes` with `start`, `content_start`, and `end` offsets into `body` in UTF-16 code units.
 
