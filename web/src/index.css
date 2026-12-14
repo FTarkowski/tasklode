@@ -571,6 +571,7 @@ button:disabled {
 .board-link-line {
   fill: none;
   stroke-width: 2.5;
+  stroke-linejoin: round;
   filter: drop-shadow(0 0 1px var(--board));
 }
 

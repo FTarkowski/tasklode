@@ -3,6 +3,7 @@ import type { CSSProperties, RefObject } from 'react'
 import { layoutLinkArrows } from './linkArrows.ts'
 import type { selectLinkArrows } from './linkArrows.ts'
 
+type Rect = Pick<DOMRect, 'left' | 'right' | 'top' | 'bottom'>
 type Arrow = ReturnType<typeof selectLinkArrows>[number] & { color: string }
 
 export default function LinkArrows({ board, arrows, fading }: {
@@ -15,11 +16,14 @@ export default function LinkArrows({ board, arrows, fading }: {
     const columns = board.current
     if (!columns || !arrows.length) return
     const ids = new Set(arrows.flatMap(({ from, to }) => [from, to]))
-    const cards = new Map(
-      Array.from(columns.querySelectorAll<HTMLElement>('[data-card-id]'))
-        .filter((card) => ids.has(card.dataset.cardId!))
-        .map((card) => [card.dataset.cardId!, card]),
-    )
+    const sections = Array.from(columns.querySelectorAll<HTMLElement>(':scope > .column')).map((column) => ({
+      column,
+      list: column.querySelector<HTMLElement>('.cards')!,
+      cards: Array.from(column.querySelectorAll<HTMLElement>('[data-card-id]')),
+    }))
+    const cards = new Map(sections.flatMap((section) => section.cards)
+      .filter((card) => ids.has(card.dataset.cardId!))
+      .map((card) => [card.dataset.cardId!, card]))
     let frame = 0
     const clearHighlight = (card: HTMLElement) => {
       delete card.dataset.linkEndpoint
@@ -28,15 +32,25 @@ export default function LinkArrows({ board, arrows, fading }: {
 
     const measure = () => {
       const viewport = columns.getBoundingClientRect()
-      const origin = { x: viewport.left, y: viewport.top }
-      const rects = new Map<string, DOMRect>()
-      for (const [id, card] of cards) {
-        const rect = card.getBoundingClientRect()
-        const list = card.closest('.cards')?.getBoundingClientRect()
-        const center = (rect.top + rect.bottom) / 2
-        if (!list || (center >= list.top && center <= list.bottom)) rects.set(id, rect)
-      }
-      const shapes = layoutLinkArrows(arrows, rects, origin)
+      const endpoints = new Map<string, Rect>()
+      const geometry = sections.map(({ column, list, cards }) => {
+        const { left, right } = column.getBoundingClientRect()
+        const clip = list.getBoundingClientRect()
+        const obstacles = new Map<string, Rect>()
+        for (const card of cards) {
+          const id = card.dataset.cardId!
+          const rect = card.getBoundingClientRect()
+          const top = Math.max(rect.top, clip.top)
+          const bottom = Math.min(rect.bottom, clip.bottom)
+          if (top >= bottom) continue
+          const visible = { left: rect.left, right: rect.right, top, bottom }
+          obstacles.set(id, visible)
+          const center = (rect.top + rect.bottom) / 2
+          if (ids.has(id) && center >= top && center <= bottom) endpoints.set(id, visible)
+        }
+        return { left, right, cards: obstacles }
+      })
+      const shapes = layoutLinkArrows(arrows, geometry, endpoints, viewport)
       const sources = new Map<string, string>()
       const targets = new Map<string, string>()
       for (const { from, to, color } of shapes) {
@@ -62,7 +76,11 @@ export default function LinkArrows({ board, arrows, fading }: {
     measure()
     const resizing = new ResizeObserver(schedule)
     resizing.observe(columns)
-    for (const card of cards.values()) resizing.observe(card)
+    for (const { column, list, cards } of sections) {
+      resizing.observe(column)
+      resizing.observe(list)
+      for (const card of cards) resizing.observe(card)
+    }
     columns.addEventListener('scroll', schedule, true)
     return () => {
       cancelAnimationFrame(frame)

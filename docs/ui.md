@@ -158,6 +158,8 @@ Add prerequisites, dependents, and suggested next steps from **Linked tasks** in
 
 Select a Board card or choose **Show task links** from its action menu to display numbered arrows. Solid arrows run from prerequisites to the selected card. Dashed arrows run from the selected card to suggested next steps. Each line, arrowhead, and number uses the source task's priority color from **Settings → Board**, or the theme accent when there is no priority color. The same color highlights the target card edge and appears more subtly on the source. When several arrows end on one card, its highlight uses the first visible incoming arrow's color. Other cards dim while arrows are visible.
 
+Arrows leave and enter card sides horizontally. Rounded turns lead into separate gutter lanes, and links cross intermediate columns through gaps between cards. Links within a column loop through its right gutter. Connections spread along shared card sides, and each number sits on the longest straight run with room for it.
+
 Solid lines draw toward the target and dashed lines fade in with their dash pattern intact. Arrowheads and numbers appear after the lines. Reduced motion shows the complete arrows immediately. Click elsewhere or press Escape to dismiss the arrows. **Settings → Appearance** controls whether arrows show and how long they stay.
 
 ### Git status
