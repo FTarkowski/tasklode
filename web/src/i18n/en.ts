@@ -128,6 +128,7 @@ export const en = {
   'board.sort.sameAsView': 'Same as View',
   'board.switch': 'Switch board',
   'card.actionError': 'The action failed.',
+  'board.duplicateRenumbered': '{old} duplicate renumbered to {next}',
   'card.activity.author': '{author} · just now',
   'card.activity.disk': 'changed on disk',
   'card.archiveConfirm': 'Archive {id}? It disappears from the board; the file stays.',

@@ -187,6 +187,12 @@ pub enum Command {
     /// Restore an archived task to its column
     #[command(after_help = "Example: tasklode restore TL-1")]
     Restore { id: String },
+    /// Repair duplicate task IDs across all configured boards
+    Renumber {
+        /// Show the proposed changes without writing files
+        #[arg(long)]
+        dry_run: bool,
+    },
     /// Check task files on every configured board
     #[command(after_help = "Example: tasklode validate --json")]
     Validate,

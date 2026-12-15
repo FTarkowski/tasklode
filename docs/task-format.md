@@ -62,7 +62,7 @@ Command output, test results, links to commits — required by some rules before
 | Field | Required | Written by Tasklode | Meaning |
 |---|---|---|---|
 | `type` | yes | on create | always `task` (lets tasks live next to other notes) |
-| `id` | yes | on create | stable, unique per repository, written as `<id_prefix>-<number>` |
+| `id` | yes | on create or collision repair | unique per repository, written as `<id_prefix>-<number>` |
 | `title` | yes | yes | card title |
 | `task_status` | yes | yes | column; must be one of the statuses in `config.yml` |
 | `task_area` | no | yes | optional area name from `areas` in `config.yml` |
@@ -76,12 +76,18 @@ Command output, test results, links to commits — required by some rules before
 | `next_steps` | no | yes | ordered list of task IDs suggested after this task |
 | `archived` | no | yes | `true` hides the task from the board; the file stays where it is |
 | `created`, `updated` | yes / no | yes | ISO date / ISO datetime |
-| `updated_by` | no | with `--as` | registered ID of the last explicitly attributed update |
+| `updated_by` | no | with `--as` or during collision repair | member ID or `system` for automatic collision repair |
 | anything else | no | **never** | preserved byte-for-byte |
 
 ### Task IDs
 
 The canonical form uses the repository's `id_prefix` from `config.yml` and a decimal number, for example `TL-42`. Use the full form in task fields, file names, the API, card URLs, git commit messages, and CLI output. Board and Table default to `#42` and can show `TL-42` through a personal preference. See [decision 0013](decisions/0013-personal-task-id-display.md).
+
+#### Duplicate task IDs
+
+When valid tasks share an ID after a merge, the file with the earliest `created` date keeps it. Ties use the byte order of repository-relative paths. The remaining files get new numbers in that same order, starting above the highest number on any board, including archived tasks. Tasklode edits the `id` and `updated_by` fields and renames each file with the new ID and its existing slug. `updated_by` records `system` or the registered member supplied with `--as`. Repair adds no timestamp, so identical files and attribution produce identical results across clones.
+
+Links in `blocked_by` and `next_steps` store only IDs. A link to a duplicated ID always resolves to the task that keeps it. Edit the link explicitly if it was intended for one of the renumbered tasks. File paths in `related` and in Markdown can also need updating after a rename. Repair checks the versions of the files involved, refuses occupied destinations, and publishes each new file atomically. It rolls back completed renames on write failure when the files still match. A process interruption can leave a temporary file or interrupt rollback.
 
 ### Field notes
 
@@ -116,7 +122,7 @@ A Handoff is an exact level-two ATX heading outside code fences and comments. Ea
 1. Change only the keys that were edited; keep the order of all other keys, comments and formatting in the frontmatter.
 2. Rewrite the body only on an explicit body edit. Section-specific operations change only the section being edited.
 3. Write atomically (temporary file + rename) and refuse the write if the file changed since it was read (version check by content hash).
-4. An invalid task file (bad YAML, unknown status, duplicate ID) is shown on the board with a diagnostic and is **read-only** until fixed. Other cards keep working.
+4. An invalid task file (such as bad YAML or an unknown status) is shown on the board with a diagnostic and is **read-only** until fixed. Other cards keep working.
 
 ## 6. `config.yml` (sketch)
 
@@ -177,7 +183,9 @@ The `version`, `rules`, and `git` keys in the sketch describe the planned format
 
 Set `name` to a non-empty text label for the top bar and browser tab. When the label is unset, Tasklode uses the repository name from the Git remote `origin` with the trailing `.git` removed, or the repository folder name when there is no usable remote name.
 
-A column can only be deleted when no task file uses it (archived ones included). New tasks get the next free number after the highest ID on any board and a file name `<ID>-<slug>.md` made from the title. The prefix starts with A–Z and has up to ten uppercase letters or digits. Change it in **Settings → Board** or with `tasklode config id-prefix PREFIX`. Changing it only affects newly created IDs. Numbering continues across prefixes.
+A column can only be deleted when no task file uses it (archived ones included). New tasks get the next free number after the highest ID on any board and a file name `<ID>-<slug>.md` made from the title. The prefix starts with A–Z and has up to ten uppercase letters or digits. Change it in **Settings → Board** or with `tasklode config id-prefix PREFIX`. The configured prefix applies to newly allocated IDs, including repairs. Numbering continues across prefixes.
+
+See [collision repair](#duplicate-task-ids) for IDs allocated after a merge.
 
 Columns can declare `in_progress: true` for claim or `review: true` for handoff badges. Tasklode also recognizes the conventional IDs `in-progress` and `review` or the names **In progress** and **Review**.
 

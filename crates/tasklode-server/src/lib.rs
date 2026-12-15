@@ -2,6 +2,7 @@
 
 mod git;
 mod profile;
+mod renumber;
 mod routing;
 mod settings;
 mod users;
@@ -50,6 +51,7 @@ struct App {
     read_only: bool,
     /// One write at a time: every change re-reads the file it edits.
     writer: Arc<Mutex<()>>,
+    repairs: Arc<renumber::Repairs>,
 }
 
 /// Serve local repositories on `127.0.0.1:port` until the process stops.
@@ -62,15 +64,27 @@ pub async fn serve(
     let listener = tokio::net::TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], port))).await?;
     let port = listener.local_addr()?.port();
     on_listen(port)?;
-    axum::serve(listener, repository_router(repos, port, read_only)).await
+    let access = routing::Access::new(repos, port, read_only);
+    let server = axum::serve(listener, repository_router(access.clone()));
+    if read_only {
+        return server.await;
+    }
+    tokio::select! {
+        result = async { server.await } => result,
+        () = access.repairs.watch(&access.repos, &access.writer) => unreachable!(),
+    }
 }
 
 #[cfg(test)]
 fn router(root: PathBuf, port: u16, read_only: bool) -> Router {
-    repository_router(Repositories::Single(Arc::new(root)), port, read_only)
+    repository_router(routing::Access::new(
+        Repositories::Single(Arc::new(root)),
+        port,
+        read_only,
+    ))
 }
 
-fn repository_router(repos: Repositories, port: u16, read_only: bool) -> Router {
+fn repository_router(access: routing::Access) -> Router {
     Router::new()
         .route("/api/me", get(profile::me))
         .route(
@@ -134,7 +148,7 @@ fn repository_router(repos: Repositories, port: u16, read_only: bool) -> Router 
         .route("/api/boards/{id}/move", post(move_card))
         .fallback(asset)
         .layer(middleware::from_fn_with_state(
-            routing::Access::new(repos, port, read_only),
+            access,
             routing::local_host_only,
         ))
         .layer(middleware::from_fn(security_headers))
@@ -186,44 +200,48 @@ async fn changes(
     Extension(app): Extension<App>,
     Query(query): Query<Changes>,
 ) -> Result<Response, Response> {
-    let scan = || {
-        let root = app.root.clone();
-        async move {
-            tokio::task::spawn_blocking(move || board_fingerprint(&root))
-                .await
-                .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response())
-        }
-    };
-
-    let initial = scan().await?;
-    let fingerprint = if query.since.as_deref() == Some(&initial) {
-        // shortcut: polling scan, switch to an OS file watcher (notify) if boards grow to thousands of files.
+    let scan = || scan_board(&app);
+    let (initial, notices) = scan().await?;
+    let (fingerprint, notices) = if query.since.as_deref() == Some(&initial) {
         let wait = async {
             loop {
-                tokio::time::sleep(Duration::from_millis(500)).await;
-                let latest = scan().await?;
+                tokio::time::sleep(renumber::INTERVAL).await;
+                let (latest, notices) = scan().await?;
                 if latest != initial {
-                    return Ok(latest);
+                    return Ok((latest, notices));
                 }
             }
         };
         tokio::time::timeout(Duration::from_secs(25), wait)
             .await
-            .unwrap_or(Ok(initial))?
+            .unwrap_or(Ok((initial, notices)))?
     } else {
-        initial
+        (initial, notices)
     };
     Ok((
         [(header::CACHE_CONTROL, "no-store")],
-        Json(serde_json::json!({ "fingerprint": fingerprint })),
+        Json(serde_json::json!({ "fingerprint": fingerprint, "renumbered": notices })),
     )
         .into_response())
+}
+
+async fn scan_board(app: &App) -> Result<(String, Vec<tasklode_core::Renumbered>), Response> {
+    let result = if app.read_only {
+        let root = app.root.clone();
+        tokio::task::spawn_blocking(move || (board_fingerprint(&root), Vec::new())).await
+    } else {
+        app.repairs.scan(&app.root, &app.writer).await
+    };
+    result.map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response())
 }
 
 async fn board(
     Extension(app): Extension<App>,
     Path(id): Path<String>,
 ) -> Result<Response, Response> {
+    if !app.read_only {
+        scan_board(&app).await?;
+    }
     let board = config(&app)?.load_board(&app.root, &id);
     Ok(match board {
         Some(board) => {
@@ -885,7 +903,11 @@ mod tests {
         let list = dir.join("config/repos.json");
         let first = dir.join("first");
         let second = dir.join("second");
-        let app = repository_router(Repositories::All(list.clone()), 4280, false);
+        let app = repository_router(routing::Access::new(
+            Repositories::All(list.clone()),
+            4280,
+            false,
+        ));
         let send = |req| app.clone().oneshot(req);
         let read = |path, host, repo| {
             let mut req = Request::get(path).header(header::HOST, host);
@@ -1231,6 +1253,81 @@ mod tests {
                 .unwrap();
             assert_eq!(response.status(), StatusCode::FORBIDDEN);
         }
+    }
+
+    #[tokio::test]
+    async fn repairs_duplicates_on_board_load_and_when_polled_but_preserves_read_only() {
+        let dir =
+            std::env::temp_dir().join(format!("tasklode-server-renumber-{}", std::process::id()));
+        let folder = dir.join(".tasklode/b");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(
+            dir.join(".tasklode/config.yml"),
+            "statuses: [todo]\nboards: [{ id: main, path: .tasklode/b }]\n",
+        )
+        .unwrap();
+        let task = "---\ntype: task\nid: TL-1\ntitle: First\ntask_status: todo\ncreated: 2026-01-01\n---\n\nBody\n";
+        let duplicate = folder.join("TL-1-z.md");
+        std::fs::write(folder.join("TL-1-a.md"), task).unwrap();
+        std::fs::write(&duplicate, task).unwrap();
+
+        let read_only = router(dir.clone(), 4280, true);
+        let request = |path| write(Method::GET, path, "");
+        read_only
+            .oneshot(request("/api/boards/main"))
+            .await
+            .unwrap();
+        assert!(duplicate.exists());
+
+        let app = router(dir.clone(), 4280, false);
+        let response = app
+            .clone()
+            .oneshot(request("/api/boards/main"))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert!(folder.join("TL-2-z.md").exists());
+        assert!(!duplicate.exists());
+
+        let last = board_fingerprint(&dir);
+        let uri = format!("/api/changes?since={last}");
+        let mut poll = std::pin::pin!(app.oneshot(request(&uri)));
+        tokio::select! {
+            _ = &mut poll => panic!("a matching fingerprint must wait for a change"),
+            _ = tokio::time::sleep(Duration::from_millis(100)) => {}
+        }
+        let second_duplicate = folder.join("TL-1-y.md");
+        std::fs::write(&second_duplicate, task).unwrap();
+        let reply = tokio::time::timeout(Duration::from_secs(2), &mut poll)
+            .await
+            .unwrap()
+            .unwrap();
+        let body = to_bytes(reply.into_body(), usize::MAX).await.unwrap();
+        let changes: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(changes["renumbered"][0]["old_id"], "TL-1");
+        assert_eq!(changes["renumbered"][0]["new_id"], "TL-3");
+        assert_eq!(changes["fingerprint"], board_fingerprint(&dir));
+        assert!(folder.join("TL-3-y.md").exists());
+        assert!(!second_duplicate.exists());
+
+        // Run the same watcher used by serve with no HTTP requests.
+        let repairs = renumber::Repairs::default();
+        let repos = Repositories::Single(Arc::new(dir.clone()));
+        let writer = Arc::default();
+        let mut watch = std::pin::pin!(repairs.watch(&repos, &writer));
+        std::fs::write(&duplicate, task).unwrap();
+        tokio::select! {
+            _ = &mut watch => panic!("watcher exited"),
+            _ = async {
+                tokio::time::timeout(Duration::from_secs(2), async {
+                    while duplicate.exists() {
+                        tokio::time::sleep(Duration::from_millis(25)).await;
+                    }
+                }).await.unwrap();
+            } => {}
+        }
+        assert!(folder.join("TL-4-z.md").exists());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[tokio::test]

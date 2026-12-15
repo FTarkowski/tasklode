@@ -173,21 +173,6 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
         let board = board.as_deref().unwrap_or(".tasklode/boards/main");
         return init(&root, board, &prefix, json);
     }
-    if let Command::Adopt {
-        folder,
-        dry_run,
-        status,
-    } = command
-    {
-        if actor.is_some() {
-            return Err(WriteError::Invalid("adopt does not accept --as".into()));
-        }
-        let config = Config::load(&root).map_err(WriteError::File)?;
-        return report_adoption(
-            &config.adopt(&root, &folder, status.as_deref(), dry_run)?,
-            json,
-        );
-    }
     if actor.is_some()
         && matches!(
             command,
@@ -216,6 +201,84 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
         return Err(WriteError::Invalid(
             "claim and handoff require --as @member".into(),
         ));
+    }
+    if let Command::Renumber { dry_run } = command {
+        let config = Config::load(&root)
+            .map_err(WriteError::File)?
+            .with_actor(&root, actor.as_deref())?;
+        let changes = config.renumber(&root, dry_run)?;
+        if json {
+            emit(json!(changes))?;
+        } else if changes.is_empty() {
+            emit("No duplicate task IDs.")?;
+        } else {
+            for change in changes {
+                let action = if dry_run {
+                    "would be renumbered"
+                } else {
+                    "renumbered"
+                };
+                emit(output::single_line(&format!(
+                    "{} duplicate {action} to {} ({})",
+                    change.old_id, change.new_id, change.old_path
+                )))?;
+            }
+        }
+        return Ok(ExitCode::SUCCESS);
+    }
+    if matches!(
+        command,
+        Command::Adopt { dry_run: false, .. }
+            | Command::Import { dry_run: false, .. }
+            | Command::New(_)
+            | Command::Edit(_)
+            | Command::Move { .. }
+            | Command::Note { .. }
+            | Command::Archive { .. }
+            | Command::Restore { .. }
+            | Command::Link { .. }
+            | Command::Unlink { .. }
+            | Command::Claim { .. }
+            | Command::Next { claim: true, .. }
+            | Command::Handoff { .. }
+            | Command::Config(_)
+            | Command::Priority(
+                Priority::Add { .. }
+                    | Priority::Rename { .. }
+                    | Priority::Move { .. }
+                    | Priority::Remove { .. }
+            )
+            | Command::User(
+                people::People::Add { .. }
+                    | people::People::Edit { .. }
+                    | people::People::Rename { .. }
+                    | people::People::Remove { .. }
+                    | people::People::Import { dry_run: false, .. }
+            )
+    ) && root.join(".tasklode/config.yml").is_file()
+    {
+        if actor.is_some() && matches!(command, Command::Adopt { .. }) {
+            return Err(WriteError::Invalid("adopt does not accept --as".into()));
+        }
+        Config::load(&root)
+            .map_err(WriteError::File)?
+            .with_actor(&root, actor.as_deref())?
+            .renumber(&root, false)?;
+    }
+    if let Command::Adopt {
+        folder,
+        dry_run,
+        status,
+    } = command
+    {
+        if actor.is_some() {
+            return Err(WriteError::Invalid("adopt does not accept --as".into()));
+        }
+        let config = Config::load(&root).map_err(WriteError::File)?;
+        return report_adoption(
+            &config.adopt(&root, &folder, status.as_deref(), dry_run)?,
+            json,
+        );
     }
     if let Command::User(people) = command {
         people::run(&root, people, json, actor.as_deref())?;
@@ -625,6 +688,7 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
         | Command::Service(_)
         | Command::SelfUpdate { .. }
         | Command::Validate
+        | Command::Renumber { .. }
         | Command::User(_)
         | Command::Config(_)
         | Command::Priority(_) => {

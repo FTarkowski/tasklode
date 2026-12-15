@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use tasklode_core::{ImportFormat, Setup, SetupSource, WriteError};
+use tasklode_core::{Config, ImportFormat, Setup, SetupSource, WriteError};
 
 use crate::output::{emit, single_line};
 use crate::{import_diagnostics, report_adoption, setup_ignore};
@@ -162,7 +162,7 @@ pub fn run(
         Some(Candidate { path, .. }) => SetupSource::Notes(path, &notes[path]),
         None => SetupSource::Empty,
     };
-    let plan = Setup::plan(&root, &folder, source)?;
+    let mut plan = Setup::plan(&root, &folder, source)?;
     let areas = if let Some(report) = &plan.import {
         import_diagnostics(report)?;
         if !report.areas.is_empty() {
@@ -216,6 +216,14 @@ pub fn run(
     {
         emit("Setup cancelled.")?;
         return Ok(None);
+    }
+    if root.join(".tasklode/config.yml").is_file()
+        && !Config::load(&root)
+            .map_err(WriteError::File)?
+            .renumber(&root, false)?
+            .is_empty()
+    {
+        plan = Setup::plan(&root, &folder, source)?;
     }
     let board = plan.board.clone();
     plan.apply(&root)?;

@@ -245,7 +245,14 @@ export function getArchivedCards(id: string, signal: AbortSignal): Promise<Card[
   return getJson(`/api/boards/${encodeURIComponent(id)}/archived`, signal)
 }
 
-export function getChanges(since: string | undefined, signal: AbortSignal): Promise<{ fingerprint: string }> {
+export interface Renumbered {
+  old_id: string
+  new_id: string
+  old_path: string
+  new_path: string
+}
+
+export function getChanges(since: string | undefined, signal: AbortSignal): Promise<{ fingerprint: string; renumbered?: Renumbered[] }> {
   const query = since === undefined ? '' : `?since=${encodeURIComponent(since)}`
   return getJson(`/api/changes${query}`, signal)
 }

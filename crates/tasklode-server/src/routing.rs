@@ -18,10 +18,11 @@ pub enum Repositories {
 
 #[derive(Clone)]
 pub(super) struct Access {
-    repos: Arc<Repositories>,
+    pub(super) repos: Arc<Repositories>,
     port: u16,
     read_only: bool,
-    writer: Arc<Mutex<()>>,
+    pub(super) writer: Arc<Mutex<()>>,
+    pub(super) repairs: Arc<crate::renumber::Repairs>,
 }
 
 impl Access {
@@ -32,6 +33,7 @@ impl Access {
             read_only,
             // shortcut: serialize writes across local repositories, use separate locks if writes contend.
             writer: Arc::default(),
+            repairs: Arc::default(),
         }
     }
 }
@@ -130,6 +132,7 @@ pub(super) async fn local_host_only(
         root,
         read_only: access.read_only,
         writer: access.writer,
+        repairs: access.repairs,
     });
     next.run(req).await
 }

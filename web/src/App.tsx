@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { getBoard, getBoards, getChanges, moveCard, RequestError, takeLocalCardChanges, taskActor, writeActivity } from './api.ts'
-import type { Board, BoardSummary, CardMove, LinkTask, Preferences, RepositoryOption } from './api.ts'
+import type { Board, BoardSummary, CardMove, LinkTask, Preferences, Renumbered, RepositoryOption } from './api.ts'
 import ActionMenu from './ActionMenu.tsx'
 import ArchiveDialog from './ArchiveDialog.tsx'
 import BoardView from './BoardView.tsx'
@@ -94,6 +94,8 @@ export default function App({ repositories, repository }: { repositories?: Repos
   const [pendingMove, setPendingMove] = useState<{ boardId: string; move: CardMove } | null>(null)
   const pendingMoveRef = useRef(false)
   const [moveError, setMoveError] = useState<{ boardId: string; message: string } | null>(null)
+  const [renumbered, setRenumbered] = useState<Renumbered[]>([])
+  const lastRenumbered = useRef('')
   const [query, setQuery] = useState(queryFromUrl)
   const [cardId, setCardId] = useState(() => new URLSearchParams(location.search).get('card'))
   const [viewParam, setViewParam] = useState(() => viewFromUrl(new URLSearchParams(location.search)))
@@ -135,9 +137,14 @@ export default function App({ repositories, repository }: { repositories?: Repos
       }
       while (!signal.aborted) {
         try {
-          const { fingerprint: latest } = await getChanges(first || failures > 0 ? undefined : fingerprint, signal)
+          const { fingerprint: latest, renumbered: repairs = [] } = await getChanges(first || failures > 0 ? undefined : fingerprint, signal)
           first = false
           if (signal.aborted) return
+          const notice = repairs.length ? JSON.stringify(repairs) : ''
+          if (notice !== lastRenumbered.current) {
+            lastRenumbered.current = notice
+            if (repairs.length) setRenumbered(repairs)
+          }
           if (latest !== fingerprint) {
             while (busy() && !signal.aborted) await pause(100, signal)
             if (signal.aborted) return
@@ -340,6 +347,12 @@ export default function App({ repositories, repository }: { repositories?: Repos
     const timeout = window.setTimeout(() => setMoveError(null), 4200)
     return () => window.clearTimeout(timeout)
   }, [moveError])
+
+  useEffect(() => {
+    if (!renumbered.length) return
+    const timeout = window.setTimeout(() => setRenumbered([]), 4200)
+    return () => window.clearTimeout(timeout)
+  }, [renumbered])
 
   function toggleEditLock() {
     const next = !editLocked
@@ -743,6 +756,13 @@ export default function App({ repositories, repository }: { repositories?: Repos
           onClose={closeCard}
           onNavigate={navigateToLink}
         />
+      )}
+      {renumbered.length > 0 && !moveError && (
+        <div className="move-toast info-toast" role="status">
+          {renumbered.map((repair) => (
+            <div key={repair.new_path}>{t('board.duplicateRenumbered', { old: repair.old_id, next: repair.new_id })}</div>
+          ))}
+        </div>
       )}
       {moveError && moveError.boardId === boardId && <p className="move-toast" role="alert">{moveError.message}</p>}
       {settings && <SettingsWindow section={settings} closing={settingsClosing} onSection={showSettings}

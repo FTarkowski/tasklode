@@ -56,6 +56,7 @@ The [personal display and interaction preferences](task-format.md#8-preferencesi
 | `priority remove NAME` | Remove an unused priority. Pass `--clear` to clear its assignments as well. |
 | `config id-prefix PREFIX` | Set the prefix for new task IDs on all boards. Existing IDs and file names stay the same. |
 | `config done-statuses [STATUS...]` | Replace the list of columns skipped by `next`. Supply configured status IDs, for example `tasklode config done-statuses done cancelled`. Pass no IDs to clear the list. |
+| `renumber [--dry-run]` | Repair duplicate IDs across all boards, including archived tasks. Use `--dry-run` to preview and `--json` for an array of changes with `old_id`, `new_id`, `old_path` and `new_path`. |
 | `validate` | Check every configured board, including archived tasks. Skip ordinary notes. Report invalid tasks, duplicate IDs across boards, unknown assignees, unknown priorities, unknown link IDs, and link cycles. An in-progress or done task with unfinished prerequisites produces a warning with exit code 0 when there are no errors. Prints `ok: N tasks in M boards` on success. Validation is read-only. |
 | `self-update [--check] [--version TAG]` | Check for or install a published release for the running binary's target. See [Update Tasklode](#update-tasklode). |
 | `serve [--all]` | Start the local board server and print its URL, `http://tasklode.localhost:4280/` by default. Set `--port N` to change the port, `--port 0` for a free port, or `--read-only` to refuse edits through the server. With no repository discovered, single-repository serving uses the current directory. `--all` serves the registered repositories and opens the browser in an interactive terminal unless `--no-open` is set. |
@@ -77,6 +78,8 @@ Adoption leaves complete tasks alone and lists skipped files with a different ty
 The line editor can add fields to a flow-style YAML mapping during adoption. To edit those fields later through Tasklode, first convert that mapping to block style.
 
 Without `--version V`, `edit` reads the current task and uses that version in the write. Pass an earlier version to check that the task still matches what you reviewed. After a conflict, read the task again and review the change before retrying.
+
+A writable server repairs duplicate IDs at startup and after disk changes, even with no browser open. CLI commands that modify the board or its configuration check for duplicate IDs before writing. Repairs record `system` or the supplied `--as` member. Use `renumber --dry-run --json` to inspect the proposed repairs without writing. `validate` and `serve --read-only` leave the files untouched. See [task IDs and collision repair](task-format.md#duplicate-task-ids).
 
 ## First run
 
