@@ -1,0 +1,65 @@
+/// <reference types="node" />
+
+import assert from 'node:assert/strict'
+import type { Board, CreatedTask, TaskDetails } from './api.ts'
+import { createDemoBackend } from './demo/backend.ts'
+import { demoSeed } from './demoSeed.ts'
+
+const values = new Map<string, string>()
+const storage = {
+  getItem: (key: string) => values.get(key) ?? null,
+  setItem: (key: string, value: string) => values.set(key, value),
+}
+const seed = demoSeed()
+let request = createDemoBackend(seed, storage)
+const boardPath = '/api/boards/main'
+const read = async <T>(path: string): Promise<T> => (await request(path)).json()
+async function write(path: string, method: string, body: object) {
+  const result = await request(path, { method, body: JSON.stringify(body) })
+  assert.ok(result.ok, await result.clone().text())
+  return result
+}
+
+const initial = await read<Board>(boardPath)
+assert.equal(initial.cards.length, 12)
+assert.deepEqual(initial.cards.find(({ id }) => id === 'TL-11')?.blocked_by, ['TL-5', 'TL-8'])
+assert.ok(initial.cards.find(({ id }) => id === 'TL-2')?.blocks?.includes('TL-5'))
+
+const created: CreatedTask = await (await write(`${boardPath}/tasks`, 'POST', {
+  title: 'Draft a sample invoice', status: 'todo', description: 'Draft details.',
+})).json()
+const taskPath = `${boardPath}/tasks/${created.id}`
+await write(`${boardPath}/move`, 'POST', { id: created.id, status: 'in-progress', before: 'TL-6' })
+const task = await read<TaskDetails>(taskPath)
+await write(`${taskPath}/links`, 'PATCH', {
+  version: task.version, change: { kind: 'blocked_by', ids: ['TL-8'], remove: false },
+})
+
+request = createDemoBackend(seed, storage)
+const board = await read<Board>(boardPath)
+const moved = board.cards.find(({ id }) => id === created.id)
+assert.equal(moved?.status, 'in-progress')
+assert.ok(board.cards.indexOf(moved) < board.cards.findIndex(({ id }) => id === 'TL-6'))
+assert.equal(moved?.ready, false)
+assert.ok(board.cards.find(({ id }) => id === 'TL-8')?.blocks?.includes(created.id))
+const persisted = await read<TaskDetails>(taskPath)
+assert.deepEqual(persisted.blocked_by, ['TL-8'])
+assert.equal(persisted.body, task.body)
+
+const sourcePath = `${boardPath}/tasks/TL-4`
+const source = await read<TaskDetails>(sourcePath)
+const updated: TaskDetails = await (await write(`${sourcePath}/notes?as=%40anna`, 'POST', {
+  version: source.version, text: 'Ready for review.',
+})).json()
+assert.ok(updated.body.startsWith(source.body))
+assert.ok(updated.body.slice(updated.notes?.content_start, updated.notes?.end).includes('@anna: Ready for review.'))
+
+const { fingerprint } = await read<{ fingerprint: string }>('/api/changes')
+const waiting = read<{ fingerprint: string }>(`/api/changes?since=${fingerprint}`)
+await write(`${taskPath}/archive`, 'POST', {})
+assert.notEqual((await waiting).fingerprint, fingerprint)
+assert.ok((await read<TaskDetails[]>(`${boardPath}/archived`)).some(({ id }) => id === created.id))
+await write(`${taskPath}/restore`, 'POST', {})
+assert.equal((await read<TaskDetails[]>(`${boardPath}/archived`)).length, 0)
+
+console.log('Demo backend check passed')

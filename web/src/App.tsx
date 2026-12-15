@@ -485,6 +485,18 @@ export default function App({ repositories, repository }: { repositories?: Repos
     <SettingsNavigation value={showSettings}>
     <PriorityColors value={board}>
     <main>
+      {import.meta.env.MODE === 'demo' && <aside style={{
+        display: 'flex', flex: 'none', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between',
+        gap: '4px 12px', padding: '4px 12px', borderBlockEnd: '1px solid var(--border)',
+      }}>
+        <p>{t('demo.notice')}{' '}
+          <a href="https://github.com/FTarkowski/tasklode#install">{t('demo.install')}</a>
+          {' '}{t('demo.installSuffix')}
+        </p>
+        <button type="button" onClick={() => void import('./demo/backend.ts').then(({ resetDemo }) => resetDemo())}>
+          {t('demo.reset')}
+        </button>
+      </aside>}
       <header className="toolbar">
         <div className="controls">
           <div className="project-header">
@@ -543,7 +555,7 @@ export default function App({ repositories, repository }: { repositories?: Repos
           {offline && <span className="toolbar-status" role="status">{t('app.offline')}</span>}
         </div>
         <div className="controls toolbar-actions">
-          <GitQuickCommit git={git} state={gitCommit} onSettings={(trigger) => showSettings('git', trigger)} />
+          {import.meta.env.MODE !== 'demo' && <GitQuickCommit git={git} state={gitCommit} onSettings={(trigger) => showSettings('git', trigger)} />}
           <button
             className="icon-button lock-button"
             type="button"

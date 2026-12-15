@@ -204,7 +204,9 @@ async function request(path: string, options: RequestInit): Promise<Response> {
   if (repositorySlug && path !== '/api/repositories') {
     headers.set('X-Tasklode-Repository', repositorySlug)
   }
-  const response = await fetch(path, { ...options, headers })
+  const response = import.meta.env.MODE === 'demo'
+    ? await (await import('./demo/backend.ts')).demoRequest(path, { ...options, headers })
+    : await fetch(path, { ...options, headers })
 
   if (response.headers.get('Content-Type')?.startsWith('text/html')) {
     throw new RequestError(response.status, t('request.html'))

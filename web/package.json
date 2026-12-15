@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
-    "lint": "oxlint && node --experimental-strip-types src/i18n.check.ts",
+    "build:demo": "tsc -b && vite build --mode demo",
+    "lint": "oxlint && node --experimental-strip-types src/i18n.check.ts && node --experimental-strip-types src/demo.check.ts",
     "preview": "vite preview"
   },
   "dependencies": {

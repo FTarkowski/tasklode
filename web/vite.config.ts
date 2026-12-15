@@ -1,10 +1,16 @@
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
+import { demoSeed } from './src/demoSeed.ts'
 
 const api = 'http://127.0.0.1:4280'
 
 // https://vite.dev/config/
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
+  ...(mode === 'demo' && {
+    base: './',
+    build: { outDir: 'dist-demo' },
+    define: { __TASKLODE_DEMO_SEED__: JSON.stringify(demoSeed()) },
+  }),
   plugins: [react()],
   server: {
     proxy: {
@@ -23,4 +29,4 @@ export default defineConfig({
       },
     },
   },
-})
+}))
