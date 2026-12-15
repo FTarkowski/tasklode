@@ -538,6 +538,24 @@ pub(crate) fn write_settings_bytes(
     expected: Option<&[u8]>,
     new: &[u8],
 ) -> Result<(), WriteError> {
+    write_file(path, path, expected, new)
+}
+
+pub(crate) fn rename_if_unchanged(
+    path: &Path,
+    destination: &Path,
+    expected: &str,
+    new: &str,
+) -> Result<(), WriteError> {
+    write_file(path, destination, Some(expected.as_bytes()), new.as_bytes())
+}
+
+fn write_file(
+    path: &Path,
+    destination: &Path,
+    expected: Option<&[u8]>,
+    new: &[u8],
+) -> Result<(), WriteError> {
     let file_err = |e: std::io::Error| settings_error(path, &e);
     let tmp = path.with_extension("tasklode-tmp");
     let mut f = fs::OpenOptions::new()
@@ -563,20 +581,57 @@ pub(crate) fn write_settings_bytes(
                 }
             });
         };
-        match fs::read(path) {
-            Ok(current) if current == expected => {}
-            Ok(_) => return Err(WriteError::Conflict(path.into())),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+        let check_source = || {
+            if path != destination
+                && !fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_file())
+            {
                 return Err(WriteError::Conflict(path.into()));
             }
-            Err(e) => return Err(file_err(e)),
+            check_contents(path, expected)
+        };
+        check_source()?;
+        if path == destination {
+            return fs::rename(&tmp, path).map_err(file_err);
         }
-        fs::rename(&tmp, path).map_err(file_err)
+        // Publish complete content without replacing a possibly concurrent destination.
+        fs::hard_link(&tmp, destination).map_err(|error| {
+            if error.kind() == std::io::ErrorKind::AlreadyExists {
+                WriteError::Conflict(destination.into())
+            } else {
+                settings_error(destination, &error)
+            }
+        })?;
+        // shortcut: the two names can coexist after a crash, journal if recovery
+        // across an interrupted multi-file operation is needed.
+        let remove_source = check_source().and_then(|()| fs::remove_file(path).map_err(file_err));
+        if let Err(error) = remove_source {
+            let cleanup = check_contents(destination, new).and_then(|()| {
+                fs::remove_file(destination).map_err(|e| settings_error(destination, &e))
+            });
+            if let Err(cleanup) = cleanup {
+                return Err(WriteError::File(format!(
+                    "{error}; could not roll back: {cleanup}"
+                )));
+            }
+            return Err(error);
+        }
+        Ok(())
     });
-    if result.is_err() || expected.is_none() {
+    if result.is_err() || expected.is_none() || path != destination {
         let _ = fs::remove_file(&tmp);
     }
     result
+}
+
+fn check_contents(path: &Path, expected: &[u8]) -> Result<(), WriteError> {
+    match fs::read(path) {
+        Ok(current) if current == expected => Ok(()),
+        Ok(_) => Err(WriteError::Conflict(path.into())),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            Err(WriteError::Conflict(path.into()))
+        }
+        Err(error) => Err(settings_error(path, &error)),
+    }
 }
 
 #[cfg(test)]

@@ -19,6 +19,7 @@ const CONFIG: &str = ".tasklode/config.yml";
 const USERS: &str = ".tasklode/users.yml";
 const MANIFEST: &str = ".tasklode/setup-manifest.json";
 
+#[derive(Clone, Copy)]
 pub enum SetupSource<'a> {
     Empty,
     Collection(&'a str, ImportFormat),

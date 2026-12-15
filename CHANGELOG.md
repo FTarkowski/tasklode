@@ -8,6 +8,9 @@ All notable changes to this project are documented here. The format follows [Kee
 - Try Tasklode in a browser demo that saves changes on your device.
 - Add a reproducible token benchmark comparing naive and targeted TODO.md workflows with Tasklode.
 
+### Fixed
+- Repair duplicate task IDs automatically after a merge, with a board notification and a `tasklode renumber --dry-run --json` preview.
+
 ## [0.0.7] — sorting, background service, task links
 
 ### Added

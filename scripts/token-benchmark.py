@@ -1,21 +1,14 @@
 #!/usr/bin/env python3
 """Measure the text exchanged during one task workflow on synthetic data."""
 
-import json
 from pathlib import Path
-import random
 import re
-import subprocess
 from tempfile import TemporaryDirectory
 
-ROOT = Path(__file__).resolve().parents[1]
-SEED = 42
+from benchmark_fixture import ROOT, SEED, card_path, generate, run
+
 SIZES = (50, 200, 1000)
 STEPS = ("Find", "Read", "Mark in progress", "Mark done")
-
-
-def run(binary, cwd, *args):
-    return subprocess.run([binary, *args], cwd=cwd, check=True, stdout=subprocess.PIPE).stdout
 
 
 def benchmark(binary, directory, size):
@@ -23,48 +16,12 @@ def benchmark(binary, directory, size):
     board = directory / "board"
     markdown.mkdir(parents=True)
     board.mkdir()
-    run(binary, board, "init")
-    cards = board / ".tasklode/boards/main"
-    rng = random.Random(SEED)
-    sections = {"invoice exporter": [], "catalog importer": [], "delivery scheduler": []}
-
-    for number in range(1, size + 1):
-        task_id = f"TL-{number}"
-        component = rng.choice(tuple(sections))
-        symptom = rng.choice(("empty input", "duplicate entries", "missing dates", "UTF-8 names"))
-        title = f"Handle {symptom} in the {component} (case {number})"
-        status = rng.choice(("todo", "todo", "todo", "in-progress", "done"))
-        priority = rng.choice(("high", "medium", "low"))
-        if number == size:
-            status, priority = "todo", "critical"
-        body = (
-            f"The {component} produces an incomplete report when it encounters {symptom}. "
-            f"Reproduce the behavior with fixture {number} and keep the summary readable.\n\n"
-            "**Acceptance criteria**\n\n"
-            "- Cover the reported case in the fixture checks.\n"
-            "- Confirm that a standard run still exports the same records.\n\n"
-            "**Notes**\n\n"
-            f"- The sample for case {number} contains invented records and can be reset locally.\n"
-        )
-        status_line = f"Status: {status}\n"
-        sections[component].append(f"### {task_id} {title}\n\nPriority: {priority}\n{status_line}\n{body}")
-        frontmatter = (
-            f"---\ntype: task\nid: {task_id}\ntitle: {json.dumps(title)}\n"
-            f"task_status: {status}\npriority: {priority}\nrank: '{number:06d}'\n"
-            "created: 2026-01-01\n---\n\n"
-        )
-        card = cards / f"{task_id}-case-{number}.md"
-        card.write_bytes((frontmatter + body).encode("utf-8"))
-
+    generate(binary, size, markdown=markdown, board=board)
     todo = markdown / "TODO.md"
-    # Group by workstream so status changes replace one metadata line in place.
-    backlog = "# Work backlog\n\n" + "\n".join(
-        f"## {component.capitalize()}\n\n" + "\n".join(entries)
-        for component, entries in sections.items()
-    )
-    todo.write_bytes(backlog.encode("utf-8"))
-    validation = run(binary, board, "validate")
-    assert validation.strip() == f"ok: {size} tasks in 1 boards".encode(), validation
+    card = card_path(board, size)
+    body = card.read_bytes().split(b"\n---\n\n", 1)[1]
+    task_id = f"TL-{size}"
+    status_line = "Status: todo\n"
 
     content = todo.read_bytes()
     candidates = re.findall(rb"^### (TL-\d+) [^\n]+\n\nPriority: (\w+)\nStatus: todo$", content, re.M)
@@ -87,13 +44,13 @@ def benchmark(binary, directory, size):
                 if lines[index].startswith(b"#")), len(lines))
     entry = b"".join(lines[start:end])
     assert entry.startswith(b"### " + markdown_id + b" ")
-    assert body.encode("utf-8") in entry
+    assert body in entry
     targeted_io = [(len(search_output), 0), (len(entry), 0)]
     selection = run(binary, board, "next", "--fields", "id")
     selected_id = selection.decode("utf-8").strip().removeprefix("id: ")
     assert selected_id == task_id == markdown_id.decode("utf-8"), selection
     details = run(binary, board, "show", selected_id)
-    assert body.encode("utf-8") in details, details
+    assert body in details, details
     board_io = [(len(selection), 0), (len(details), 0)]
 
     for new_status in ("in-progress", "done"):
@@ -117,7 +74,7 @@ def benchmark(binary, directory, size):
         board_io.append((len(confirmation), len(" ".join(("tasklode", *args)).encode("utf-8"))))
         metadata, saved_body = card.read_bytes().split(b"\n---\n\n", 1)
         assert f"task_status: {new_status}".encode() in metadata.splitlines()
-        assert saved_body == body.encode("utf-8")
+        assert saved_body == body
 
     return naive_io, targeted_io, board_io
 
@@ -185,9 +142,8 @@ and reasoning tokens.
 
 ## What else Tasklode gives
 
-One file per task keeps parallel edits to different tasks in separate files,
-reducing Git conflicts. Stable task IDs survive title changes. Validation
-checks task files and their links.
+One file per task keeps parallel edits to distinct tasks in separate files.
+Stable task IDs survive title changes. Validation checks task files and links.
 
 ## Rerun
 
@@ -199,7 +155,8 @@ python3 scripts/token-benchmark.py
 ```
 
 The script prefers the release binary when both exist. It creates and
-validates the fixtures in temporary directories, then regenerates this report.
+validates the fixtures in temporary directories, then regenerates the token
+results above.
 Results can vary with the CLI version and output format.
 """])
     return "\n".join(lines)
@@ -216,7 +173,11 @@ def main():
     with TemporaryDirectory(prefix="tasklode-benchmark-") as temporary:
         results = [(size, *benchmark(binary, Path(temporary) / str(size), size)) for size in SIZES]
     output = report(version, results)
-    (ROOT / "docs/benchmark.md").write_bytes(output.encode("utf-8"))
+    document = ROOT / "docs/benchmark.md"
+    heading = "\n## Real agent sessions\n"
+    existing = document.read_text(encoding="utf-8") if document.exists() else ""
+    _, separator, supplemental = existing.partition(heading)
+    document.write_bytes((output + separator + supplemental).encode("utf-8"))
     print(output, end="")
 
 

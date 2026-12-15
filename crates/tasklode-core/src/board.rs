@@ -893,7 +893,10 @@ pub(crate) fn duplicate_ids<'a>(
 pub(crate) fn duplicate_problem(card: &Card, ids: &HashSet<String>) -> Option<Invalid> {
     ids.contains(card.id.as_str()).then(|| Invalid {
         path: card.path.clone(),
-        error: format!("duplicate ID {}", card.id),
+        error: format!(
+            "duplicate ID {}; Tasklode repairs duplicates automatically or with `tasklode renumber`",
+            card.id
+        ),
     })
 }
 

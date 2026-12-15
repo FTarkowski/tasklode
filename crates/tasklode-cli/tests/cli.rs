@@ -878,16 +878,15 @@ fn validates_across_boards_including_archived_tasks() {
         ids(&repo.json(&["--board", "notes", "list", "--archived"])),
         ["TL-7"]
     );
-    assert_eq!(repo.run(&["archive", "TL-2"]).status.code(), Some(1));
     let out = repo.run(&["validate", "--board", "main", "--json"]);
     assert_eq!(out.status.code(), Some(1));
     assert_eq!(
         serde_json::from_slice::<Value>(&out.stdout).unwrap(),
         json!({
             "ok": false, "tasks": 7, "problems": [
-                {"path": format!("{MAIN}/{TL2}"), "error": "duplicate ID TL-2"},
+                {"path": format!("{MAIN}/{TL2}"), "error": "duplicate ID TL-2; Tasklode repairs duplicates automatically or with `tasklode renumber`"},
                 {"path": format!("{MAIN}/{TL6}"), "error": "unknown status `someday`"},
-                {"path": "notes/duplicate.md", "error": "duplicate ID TL-2"},
+                {"path": "notes/duplicate.md", "error": "duplicate ID TL-2; Tasklode repairs duplicates automatically or with `tasklode renumber`"},
                 {"path": "notes/duplicate.md", "error": "unknown priority `unknown`"},
                 {"path": "notes/duplicate.md", "error": "unknown user `@unknown`"}
             ]
@@ -2482,4 +2481,27 @@ fn link_validation_reports_unknown_ids_cycles_and_warnings() {
     let cycle = repo.run(&["validate"]);
     assert_eq!(cycle.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&cycle.stderr).contains("task link cycle"));
+}
+
+#[test]
+fn previews_duplicate_repairs_and_runs_them_before_a_cli_write() {
+    let repo = Repo::demo();
+    let original = fs::read_to_string(repo.task(TL2)).unwrap();
+    let duplicate = repo.task("TL-2-zzz.md");
+    fs::write(&duplicate, &original).unwrap();
+    let preview = repo.json(&["renumber", "--dry-run"]);
+    assert_eq!(preview.as_array().unwrap().len(), 1);
+    assert_eq!(preview[0]["old_id"], "TL-2");
+    let new_path = repo.0.join(preview[0]["new_path"].as_str().unwrap());
+    assert!(!new_path.exists());
+    assert!(!repo.run(&["validate"]).status.success());
+    assert_eq!(fs::read_to_string(&duplicate).unwrap(), original);
+    repo.text(&["--as", "@anna", "new", "--title", "Test duplicate repair"]);
+    assert!(!duplicate.exists());
+    assert!(
+        fs::read_to_string(new_path)
+            .unwrap()
+            .contains(r#"updated_by: "@anna""#)
+    );
+    assert_eq!(repo.json(&["renumber"]), json!([]));
 }

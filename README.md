@@ -175,7 +175,7 @@ Use the [task-list migration skill](docs/skills/tasklode-migrate/SKILL.md) to br
 ## Limitations
 
 - `--as` records who claims responsibility for a change. It provides no authentication.
-- Clones see each other's changes only through Git.
+- Clones see each other's changes only through Git. After a merge, Tasklode repairs duplicate IDs automatically. Git conflicts where both clones changed the same path still need resolution. Links to the shared ID follow the task that keeps it.
 - Claim prevents two agents from taking the same task within one working copy. Separate clones can still claim the same task independently.
 
 ## Where it runs

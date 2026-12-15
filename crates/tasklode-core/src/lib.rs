@@ -13,6 +13,7 @@ mod links;
 mod notes;
 mod preferences;
 mod priorities;
+mod renumber;
 pub mod repositories;
 mod settings;
 mod setup;
@@ -30,6 +31,7 @@ pub use fingerprint::board_fingerprint;
 pub use import::{ImportFormat, ImportReport};
 pub use links::{LinkChange, LinkKind, LinkProblem, LinkTask};
 pub use preferences::Preferences;
+pub use renumber::Renumbered;
 pub use settings::{Direction, NewStatus, StatusPatch, WriteError};
 pub use setup::{Setup, SetupSource};
 pub use tasks::{
