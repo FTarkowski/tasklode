@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="docs/assets/logo.svg" alt="" width="96" height="96">
+
 # Tasklode
 
 **A shared task board for people and AI agents.<br>Every task is a Markdown file in your git repository.**
