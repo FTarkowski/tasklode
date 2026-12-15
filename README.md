@@ -9,7 +9,7 @@
 
 [Try the demo](https://ftarkowski.github.io/tasklode/) · [Task format](docs/task-format.md) · [CLI](docs/cli.md) · [Agents](docs/agents.md) · [Roadmap](docs/roadmap.md)
 
-<img src="docs/assets/agent-and-person.gif" alt="An agent moves tasks from the terminal with tasklode move, the board updates live, then a person drags a card to Done" width="100%">
+<img src="docs/assets/agent-and-person.gif" alt="An agent asks tasklode next for work, moves the task, shows the Markdown file behind it, and the board updates live; then a person drags a card to Done" width="100%">
 
 </div>
 
