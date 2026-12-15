@@ -61,9 +61,8 @@ and reasoning tokens.
 
 ## What else Tasklode gives
 
-One file per task keeps parallel edits to different tasks in separate files,
-reducing Git conflicts. Stable task IDs survive title changes. Validation
-checks task files and their links.
+One file per task keeps parallel edits to distinct tasks in separate files.
+Stable task IDs survive title changes. Validation checks task files and links.
 
 ## Rerun
 
@@ -75,5 +74,55 @@ python3 scripts/token-benchmark.py
 ```
 
 The script prefers the release binary when both exist. It creates and
-validates the fixtures in temporary directories, then regenerates this report.
+validates the fixtures in temporary directories, then regenerates the token
+results above.
 Results can vary with the CLI version and output format.
+
+## Real agent sessions
+
+`python3 scripts/agent-benchmark.py --runs 3` runs each layout in a fresh
+repository with 200 synthetic tasks. The request is identical apart from
+where to find the tasks. Each run also measures “Reply with the word ok.”
+in an empty repository. The script records usage from the final completion
+event and checks whether the initially open critical task ends in `done`.
+The final file verifies the saved status. The intermediate transition and
+the wording of the note are outside that check.
+
+`agent-benchmark.json` contains per-run counts and paired differences from
+baseline. `agent-benchmark.md` reports medians of available counts and
+differences. Add `--dry-run` to print the commands.
+
+**Pending measurement.** Replace this table with the script's output after
+running real sessions.
+
+| Variant | Final status done | Input (raw / above baseline) | Cached input | Output | Reasoning output |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Baseline | — | — | — | — | — |
+| TODO.md | — | — | — | — | — |
+| Tasklode | — | — | — | — | — |
+
+## Git conflicts
+
+`python3 scripts/conflict-benchmark.py` starts each worker branch from the
+same snapshot of 200 synthetic tasks. Each worker changes a distinct task
+from `in-progress` to `done` and appends one note. TODO.md entries are edited
+in place. Tasklode uses `move` and `edit`. Branches merge into `main` in order
+with plain `git merge`. Any conflicted merge is counted and aborted before
+the next attempt.
+
+The first eight TODO.md entries start in progress so the adjacent selection
+can take the first K consecutive entries. The random selection samples
+in-progress tasks with seed 42. Both layouts use the same IDs and merge order.
+
+| Selection | K | TODO.md attempted / conflicts | Tasklode attempted / conflicts |
+| --- | ---: | ---: | ---: |
+| Adjacent | 2 | 2 / 0 | 2 / 0 |
+| Adjacent | 4 | 4 / 0 | 4 / 0 |
+| Adjacent | 8 | 8 / 0 | 8 / 0 |
+| Seeded random | 2 | 2 / 0 | 2 / 0 |
+| Seeded random | 4 | 4 / 0 | 4 / 0 |
+| Seeded random | 8 | 8 / 0 | 8 / 0 |
+
+Measured with Git 2.56.1 and Tasklode 0.0.7. Even consecutive entries in this
+TODO.md have multiple lines between their edited fields. The trial observed
+zero conflicts in both layouts and covers edits to distinct tasks only.
