@@ -9,7 +9,7 @@
 
 [Try the demo](https://ftarkowski.github.io/tasklode/) · [Task format](docs/task-format.md) · [CLI](docs/cli.md) · [Agents](docs/agents.md) · [Roadmap](docs/roadmap.md)
 
-<img src="docs/assets/board.png" alt="Tasklode board: columns Todo, In progress, Review and Done with task cards showing priority, assignees and tags" width="100%">
+<img src="docs/assets/agent-and-person.gif" alt="An agent asks tasklode next for work, moves the task, shows the Markdown file behind it, and the board updates live; then a person drags a card to Done" width="100%">
 
 </div>
 
@@ -17,7 +17,7 @@
 
 ## Why
 
-A growing `TODO.md` is hard to see, and an agent has to read all of it to change one line. Two agents editing the same file overwrite each other. A ticket system fixes the view but moves the tasks away from the code, into a database the agents cannot reach.
+A growing `TODO.md` can be hard to scan, and concurrent edits to nearby lines can cause Git conflicts.
 
 Tasklode keeps one Markdown file per task, next to your code, and puts a live board and a CLI on top of the same files. People drag cards in the browser; agents run `tasklode next`, read one task and move it when done. Git keeps the history of who changed what.
 
@@ -38,7 +38,6 @@ flowchart TB
 - **A board for people.** Drag and drop, a Board with View and per-column sorting, a sortable Table, a filter (`assignee:@anna priority:high`), a task editor with Markdown, live reload when files change outside the browser.
 - **Linked tasks.** Set prerequisites and suggest next steps. Follow links from the task editor or show numbered arrows on the Board. The CLI queue skips tasks waiting for prerequisites by default.
 - **A CLI for agents.** `--json` and `--fields` for compact output, `next` for the next task to take, `--as @agent` to record who changed it, clear exit codes. A ready-made [skill](docs/skills/tasklode/SKILL.md) tells an agent how to work with the board.
-- **Fewer tokens.** An agent reads the one task it needs instead of the whole backlog.
 - **Git built in.** A status panel shows changed board files and commits only `.tasklode/`. Each person's settings are a file in the repository, so they follow you to every machine.
 - **Yours to shape.** Columns, priorities, areas, members (people and agents) and the ID prefix are edited in the UI or in `config.yml`.
 - **One binary.** Written in Rust, with the web UI built in. Runs locally on `127.0.0.1` with a strict Content Security Policy.
@@ -156,6 +155,8 @@ tasklode handoff TL-7 --as @coder-bot --done "Updated the parser" \
 ```
 
 More in [docs/agents.md](docs/agents.md).
+
+At 1,000 synthetic tasks, Tasklode uses about 15% of the estimated tokens of the targeted TODO.md workflow in the [token benchmark](docs/benchmark.md).
 
 Use the [task-list migration skill](docs/skills/tasklode-migrate/SKILL.md) to bring an existing checklist, todo.txt, tracker export, or set of notes into Tasklode.
 

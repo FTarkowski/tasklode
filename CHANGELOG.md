@@ -6,6 +6,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 - Try Tasklode in a browser demo that saves changes on your device.
+- Add a reproducible token benchmark comparing naive and targeted TODO.md workflows with Tasklode.
 
 ## [0.0.7] — sorting, background service, task links
 
