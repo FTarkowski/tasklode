@@ -25,14 +25,7 @@ A growing `TODO.md` can be hard to scan, and concurrent edits to nearby lines ca
 
 Tasklode keeps one Markdown file per task, next to your code, and puts a live board and a CLI on top of the same files. People drag cards in the browser; agents run `tasklode next`, read one task and move it when done. Git keeps the history of who changed what.
 
-For an agent's routine loop (find the top task, read it, mark it in progress, then done), Tasklode's cost stays flat as the list grows:
-
-| Tasks | Single TODO.md, read with grep and targeted edits | Tasklode CLI |
-| ---: | ---: | ---: |
-| 50 | ~424 tokens | ~213 tokens |
-| 1,000 | ~1,459 tokens | ~220 tokens |
-
-Estimated as bytes / 4 on synthetic repositories. Method, assumptions and what it does not measure: [token benchmark](docs/benchmark.md).
+In real agent sessions on 200 tasks (find the top task, read it, mark it in progress, then done), the agent used about 45% fewer input tokens with the Tasklode CLI than with a single TODO.md. When several agents add tasks on separate branches, a single TODO.md produced merge conflicts (7 of 8 merges with eight agents); Tasklode produced none and repaired the duplicate IDs automatically. Method, raw numbers and limits: [benchmark](docs/benchmark.md).
 
 ```mermaid
 flowchart TB
