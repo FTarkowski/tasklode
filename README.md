@@ -7,13 +7,17 @@
 [![CI](https://github.com/FTarkowski/tasklode/actions/workflows/ci.yml/badge.svg)](https://github.com/FTarkowski/tasklode/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-[Try the demo](https://ftarkowski.github.io/tasklode/) · [Task format](docs/task-format.md) · [CLI](docs/cli.md) · [Agents](docs/agents.md) · [Roadmap](docs/roadmap.md)
+### [▶ Try the live demo](https://ftarkowski.github.io/tasklode/)
+
+Runs in your browser, no install. Changes stay on your device.
+
+[Install](#install) · [Task format](docs/task-format.md) · [CLI](docs/cli.md) · [Agents](docs/agents.md) · [Roadmap](docs/roadmap.md)
 
 <img src="docs/assets/agent-and-person.gif" alt="An agent asks tasklode next for work, moves the task, shows the Markdown file behind it, and the board updates live; then a person drags a card to Done" width="100%">
 
 </div>
 
-> **Status:** MVP in progress. The board, the CLI and the file format work today. Next up: pointing Tasklode at the folder where your notes already live and working on them in place, then releases, git sync and the MCP server. See the [roadmap](docs/roadmap.md).
+> **Status:** early releases (0.0.x). The board, the CLI, the setup wizard, the background service and task links work today. Next up: git sync from the board and an MCP server. See the [roadmap](docs/roadmap.md).
 
 ## Why
 
