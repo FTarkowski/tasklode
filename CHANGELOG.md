@@ -4,9 +4,11 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.0.8] — duplicate ID repair, browser demo, benchmark
+
 ### Added
 - Try Tasklode in a browser demo that saves changes on your device.
-- Add a reproducible token benchmark comparing naive and targeted TODO.md workflows with Tasklode.
+- Add reproducible benchmarks: estimated tokens, real agent sessions and Git merges, comparing a single TODO.md with Tasklode.
 
 ### Fixed
 - Repair duplicate task IDs automatically after a merge, with a board notification and a `tasklode renumber --dry-run --json` preview.
@@ -104,7 +106,8 @@ All notable changes to this project are documented here. The format follows [Kee
 - CLI for people and agents: `list`, `show`, `new`, `move`, `edit`, `note`, `next`, `archive`, `restore`, `validate`, `user`, `priority`, `serve`; `--json`, `--fields`, `--as`.
 - Agent workflow guide and a reusable skill.
 
-[Unreleased]: https://github.com/FTarkowski/tasklode/compare/v0.0.7...HEAD
+[Unreleased]: https://github.com/FTarkowski/tasklode/compare/v0.0.8...HEAD
+[0.0.8]: https://github.com/FTarkowski/tasklode/compare/v0.0.7...v0.0.8
 [0.0.7]: https://github.com/FTarkowski/tasklode/compare/v0.0.6...v0.0.7
 [0.0.6]: https://github.com/FTarkowski/tasklode/compare/v0.0.5...v0.0.6
 [0.0.5]: https://github.com/FTarkowski/tasklode/compare/v0.0.4...v0.0.5
