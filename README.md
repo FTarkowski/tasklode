@@ -11,7 +11,7 @@
 
 Runs in your browser, no install. Changes stay on your device.
 
-[Install](#install) · [Task format](docs/task-format.md) · [CLI](docs/cli.md) · [Agents](docs/agents.md) · [Roadmap](docs/roadmap.md)
+[Install](#install) · [Benchmark](docs/benchmark.md) · [Task format](docs/task-format.md) · [CLI](docs/cli.md) · [Agents](docs/agents.md) · [Roadmap](docs/roadmap.md)
 
 <img src="docs/assets/agent-and-person.gif" alt="An agent asks tasklode next for work, moves the task, shows the Markdown file behind it, and the board updates live; then a person drags a card to Done" width="100%">
 
@@ -24,6 +24,15 @@ Runs in your browser, no install. Changes stay on your device.
 A growing `TODO.md` can be hard to scan, and concurrent edits to nearby lines can cause Git conflicts.
 
 Tasklode keeps one Markdown file per task, next to your code, and puts a live board and a CLI on top of the same files. People drag cards in the browser; agents run `tasklode next`, read one task and move it when done. Git keeps the history of who changed what.
+
+For an agent's routine loop (find the top task, read it, mark it in progress, then done), Tasklode's cost stays flat as the list grows:
+
+| Tasks | Single TODO.md, read with grep and targeted edits | Tasklode CLI |
+| ---: | ---: | ---: |
+| 50 | ~424 tokens | ~213 tokens |
+| 1,000 | ~1,459 tokens | ~220 tokens |
+
+Estimated as bytes / 4 on synthetic repositories. Method, assumptions and what it does not measure: [token benchmark](docs/benchmark.md).
 
 ```mermaid
 flowchart TB
@@ -160,7 +169,6 @@ tasklode handoff TL-7 --as @coder-bot --done "Updated the parser" \
 
 More in [docs/agents.md](docs/agents.md).
 
-At 1,000 synthetic tasks, Tasklode uses about 15% of the estimated tokens of the targeted TODO.md workflow in the [token benchmark](docs/benchmark.md).
 
 Use the [task-list migration skill](docs/skills/tasklode-migrate/SKILL.md) to bring an existing checklist, todo.txt, tracker export, or set of notes into Tasklode.
 
