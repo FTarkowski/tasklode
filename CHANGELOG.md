@@ -4,6 +4,9 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+- Try Tasklode in a browser demo that saves changes on your device.
+
 ## [0.0.7] — sorting, background service, task links
 
 ### Added

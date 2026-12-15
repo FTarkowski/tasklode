@@ -6,6 +6,10 @@ export interface HandoffRange {
 
 // Match the task file's top-level ATX section rules and keep UTF-16 offsets.
 export function handoffRange(body: string): HandoffRange | undefined {
+  return sectionRange(body, 'Handoff')
+}
+
+export function sectionRange(body: string, name: string): HandoffRange | undefined {
   let offset = 0
   let section: HandoffRange | undefined
   let fence: string | undefined
@@ -37,7 +41,7 @@ export function handoffRange(body: string): HandoffRange | undefined {
     const heading = /^(#{1,2})(?:[ \t]|$)/.exec(text)
     if (!heading) continue
     if (section) return { ...section, end: start }
-    if (heading[1] === '##' && text.slice(2).trim() === 'Handoff') {
+    if (heading[1] === '##' && text.slice(2).trim() === name) {
       section = { start, content_start: offset, end: body.length }
     }
   }

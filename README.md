@@ -7,7 +7,7 @@
 [![CI](https://github.com/FTarkowski/tasklode/actions/workflows/ci.yml/badge.svg)](https://github.com/FTarkowski/tasklode/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-[Task format](docs/task-format.md) · [CLI](docs/cli.md) · [Agents](docs/agents.md) · [Roadmap](docs/roadmap.md)
+[Try the demo](https://ftarkowski.github.io/tasklode/) · [Task format](docs/task-format.md) · [CLI](docs/cli.md) · [Agents](docs/agents.md) · [Roadmap](docs/roadmap.md)
 
 <img src="docs/assets/board.png" alt="Tasklode board: columns Todo, In progress, Review and Done with task cards showing priority, assignees and tags" width="100%">
 

@@ -1,4 +1,10 @@
 export const en = {
+  ...(import.meta.env?.MODE !== 'production' && {
+    'demo.notice': 'Demo in your browser — changes stay on this device.',
+    'demo.install': 'Install Tasklode',
+    'demo.installSuffix': 'to work on your own Markdown files.',
+    'demo.reset': 'Reset demo',
+  }),
   'agentQueue.conflict': 'Settings changed on disk. Close this form and reopen it to edit the latest values.',
   'agentQueue.edit': 'Edit agent queue',
   'agentQueue.handoffDefault': 'Column after the current one',
