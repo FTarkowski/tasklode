@@ -18,6 +18,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Fixed
 
+- Suggest all sibling task lists with the base list first, simplify setup output, and suppress the dirty-tree warning before the first commit.
 - Preserve existing task areas in board configuration when adopting a task folder.
 - Store board folder paths from web settings with `/` separators.
 

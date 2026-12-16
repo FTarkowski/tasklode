@@ -112,6 +112,12 @@ pub fn run(
             family_groups.entry(key).or_default().push(index + 1);
         }
     }
+    for ((_, prefix), members) in &mut family_groups {
+        members.sort_by_cached_key(|&number| {
+            let path = &candidates[number - 1].path;
+            (stem(path) != *prefix, path)
+        });
+    }
     for (i, candidate) in candidates.iter().enumerate() {
         let age = candidate.changed.map_or(String::new(), |timestamp| {
             match now.saturating_sub(timestamp) / DAY {
@@ -129,18 +135,20 @@ pub fn run(
         };
         if candidate.existing {
             emit(format!(
-                "  {}. Use the existing folder {} ({} task files)",
+                "  {}. Use the existing folder {} ({} {})",
                 i + 1,
                 display(&candidate.path),
-                candidate.entries
+                candidate.entries,
+                plural(candidate.entries, "task file", "task files")
             ))?;
             continue;
         }
         emit(format!(
-            "  {}. {} — {} entries ({kind}){age}",
+            "  {}. {} — {} {} ({kind}){age}",
             i + 1,
             display(&candidate.path),
-            candidate.entries
+            candidate.entries,
+            plural(candidate.entries, "entry", "entries")
         ))?;
     }
     for members in family_groups.values().filter(|members| members.len() > 1) {
@@ -151,17 +159,18 @@ pub fn run(
             .join(", ");
         emit(format!("  Sibling task lists: {numbers}"))?;
     }
-    let suggested: Vec<_> = candidates
-        .iter()
-        .enumerate()
-        .filter(|(index, candidate)| {
-            *index == 0
-                || existing_default
-                    .as_ref()
-                    .is_some_and(|folder| sibling(candidate, folder))
-        })
-        .map(|(index, _)| index + 1)
-        .collect();
+    let suggested: Vec<_> = if let Some(folder) = &existing_default {
+        candidates
+            .iter()
+            .enumerate()
+            .filter(|(index, candidate)| *index == 0 || sibling(candidate, folder))
+            .map(|(index, _)| index + 1)
+            .collect()
+    } else if let Some(first) = candidates.first() {
+        family(first).map_or_else(|| vec![1], |key| family_groups[&key].clone())
+    } else {
+        Vec::new()
+    };
     let default = if suggested.is_empty() {
         "e".into()
     } else {
@@ -317,6 +326,10 @@ pub fn run(
     }
     if has_git
         && git(&root)
+            .args(["rev-parse", "--verify", "--quiet", "HEAD^{commit}"])
+            .output()
+            .is_ok_and(|output| output.status.success())
+        && git(&root)
             .args(["status", "--porcelain", "--ignore-submodules=all"])
             .output()
             .is_ok_and(|output| output.status.success() && !output.stdout.is_empty())
@@ -422,16 +435,25 @@ pub fn run(
         }
         for (index, (folder, count)) in folders.iter().zip(&plan.board_counts).enumerate() {
             if let Some(candidate) = existing.filter(|_| index == 0) {
+                let new = if *count > 0 {
+                    format!(", {count} new")
+                } else {
+                    String::new()
+                };
                 emit(format!(
-                    "  Use the existing folder {} ({} existing task files, {count} new)",
+                    "  Use the existing folder {} ({} existing {}{new})",
                     display(folder),
-                    candidate.entries
+                    candidate.entries,
+                    plural(candidate.entries, "task file", "task files")
+                ))?;
+            } else if *count > 0 {
+                emit(format!(
+                    "  Create {}/ with {count} {}",
+                    display(folder),
+                    plural(*count, "task file", "task files")
                 ))?;
             } else {
-                emit(format!(
-                    "  Create {}/ with {count} task files",
-                    display(folder)
-                ))?;
+                emit(format!("  Create {}/", display(folder)))?;
             }
         }
         if !plan.columns.is_empty() {
@@ -471,34 +493,28 @@ pub fn run(
                 migrations.push(display(path));
             }
         }
-        emit(format!(
-            "  Mark as migrated ({}): {}",
-            source_files(migrations.len()),
-            list(&migrations)
-        ))?;
-        emit(format!(
-            "  People: {}",
-            list(
-                &people
-                    .iter()
-                    .map(|user| user.id.clone())
-                    .collect::<Vec<_>>()
-            )
-        ))?;
-        emit(format!(
-            "  Agents: {}",
-            list(
-                &selected_agents
-                    .iter()
-                    .map(|user| user.id.clone())
-                    .collect::<Vec<_>>()
-            )
-        ))?;
-        emit(format!("  Shortened titles: {shortened}"))?;
-        emit(single_line(&format!(
-            "  Areas: {}",
-            list(&plan.areas.iter().cloned().collect::<Vec<_>>())
-        )))?;
+        if !migrations.is_empty() {
+            emit(format!(
+                "  Mark as migrated ({}): {}",
+                plural(migrations.len(), "source file", "source files"),
+                list(&migrations)
+            ))?;
+        }
+        for (label, users) in [("People", &people), ("Agents", &selected_agents)] {
+            if !users.is_empty() {
+                let ids = users.iter().map(|user| user.id.clone()).collect::<Vec<_>>();
+                emit(format!("  {label}: {}", list(&ids)))?;
+            }
+        }
+        if shortened > 0 {
+            emit(format!("  Shortened titles: {shortened}"))?;
+        }
+        if !plan.areas.is_empty() {
+            emit(format!(
+                "  Areas: {}",
+                list(&plan.areas.iter().cloned().collect::<Vec<_>>())
+            ))?;
+        }
         let choice = if yes {
             1
         } else {
@@ -642,12 +658,8 @@ fn choose_layout(
     )
 }
 
-fn source_files(count: usize) -> &'static str {
-    if count == 1 {
-        "source file"
-    } else {
-        "source files"
-    }
+fn plural(count: usize, one: &'static str, many: &'static str) -> &'static str {
+    if count == 1 { one } else { many }
 }
 
 fn choose_migration(
@@ -659,7 +671,7 @@ fn choose_migration(
         ask,
         &format!(
             "Mark the {} as migrated?  1. Yes  2. No",
-            source_files(count)
+            plural(count, "source file", "source files")
         ),
         if mark { 1 } else { 2 },
         &[&["y", "yes"], &["n", "no"]],
@@ -749,14 +761,10 @@ fn numbers(answer: &str, max: usize) -> Result<Vec<usize>, WriteError> {
 }
 
 fn list(items: &[String]) -> String {
-    if items.is_empty() {
-        "none".into()
-    } else {
-        single_line(&items.join(", "))
-    }
+    single_line(&items.join(", "))
 }
 
-pub const NEXT_STEPS: &str = "Next steps: tasklode service install (keep it running after login), tasklode help (all commands)";
+pub const NEXT_STEPS: &str = "Next steps:\n  tasklode service install   keep it running after login\n  tasklode help              all commands";
 
 fn print_next_steps(undo: &str) -> Result<(), WriteError> {
     emit(NEXT_STEPS)?;

@@ -978,6 +978,8 @@ async fn serve(
         }
         let line = if json {
             json!({ "url": url, "read_only": read_only }).to_string()
+        } else if board.is_some() {
+            format!("Board: {url}")
         } else {
             let mode = if read_only { " (read-only)" } else { "" };
             format!("Tasklode: {url}{mode}")
