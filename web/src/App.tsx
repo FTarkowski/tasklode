@@ -180,8 +180,12 @@ export default function App({ repositories, repository }: { repositories?: Repos
           setGitRefresh((value) => value + 1)
           failures = 0
           setOffline(false)
-        } catch {
+        } catch (error) {
           if (signal.aborted) return
+          if (error instanceof RequestError && error.status === 410) {
+            setSnapshot({ options: [], error: error.message })
+            fingerprint = undefined
+          }
           setOffline(true)
           await pause(retryDelay(failures++), signal)
         }
@@ -577,8 +581,8 @@ export default function App({ repositories, repository }: { repositories?: Repos
                     location.assign(url)
                   }}
                 >
-                  {repositories.map(({ slug, name }) => <option key={slug} value={slug}>
-                    {repositories.some((other) => other.slug !== slug && other.name === name)
+                  {repositories.map(({ slug, name, warning }) => <option key={slug} value={slug} disabled={Boolean(warning)}>
+                    {warning ? t('app.repositoryUnavailable', { name, warning }) : repositories.some((other) => other.slug !== slug && other.name === name)
                       ? t('app.repositoryOption', { name, slug }) : name}
                   </option>)}
                 </select>
@@ -608,7 +612,9 @@ export default function App({ repositories, repository }: { repositories?: Repos
                       setSortOverride(undefined)
                     }}
                   >
-                    {options.map(({ id }) => <option key={id} value={id}>{id}</option>)}
+                    {options.map(({ id, open_count }) => <option key={id} value={id}>
+                      {t('board.switchOption', { id, count: open_count ?? 0 })}
+                    </option>)}
                   </select>
                   <ChevronDownIcon />
                 </div>

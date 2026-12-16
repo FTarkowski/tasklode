@@ -7,14 +7,15 @@ use std::path::Path;
 use saphyr::{
     LoadableYamlNode, Mapping, MarkedYaml, SafelyIndex, Scalar, Yaml, YamlData, YamlEmitter,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::board::{Config, Status, load_users, resolve_board_path, scalar};
 use crate::settings::{render_string_list, replace_setting, valid_area_name, write_if_unchanged};
 use crate::tasks::{TITLE_MAX, validate_due};
 use crate::{Created, NewTask, TaskFile, WriteError};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
 pub enum ImportFormat {
     Gfm,
     Csv,

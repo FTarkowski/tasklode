@@ -92,6 +92,48 @@ impl Setup {
         )
     }
 
+    pub fn read_import_source(root: &Path, path: &Path) -> Result<(String, String), WriteError> {
+        if path.components().next().is_some_and(|part| {
+            let name = part.as_os_str();
+            name.eq_ignore_ascii_case(".git") || name.eq_ignore_ascii_case(META)
+        }) {
+            return Err(WriteError::Invalid(
+                "choose a source outside repository metadata".into(),
+            ));
+        }
+        let source = checked_path(root, path)?;
+        if !source.is_file() {
+            return Err(WriteError::Invalid(
+                "choose a task list file inside the repository".into(),
+            ));
+        }
+        let original =
+            fs::read_to_string(&source).map_err(|error| settings_error(&source, &error))?;
+        if Self::is_migrated(&original) {
+            return Err(WriteError::Refused(
+                "the source is already marked as migrated".into(),
+            ));
+        }
+        let source_version = version(original.as_bytes());
+        Ok((original, source_version))
+    }
+
+    pub fn plan_board_add(
+        root: &Path,
+        id: &str,
+        folder: &Path,
+        entry: SetupSource<'_>,
+    ) -> Result<Self, WriteError> {
+        Config::load(root).map_err(WriteError::File)?;
+        let entries = [SetupSource::Existing, entry];
+        let sources = if root.join(folder).is_dir() {
+            &entries[..]
+        } else {
+            &entries[1..]
+        };
+        Self::plan_many(root, &[(id, folder, sources)])
+    }
+
     pub fn plan_many(
         root: &Path,
         boards: &[(&str, &Path, &[SetupSource<'_>])],

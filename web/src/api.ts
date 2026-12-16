@@ -9,6 +9,7 @@ import type { CardField, TaskIdDisplay } from './viewFields.ts'
 export interface BoardSummary {
   id: string
   path: string
+  open_count?: number
 }
 
 export interface BoardList {
@@ -19,6 +20,7 @@ export interface BoardList {
 export interface RepositoryOption {
   slug: string
   name: string
+  warning?: string
 }
 
 export interface RepositoryList {
@@ -448,6 +450,27 @@ export async function changeBoard(method: 'POST' | 'PATCH' | 'DELETE', change: {
   replacement?: string
 }): Promise<void> {
   await write('/api/settings/boards', method, change)
+}
+
+export interface BoardImportPreview {
+  id: string
+  format: string
+  source_version: string
+  columns: Record<string, number>
+  skipped: number
+  problems: number
+}
+
+export async function importBoard(data: FormData, version: string, preview?: BoardImportPreview): Promise<BoardImportPreview> {
+  const response = await write('/api/settings/board-import', 'POST', {
+    path: String(data.get('path')).trim(),
+    id: String(data.get('id')).trim() || null,
+    format: data.get('format') || null,
+    mark_migrated: data.has('mark_migrated'),
+    version,
+    source_version: preview?.source_version,
+  })
+  return response.json()
 }
 
 let actor: string | null = null

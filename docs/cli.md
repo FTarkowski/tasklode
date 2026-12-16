@@ -111,17 +111,17 @@ tasklode setup --add --yes --no-serve --source docs/TODO.yml --mark-migrated
 tasklode board add support --folder boards/support --import support.yml --format yaml
 ```
 
-Setup can add a `MIGRATED TO TASKLODE` header to an imported list, with the date, number of imported tasks, and destination folder. The source content below the header keeps its original bytes. Scripted `board add` and standalone `import` leave the source as it was.
+Setup can add a `MIGRATED TO TASKLODE` header to an imported list, with the date, number of imported tasks, and destination folder. The source content below the header keeps its original bytes. Scripted `board add` and standalone `import` leave the source as it was. In **Settings → Board → Boards**, **Add board from a file** previews the same import used by `board add` and offers to add the header. CSV sources are kept as-is so they remain readable by CSV tools.
 
 Run `tasklode setup --undo` from the same directory or pass the same `--root`. Undo uses the latest setup manifest in `.tasklode/`, removes the files and empty folders created by that operation, restores earlier settings, and strips the migration header while keeping the source content. When the header itself has changed, restore it before retrying. Undo refuses to discard edits to recorded task files or settings without `--force`. Files added since setup remain in place.
 
 ## Background service
 
-`tasklode service install` registers `tasklode serve --all --no-open` using a systemd user unit on Linux, a LaunchAgent on macOS, or a per-user Scheduled Task on Windows. The service uses port 4280 and binds only to `127.0.0.1`. Installation requires a logged-in user session with the platform's service manager. Use `tasklode serve --all --no-open` to run the same server in the foreground without registering it.
+`tasklode service install` registers `tasklode serve --all --no-open` using a systemd user unit on Linux, a LaunchAgent on macOS, or a per-user Scheduled Task on Windows. The service uses port 4280 and binds only to `127.0.0.1`. When run outside a configured repository, installation warns that no repository was added. Run `cd your-repo && tasklode service install` or `tasklode service add PATH` to register one. Installation requires a logged-in user session with the platform's service manager. Use `tasklode serve --all --no-open` to run the same server in the foreground without registering it.
 
 When the multi-repository server is already on port 4280, single-repository startup picks a free port by default. An explicit `--port` still uses the given value.
 
-The user-level list is stored in `$XDG_CONFIG_HOME/tasklode/repos.json` on Linux (defaults to `~/.config/tasklode/repos.json`), `~/Library/Application Support/tasklode/repos.json` on macOS, or `%APPDATA%\tasklode\repos.json` on Windows. Add and remove repositories while the server is running. Reload an open page to refresh the switcher. Each board uses the configuration and Git working copy of its repository.
+The user-level list is stored in `$XDG_CONFIG_HOME/tasklode/repos.json` on Linux (defaults to `~/.config/tasklode/repos.json`), `~/Library/Application Support/tasklode/repos.json` on macOS, or `%APPDATA%\tasklode\repos.json` on Windows. Add and remove repositories while the server is running. Reload an open page to refresh the switcher. Each board uses the configuration and Git working copy of its repository. Repositories with a missing folder or missing `.tasklode/config.yml` are skipped. The repository picker and `tasklode service status` show a warning. Remove a stale entry with `tasklode service remove PATH`.
 
 At `http://tasklode.localhost:4280/`, choose a repository in the header. The browser remembers the choice. A registered repository also opens directly at `http://<slug>.tasklode.localhost:4280/`. Slugs come from folder names, with numeric suffixes for collisions. Removed addresses stay unassigned to keep old links from opening the wrong repository. Run `tasklode service list` for the assigned addresses.
 

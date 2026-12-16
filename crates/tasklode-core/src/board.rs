@@ -554,6 +554,14 @@ impl Config {
         (cards, invalid)
     }
 
+    pub fn open_task_count(&self, root: &Path, board: &BoardDef) -> usize {
+        self.read_board(root, board)
+            .0
+            .iter()
+            .filter(|card| !card.archived && !self.done_statuses.contains(&card.status))
+            .count()
+    }
+
     pub fn load_board(&self, root: &Path, id: &str) -> Option<Board> {
         self.load_board_with_archive_state(root, id, false)
     }

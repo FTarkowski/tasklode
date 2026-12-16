@@ -421,21 +421,14 @@ pub fn add_board(
     let root = root
         .canonicalize()
         .map_err(|error| file_error(root, &error))?;
-    Config::load(&root).map_err(WriteError::File)?;
     let source;
-    let entry = if let (Some(path), Some(format)) = (import, format) {
+    let entry = if let Some((path, format)) = import.zip(format) {
         source = fs::read_to_string(root.join(path)).map_err(|error| file_error(path, &error))?;
         SetupSource::Collection(&source, format)
     } else {
         SetupSource::Empty
     };
-    let entries = [SetupSource::Existing, entry];
-    let sources = if root.join(folder).is_dir() {
-        &entries[..]
-    } else {
-        &entries[1..]
-    };
-    let plan = Setup::plan_many(&root, &[(id, folder, sources)])?;
+    let plan = Setup::plan_board_add(&root, id, folder, entry)?;
     for report in &plan.imports {
         import_diagnostics(report)?;
         if report.columns.is_empty() {

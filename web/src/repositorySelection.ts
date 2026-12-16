@@ -4,5 +4,6 @@ export const repositoryKey = 'tasklode-repository'
 
 export function selectRepository(repos: RepositoryOption[], explicit: string | null, remembered: string | null) {
   if (explicit !== null) return repos.find(({ slug }) => slug === explicit)
-  return repos.find(({ slug }) => slug === remembered) ?? repos[0]
+  return repos.find(({ slug, warning }) => slug === remembered && !warning)
+    ?? repos.find(({ warning }) => !warning)
 }

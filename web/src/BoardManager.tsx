@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { changeBoard, getBoardSettings, RequestError } from './api.ts'
 import type { BoardSettingsData } from './api.ts'
+import BoardImportDialog from './BoardImportDialog.tsx'
 import ActionMenu from './ActionMenu.tsx'
 import EditorDialog from './EditorDialog.tsx'
 import { MoreIcon } from './icons.tsx'
 import { t } from './i18n/index.ts'
 
 type BoardAction = { trigger: HTMLButtonElement; version: string } & (
-  { kind: 'add' } | { kind: 'rename' | 'remove'; id: string }
+  { kind: 'add' } | { kind: 'import' } | { kind: 'rename' | 'remove'; id: string }
   | { kind: 'folder'; id: string; path: string }
 )
 
@@ -43,7 +44,7 @@ export default function BoardManager({ refresh, disabled, onChanged }: {
     : changingFolder ? 'boardSettings.changeFolder' : 'boardSettings.rename')
 
   async function submit(data: FormData) {
-    if (!action) return
+    if (!action || action.kind === 'import') return
     const id = String(data.get('id') ?? '')
     const version = action.version
     try {
@@ -77,10 +78,16 @@ export default function BoardManager({ refresh, disabled, onChanged }: {
     <section className="settings-group">
       <div className="settings-group-header">
         <h3>{t('boardSettings.heading')}</h3>
-        <button ref={addButton} type="button" disabled={!canEdit}
-          onClick={(event) => settings && setAction({ kind: 'add', trigger: event.currentTarget, version: settings.version })}>
-          {t('boardSettings.add')}
-        </button>
+        <div className="settings-tools">
+          <button ref={addButton} type="button" disabled={!canEdit}
+            onClick={(event) => settings && setAction({ kind: 'add', trigger: event.currentTarget, version: settings.version })}>
+            {t('boardSettings.add')}
+          </button>
+          <button type="button" disabled={!canEdit || import.meta.env.MODE === 'demo'}
+            onClick={(event) => settings && setAction({ kind: 'import', trigger: event.currentTarget, version: settings.version })}>
+            {t('boardSettings.import')}
+          </button>
+        </div>
       </div>
       {loadError && <p className="editor-error" role="alert">
         {t('boardSettings.loadError')}{' '}
@@ -109,7 +116,10 @@ export default function BoardManager({ refresh, disabled, onChanged }: {
           ))}
         </ul>
       ) : <p>{t('boardSettings.empty')}</p>)}
-      {action && <EditorDialog trigger={action.trigger} title={label} submitLabel={label} danger={removing}
+      {action?.kind === 'import' && <BoardImportDialog trigger={action.trigger} version={action.version}
+        disabled={!canEdit} onClose={() => setAction(undefined)}
+        onChanged={() => { onChanged(); setRevision((value) => value + 1) }} />}
+      {action && action.kind !== 'import' && <EditorDialog trigger={action.trigger} title={label} submitLabel={label} danger={removing}
         pendingLabel={t(removing ? 'common.deleting' : 'common.saving')}
         description={action.kind === 'remove' ? t('boardSettings.confirmRemove', { id: action.id })
           : changingFolder ? t('boardSettings.changeFolderHelp') : undefined}

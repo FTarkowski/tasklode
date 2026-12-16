@@ -48,7 +48,9 @@ On cards and in the table, a halo expands from the triangle when animation is en
 
 ### Controls
 
-The left side of the top bar shows **Tasklode / project / board**. With multiple boards, the board name opens a keyboard-accessible selector and the selection is reflected in the `board` URL parameter. A single board appears as text. Long names are shortened visually when space is limited. The browser tab is titled **project — Tasklode**.
+The left side of the top bar shows **Tasklode / project / board**. With multiple boards, the board name opens a keyboard-accessible selector and the selection is reflected in the `board` URL parameter. The selector marks the current board and lists each ID with its open task count, excluding archived tasks and done statuses. A single board appears as text. Long names are shortened visually when space is limited. The browser tab is titled **project — Tasklode**.
+
+In the background service, unavailable repositories appear disabled in the repository picker with the reason. Opening one directly shows the warning and a link back to the repository list.
 
 The right side of the top bar holds the Git indicator, edit padlock, invalid-file counter when needed, and the settings gear. Icon buttons have a screen-reader label and tooltip.
 
@@ -92,6 +94,7 @@ The URL records the open section in `?settings=profile|appearance|members|board|
   **Import from git history** previews human members from local Git authors. Choose which members to import and which emails to keep. GitHub and GitLab noreply addresses start selected. Check an individual personal email to keep it. Everyone who can read the repository can read addresses saved in `users.yml`.
 - **Board** edits shared boards, columns, priorities, areas, and the ID prefix. Priority rename and removal update task assignments. Deleting a column requires that no task uses it.
   - **Boards** shows each board's ID, repository-relative folder, and task count, including archived tasks. **CLI default** marks the board used without `--board`. Set `default_board` in `.tasklode/config.yml` to choose that board. Use **Add board** to choose an ID and folder. Use the row menu to rename the ID, **Change folder**, or remove the board. Adding a board or changing its folder creates the selected folder if needed. Changing folders leaves existing files in place. The removal dialog confirms that the folder and files stay on disk. A comment inside the boards list can block a change that would drop it.
+    Use **Add board from a file** to preview and import a repository-relative task list. Choose a format or let Tasklode detect it from the extension. The board ID defaults to the normalized file name without the extension, so `TODO-www.yml` becomes `todo-www`. The preview shows tasks by column and counts of skipped entries and problems. The migration header is enabled by default for Markdown, YAML, and todo.txt. CSV files are kept as-is.
   - **Priorities** lets you add or edit a priority using the column color picker and the **Animation** options **Default**, **On**, and **Off**. **Default** in either control restores the setting for that priority ID.
 - **Git** shows changed files and the last commit and provides the manual commit form.
 - **About** shows the version, repository path, access mode, and documentation links.
