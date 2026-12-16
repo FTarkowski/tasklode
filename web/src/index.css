@@ -189,7 +189,7 @@ h1, h2, h3 {
   color: var(--muted);
 }
 
-.filter-bar:focus-within {
+:where(:root:not([data-pointer-focus])) .filter-bar:has(input:focus-visible) {
   border-color: var(--accent);
   outline: 1px solid var(--accent);
 }
@@ -526,6 +526,11 @@ button:disabled {
   inset-block-start: 6px;
   inset-inline-end: 4px;
   pointer-events: none;
+}
+
+:focus:not(:focus-visible),
+:root[data-pointer-focus] :focus {
+  outline: none;
 }
 
 :focus-visible {
@@ -1472,7 +1477,7 @@ button.danger-action {
   background: color-mix(in srgb, var(--column), var(--accent) 10%);
 }
 
-.color-options input:focus-visible + .color-option {
+:where(:root:not([data-pointer-focus])) .color-options input:focus-visible + .color-option {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
@@ -1654,10 +1659,6 @@ button.danger-action {
   padding: 12px 14px 16px;
   overflow: auto;
   overscroll-behavior: contain;
-}
-
-.card-panel:focus:not(:focus-visible), .card-panel-content:focus:not(:focus-visible) {
-  outline: none;
 }
 
 .card-panel-content:focus-visible {
@@ -1997,10 +1998,6 @@ h3.card-panel-title {
   grid-template-columns: minmax(0, 1fr) auto;
 }
 
-.card-body-text:focus:not(:focus-visible), .markdown:focus:not(:focus-visible) {
-  outline: none;
-}
-
 .markdown-plain {
   white-space: pre-wrap;
 }
@@ -2082,12 +2079,6 @@ button:enabled:focus-visible, select:focus-visible {
 .card:focus-visible {
   outline-width: 1px;
   outline-offset: -1px;
-}
-
-/* Containers focused by a click or by code (not reachable with Tab) get no ring. */
-/* Keep in sync: every container given tabIndex={-1} (focused by click or code, never by Tab) belongs here. */
-.columns:focus, .column:focus, .cards:focus, .git-popover:focus {
-  outline: none;
 }
 
 .card.highlighted-card {

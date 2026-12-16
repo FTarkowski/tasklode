@@ -7,6 +7,13 @@ import { readLocal, saveLocal } from './preferences.ts'
 import { repositoryKey, selectRepository } from './repositorySelection.ts'
 import { t } from './i18n/index.ts'
 
+const documentRoot = document.documentElement
+// Browsers can match :focus-visible on text fields even after a pointer press.
+window.addEventListener('pointerdown', () => documentRoot.setAttribute('data-pointer-focus', ''), { capture: true })
+window.addEventListener('keydown', (event) => {
+  if (!event.altKey && !event.ctrlKey && !event.metaKey) documentRoot.removeAttribute('data-pointer-focus')
+}, { capture: true })
+
 const root = createRoot(document.getElementById('root')!)
 
 async function start() {

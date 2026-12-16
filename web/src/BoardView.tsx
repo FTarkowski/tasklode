@@ -460,9 +460,9 @@ function BoardColumn({
         onClick={(event) => event.stopPropagation()}
         onPointerDown={(event) => {
           if (!onResize || event.button !== 0 || resizeDrag.current) return
+          event.preventDefault()
           resizeDrag.current = { pointer: event.pointerId, x: event.clientX, width }
           setPreviewWidth(width)
-          event.currentTarget.focus({ preventScroll: true })
           event.currentTarget.setPointerCapture(event.pointerId)
         }}
         onPointerMove={(event) => {

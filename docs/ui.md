@@ -11,6 +11,7 @@ The board should feel like a calm, dense tool, not a dashboard.
 - **Clear.** One font, two or three text sizes, consistent alignment. Everything important is readable at a glance; details live in the card editor.
 - **Columns.** Full-height columns with a common default width and a header: status dot, name, card count, actions. The board scrolls horizontally; columns do not stretch to fill wide screens.
 - **Keyboard and accessibility.** Visible focus, semantic HTML, WCAG AA contrast in every theme.
+- Show focus outlines only for keyboard focus. Pointer interactions leave no focus outline.
 
 ### Card layout
 
