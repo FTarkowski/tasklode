@@ -1625,6 +1625,10 @@ button.danger-action {
   overscroll-behavior: contain;
 }
 
+.card-panel:focus:not(:focus-visible), .card-panel-content:focus:not(:focus-visible) {
+  outline: none;
+}
+
 .card-panel-content:focus-visible {
   outline-offset: -2px;
 }
