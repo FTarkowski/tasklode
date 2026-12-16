@@ -4,11 +4,12 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.0.10] — several task files, board switcher, migration header
+
 ### Added
 
 - Show open task counts in the board switcher.
 - Preview and import task lists as new boards from Board settings.
-
 - Select sibling task lists during setup and import them into one board with areas or into separate boards.
 - Append boards with `setup --add` or `board add`, and undo the latest addition independently.
 - Offer to configure existing Tasklode folders in place and to mark imported lists with an undoable migration header.
@@ -22,6 +23,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 - Skip unavailable repositories in the background service and show their warnings in service status and the web UI.
 - Warn when installing the background service outside a configured repository.
+- Store board folders with `/` separators on Windows so the configuration works on every system.
 
 ## [0.0.9] — daily-use fixes: card dates, column widths, setup
 
@@ -147,7 +149,8 @@ All notable changes to this project are documented here. The format follows [Kee
 - CLI for people and agents: `list`, `show`, `new`, `move`, `edit`, `note`, `next`, `archive`, `restore`, `validate`, `user`, `priority`, `serve`; `--json`, `--fields`, `--as`.
 - Agent workflow guide and a reusable skill.
 
-[Unreleased]: https://github.com/FTarkowski/tasklode/compare/v0.0.9...HEAD
+[Unreleased]: https://github.com/FTarkowski/tasklode/compare/v0.0.10...HEAD
+[0.0.10]: https://github.com/FTarkowski/tasklode/compare/v0.0.9...v0.0.10
 [0.0.9]: https://github.com/FTarkowski/tasklode/compare/v0.0.8...v0.0.9
 [0.0.8]: https://github.com/FTarkowski/tasklode/compare/v0.0.7...v0.0.8
 [0.0.7]: https://github.com/FTarkowski/tasklode/compare/v0.0.6...v0.0.7
