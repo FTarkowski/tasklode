@@ -299,7 +299,7 @@ pub(crate) fn append_board(
             "",
             crate::settings::quote(id),
             "",
-            crate::settings::quote(folder.to_str().unwrap())
+            crate::settings::quote(&folder.to_str().unwrap().replace('\\', "/"))
         );
         let mut updated = text.to_owned();
         updated.insert_str(offset, &line);

@@ -153,9 +153,10 @@ impl Setup {
                 initial_config(
                     root,
                     first_id,
-                    first_folder
+                    &first_folder
                         .to_str()
-                        .ok_or_else(|| WriteError::Invalid("board folder must be UTF-8".into()))?,
+                        .ok_or_else(|| WriteError::Invalid("board folder must be UTF-8".into()))?
+                        .replace('\\', "/"),
                     "TL",
                 )
             },
