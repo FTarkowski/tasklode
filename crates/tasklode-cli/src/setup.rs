@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use tasklode_core::{Config, ImportFormat, Setup, SetupSource, WriteError};
+use tasklode_core::{Config, ImportFormat, NewUser, Setup, SetupSource, UserKind, WriteError};
 
 use crate::output::{emit, single_line};
 use crate::{import_diagnostics, report_adoption, setup_ignore};
@@ -225,9 +225,72 @@ pub fn run(
     {
         plan = Setup::plan(&root, &folder, source)?;
     }
+    if interactive && !yes {
+        let name = git_config(&root, "user.name");
+        let email = git_config(&root, "user.email");
+        let suggested = Setup::suggested_user_id(&name, &email);
+        let users = choose_users(&suggested, ask)?;
+        plan = plan.with_users(&root, &users)?;
+    }
     let board = plan.board.clone();
     plan.apply(&root)?;
     Ok(Some(board))
+}
+
+fn git_config(root: &Path, key: &str) -> String {
+    git(root)
+        .args(["config", "--get", key])
+        .output()
+        .ok()
+        .filter(|output| output.status.success())
+        .map_or_else(String::new, |output| {
+            String::from_utf8_lossy(&output.stdout).trim().into()
+        })
+}
+
+fn choose_users(
+    suggested: &str,
+    mut ask: impl FnMut(&str) -> Result<String, WriteError>,
+) -> Result<Vec<NewUser>, WriteError> {
+    let person = ask(&format!(
+        "Add people and agents: person ID ({suggested}; y to confirm, n for agents only, Enter to skip) "
+    ))?;
+    if person.is_empty() {
+        return Ok(Vec::new());
+    }
+    let user = |id: &str, kind| NewUser {
+        id: format!("@{}", id.trim_start_matches('@').to_ascii_lowercase()),
+        name: None,
+        email: None,
+        kind,
+        github: None,
+        gitlab: None,
+    };
+    let mut users = Vec::new();
+    if !person.eq_ignore_ascii_case("n") {
+        let id = if person.eq_ignore_ascii_case("y") {
+            suggested
+        } else {
+            &person
+        };
+        users.push(user(id, UserKind::Human));
+    }
+    loop {
+        let agent = ask("Agent ID (1. @claude, 2. @codex, or custom ID; Enter to finish) ")?;
+        let id = match agent.as_str() {
+            "" => break,
+            "1" => "@claude",
+            "2" => "@codex",
+            id => id,
+        };
+        let agent = user(id, UserKind::Agent);
+        if users.iter().any(|entry| entry.id == agent.id) {
+            emit("That ID is already selected.")?;
+        } else {
+            users.push(agent);
+        }
+    }
+    Ok(users)
 }
 
 fn score(candidate: &Candidate, now: u64) -> (u32, u64) {
@@ -486,6 +549,32 @@ fn file_error(path: &Path, error: &io::Error) -> WriteError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn users_step_skips_or_collects_people_and_agents() {
+        let suggested = Setup::suggested_user_id("Łucja Example", "local@example.invalid");
+        assert_eq!(suggested, "@lucja-example");
+        assert_eq!(
+            Setup::suggested_user_id("", "Example.Name@example.invalid"),
+            "@example-name"
+        );
+        let mut skip = [""].into_iter();
+        assert!(
+            choose_users(&suggested, |_| Ok(skip.next().unwrap().into()))
+                .unwrap()
+                .is_empty()
+        );
+
+        for (person, id) in [("y", "@lucja-example"), ("Editor_1", "@editor_1")] {
+            let mut answers = [person, "1", "2", "night-shift", ""].into_iter();
+            let users = choose_users(&suggested, |_| Ok(answers.next().unwrap().into())).unwrap();
+            let ids: Vec<_> = users.iter().map(|user| user.id.as_str()).collect();
+            assert_eq!(ids, [id, "@claude", "@codex", "@night-shift"]);
+            assert_eq!(users[0].kind, UserKind::Human);
+            assert!(users[1..].iter().all(|user| user.kind == UserKind::Agent));
+            assert!(users.iter().all(|user| user.email.is_none()));
+        }
+    }
 
     #[test]
     fn ranking_uses_content_names_counts_and_recent_history() {

@@ -1338,6 +1338,9 @@ fn attributes_task_writes_and_notes_without_reformatting_the_file() {
     fs::write(&path, &initial).unwrap();
     let declined = repo.run(&["--as", "@unknown", "edit", "2", "--title", "Changed"]);
     assert_eq!(declined.status.code(), Some(1));
+    let error = String::from_utf8(declined.stderr).unwrap();
+    assert!(error.contains("tasklode user add @unknown --kind agent"));
+    assert!(error.contains("tasklode user add @unknown --kind human"));
     assert_eq!(fs::read_to_string(&path).unwrap(), initial);
 
     let task = repo.json(&[

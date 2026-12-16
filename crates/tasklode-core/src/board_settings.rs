@@ -211,7 +211,7 @@ impl Config {
     }
 }
 
-fn replace_queue_setting<'a>(
+pub(crate) fn replace_queue_setting<'a>(
     path: &Path,
     text: &'a str,
     section: &'a str,
