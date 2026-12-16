@@ -1,5 +1,6 @@
 import { t } from './i18n/index.ts'
 import type { BoardSort, ColumnSorts } from './boardSort.ts'
+import type { DateFormat } from './cardDisplay.ts'
 import type { ColumnWidths } from './columnWidths.ts'
 import type { LocalCardChange } from './liveReload.ts'
 import type { TableField, TableSort } from './tableSort.ts'
@@ -374,12 +375,14 @@ export interface Preferences {
   hidden_columns?: Record<string, string[]>
   hidden_fields?: Record<string, string[]>
   column_widths?: ColumnWidths
+  board_column_widths?: Record<string, Record<string, number>>
   table_sort?: Record<string, TableSort>
   board_sort?: Record<string, BoardSort>
   board_column_sort?: ColumnSorts
   card_fields?: CardField[]
   table_column_order?: TableField[]
   task_id_display?: TaskIdDisplay
+  date_format?: DateFormat
 }
 
 function profileQuery(browser: string | null, user?: string) {

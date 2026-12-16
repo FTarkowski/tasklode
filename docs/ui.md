@@ -9,7 +9,7 @@ The board should feel like a calm, dense tool, not a dashboard.
 - **Compact.** Many cards fit on one screen. A card is a small block: ID, title and a few quiet details. No large padding, no oversized badges, no empty decoration.
 - **Minimal.** Few colors, thin borders, no shadows or gradients. Color carries meaning (status, priority, overdue), never decoration.
 - **Clear.** One font, two or three text sizes, consistent alignment. Everything important is readable at a glance; details live in the card editor.
-- **Columns.** Full-height columns of equal width with a header: status dot, name, card count, actions. The board scrolls horizontally; columns do not stretch to fill wide screens.
+- **Columns.** Full-height columns with a common default width and a header: status dot, name, card count, actions. The board scrolls horizontally; columns do not stretch to fill wide screens.
 - **Keyboard and accessibility.** Visible focus, semantic HTML, WCAG AA contrast in every theme.
 
 ### Card layout
@@ -19,10 +19,13 @@ The board should feel like a calm, dense tool, not a dashboard.
 │ ● To do Platform #42  ▲ high  │  ← status, optional area, task number, priority
 │ Alert when the backup is old  │  ← title, the only prominent text
 │ @coder-bot · backups · Dec 20 │  ← optional line: assignees, tags, due date
+│ Dec 16                        │  ← creation date
 └───────────────────────────────┘
 ```
 
 Cards reserve two lines for the title and one line for optional details, so cards have equal height. Longer titles and details are truncated with the full text available on hover.
+
+The bottom of each card shows its creation date in small, muted text. **Settings → Appearance → Date format** offers **Short** by default (for example, `Dec 16`) and **Numeric** using the UI locale (for example, `12/16` in English). It applies to creation dates on cards and due dates on Board and Table.
 
 ### Visual standard
 
@@ -62,6 +65,8 @@ Each column header has two icon buttons:
 - **+ Add task** opens the new-task dialog for that column; the task becomes a new Markdown file.
 
 All headers reserve one line for the description, so their cards start at the same height. **Add task** also appears below the last card on hover or keyboard focus and stays visible on touch. It opens the same form as the header button. Click outside a column or task dialog to cancel it.
+
+Drag the right edge of a Board column to resize it. Cards fill the available width. Focus the edge handle and use Left or Right to adjust the width. Double-click or press Enter to reset it to 320 CSS pixels. Widths range from 200 to 800 CSS pixels and are saved per board for the current member or locally in the browser when no member is active.
 
 An "Add column" placeholder follows the last column.
 
@@ -144,11 +149,13 @@ The centered modal has a dimmed backdrop and a header with the ID, file path, an
 
 The menu offers **Copy ID**, **Copy link**, **Copy file path**, **Open in editor**, and **Archive**. The copied link keeps the current URL parameters, including the filter, view and sort, and sets `card=TL-3`. Opening a task uses the operating system's default app for Markdown. Archiving asks for confirmation, hides the card, and keeps its file in place. The edit lock and read-only server leave the copy actions available.
 
-Close with Escape, the close button, browser Back, or a click on the backdrop. Escape, the close button, and the backdrop ask before discarding a draft. Focus stays in the window until it closes, then returns to the card or row if it is visible.
+Close with Escape, the close button, browser Back, or a click on the backdrop. Escape, the close button, and the backdrop ask before discarding a draft. Focus stays in the window until it closes, then returns to the card or row if it is visible. The window and its scrollable content show a focus ring for keyboard navigation.
 
 Press Enter to save the title. If the new title matches another active task in the same column, a red alert appears near the top and the draft stays editable. The other fields save as they change. Edit the plain-text Markdown body with Save and Cancel. Open cards refresh in place. If there is a draft when the task changes on disk, **Reload** loads the latest version and discards the draft, while **Keep editing** preserves the draft and the original version for the next save. A stale save offers **Reload**. If the task is deleted or archived, the window reports that it no longer exists and disables editing.
 
 **Notes**, below the body, displays the `## Notes` section. **Add note** appends a dated line as the current member. When there is no current member, it uses the first human user in `users.yml` or `@me`. Finish or cancel a raw body edit before appending a note. The edit lock and read-only server leave the notes visible.
+
+Click inside the Markdown body or Notes preview and press Ctrl+A (Cmd+A on macOS) to select that preview’s contents. Text fields keep their usual Select All behavior.
 
 The task editor shows `## Handoff` as a highlighted block below the body preview. Cards with that section show a **Handoff** badge in a column named **Review**, with ID `review`, or marked `review: true` in `config.yml`.
 

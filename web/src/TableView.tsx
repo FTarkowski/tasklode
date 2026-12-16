@@ -5,6 +5,7 @@ import { AssigneeNames } from './MemberAvatar.tsx'
 import { clampColumnWidth, defaultColumnWidths, maxColumnWidth, minColumnWidth } from './columnWidths.ts'
 import type { ColumnWidths } from './columnWidths.ts'
 import { displayTaskId, formatUpdated, localDate } from './cardDisplay.ts'
+import type { DateFormat } from './cardDisplay.ts'
 import { opensCard } from './cardPanel.ts'
 import PriorityMark from './PriorityMark.tsx'
 import StatusMark from './StatusMark.tsx'
@@ -17,12 +18,13 @@ import { t } from './i18n/index.ts'
 import { pinnedTableColumns } from './viewFields.ts'
 import type { TaskIdDisplay } from './viewFields.ts'
 
-export default function TableView({ board, query, sort, fields, idDisplay, cardOpen, columnWidths, membersForAvatars, highlightedId, onResize, onSortChange, onClearFilter, onOpenCard }: {
+export default function TableView({ board, query, sort, fields, idDisplay, dateFormat, cardOpen, columnWidths, membersForAvatars, highlightedId, onResize, onSortChange, onClearFilter, onOpenCard }: {
   board: Board
   query: string
   sort: TableSort
   fields: TableField[]
   idDisplay?: TaskIdDisplay
+  dateFormat?: DateFormat
   cardOpen?: CardOpen
   columnWidths?: ColumnWidths
   membersForAvatars?: ReadonlyMap<string, BoardUser>
@@ -234,7 +236,7 @@ export default function TableView({ board, query, sort, fields, idDisplay, cardO
                       <AssigneeNames ids={card.assignees} members={membersForAvatars} />
                     </td>
                     case 'tags': return <td key={field} title={tags || undefined}>{tags}</td>
-                    case 'due': return <td key={field} title={card.due ?? undefined}>{card.due && <DueDate due={card.due} today={today} />}</td>
+                    case 'due': return <td key={field} title={card.due ?? undefined}>{card.due && <DueDate due={card.due} today={today} format={dateFormat} />}</td>
                     case 'updated': return <td key={field} title={card.updated ?? undefined}>{card.updated && (
                       <time dateTime={card.updated} title={card.updated}>{formatUpdated(card.updated)}</time>
                     )}</td>

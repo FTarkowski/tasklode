@@ -90,6 +90,10 @@ pub struct Preferences {
     pub table_column_order: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "present")]
     pub task_id_display: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "present")]
+    pub date_format: Option<String>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub board_column_widths: BTreeMap<String, BTreeMap<String, u16>>,
 }
 
 impl Preferences {
@@ -121,6 +125,7 @@ impl Preferences {
             ("theme", self.theme, &mut current.theme),
             ("mode", self.mode, &mut current.mode),
             ("language", self.language, &mut current.language),
+            ("date_format", self.date_format, &mut current.date_format),
             ("card_open", self.card_open, &mut current.card_open),
             (
                 "activity_display",
@@ -215,6 +220,21 @@ impl Preferences {
                 render_map(&current.column_widths, u16::to_string),
             )?;
         }
+        if !self.board_column_widths.is_empty() {
+            for (board, widths) in self.board_column_widths {
+                current
+                    .board_column_widths
+                    .entry(board)
+                    .or_default()
+                    .extend(widths);
+            }
+            set(
+                "board_column_widths",
+                render_map(&current.board_column_widths, |widths| {
+                    render_map(widths, u16::to_string)
+                }),
+            )?;
+        }
         if !self.table_sort.is_empty() {
             current.table_sort.extend(self.table_sort);
             set(
@@ -266,6 +286,11 @@ impl Preferences {
         allowed("theme", self.theme.as_deref(), &["tasklode", "github"])?;
         allowed("mode", self.mode.as_deref(), &["system", "dark", "light"])?;
         allowed("language", self.language.as_deref(), &["en"])?;
+        allowed(
+            "date_format",
+            self.date_format.as_deref(),
+            &["short", "numeric"],
+        )?;
         allowed(
             "card_open",
             self.card_open.as_deref(),
@@ -319,6 +344,16 @@ impl Preferences {
                         .into(),
                 ));
             }
+        }
+        if self
+            .board_column_widths
+            .values()
+            .flat_map(|widths| widths.values())
+            .any(|width| !(200..=800).contains(width))
+        {
+            return Err(WriteError::Invalid(
+                "board_column_widths must map board and column IDs to integer widths from 200 to 800 pixels".into(),
+            ));
         }
         for sort in self.table_sort.values().flatten() {
             if !TABLE_FIELDS.contains(&sort.strip_prefix('-').unwrap_or(sort)) {
@@ -418,6 +453,14 @@ impl Preferences {
             card_fields: list("card_fields")?,
             table_column_order: list("table_column_order")?,
             task_id_display: string("task_id_display")?,
+            date_format: string("date_format")?,
+            board_column_widths: parse_map(get("board_column_widths"), |columns| {
+                parse_map(Some(columns), |value| match value {
+                    Yaml::Value(Scalar::Integer(width)) => u16::try_from(*width).ok(),
+                    _ => None,
+                })
+            })
+            .ok_or_else(|| invalid("board_column_widths"))?,
         };
         prefs.validate()?;
         Ok(prefs)
@@ -785,6 +828,47 @@ mod tests {
             fs::read_to_string(&path).unwrap(),
             initial.replace("removed", "null")
         );
+    }
+
+    #[test]
+    fn date_format_preserves_other_preferences() {
+        let root = crate::tempdir::Dir::new();
+        let path = preference_path(&root.0, "@sample").unwrap();
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let initial = "# Personal\r\nunknown: keep\r\ndate_format: short # dates\r\n";
+        fs::write(&path, initial).unwrap();
+
+        let patch: Preferences = serde_json::from_str(r#"{"date_format":"numeric"}"#).unwrap();
+        let saved = patch.save(&root.0, "@sample").unwrap();
+        assert_eq!(Preferences::load(&root.0, "@sample").unwrap(), saved);
+        assert_eq!(saved.date_format.as_deref(), Some("numeric"));
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            initial.replace("short", "numeric")
+        );
+        assert!(Preferences::parse("date_format: long").is_err());
+    }
+
+    #[test]
+    fn board_column_width_patches_merge_and_preserve_other_preferences() {
+        let root = crate::tempdir::Dir::new();
+        let path = preference_path(&root.0, "@sample").unwrap();
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let initial = "# Personal\r\nboard_column_widths: {main: {done: 420}, other: {todo: 500}} # widths\r\nunknown: keep\r\n";
+        fs::write(&path, initial).unwrap();
+
+        let patch: Preferences =
+            serde_json::from_str(r#"{"board_column_widths":{"main":{"todo":200}}}"#).unwrap();
+        let saved = patch.save(&root.0, "@sample").unwrap();
+        assert_eq!(Preferences::load(&root.0, "@sample").unwrap(), saved);
+        assert_eq!(saved.board_column_widths["main"]["todo"], 200);
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            initial.replace("done: 420", "done: 420, todo: 200")
+        );
+        assert!(Preferences::parse("board_column_widths: {main: {todo: 199}}").is_err());
+        assert!(Preferences::parse("board_column_widths: {main: {todo: 801}}").is_err());
+        assert!(Preferences::parse("board_column_widths: {main: {todo: 200.5}}").is_err());
     }
 
     #[test]

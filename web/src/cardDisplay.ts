@@ -3,11 +3,25 @@ import type { BoardColumn } from './api.ts'
 import type { TaskIdDisplay } from './viewFields.ts'
 import { t, locale } from './i18n/index.ts'
 
-const updatedDateFormat = new Intl.DateTimeFormat(locale, {
+export type DateFormat = 'short' | 'numeric'
+
+const numericDateFormat = new Intl.DateTimeFormat(locale, {
+  month: 'numeric',
+  day: 'numeric',
+  timeZone: 'UTC',
+})
+
+const shortDateFormat = new Intl.DateTimeFormat(locale, {
   month: 'short',
   day: 'numeric',
   timeZone: 'UTC',
 })
+
+export function formatDate(value: string, format: DateFormat = 'short'): string {
+  const timestamp = Date.parse(`${value}T00:00:00Z`)
+  if (!Number.isFinite(timestamp)) return value
+  return (format === 'numeric' ? numericDateFormat : shortDateFormat).format(timestamp)
+}
 
 export function taskNumber(id: string): string {
   const number = id.match(/-(\d+)$/)?.[1]
@@ -24,7 +38,7 @@ export function formatUpdated(value: string, now = Date.now()): string {
 
   const minutes = Math.floor((now - timestamp) / 60_000)
   if (minutes < 0 || minutes >= 24 * 60 || /^\d{4}-\d{2}-\d{2}$/.test(value)) {
-    return updatedDateFormat.format(timestamp)
+    return shortDateFormat.format(timestamp)
   }
   if (minutes >= 60) {
     const count = Math.floor(minutes / 60)

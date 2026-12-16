@@ -697,8 +697,12 @@ export default function App({ repositories, repository }: { repositories?: Repos
                 cardFields={cardFields}
                 boardSort={boardSort}
                 columnSorts={columnSorts}
+                columnWidths={prefs.board_column_widths?.[board.id]}
+                onResize={preferencesDisabled ? undefined : (column, width) =>
+                  profile.change({ board_column_widths: { [board.id]: { [column]: width } } })}
                 onColumnSortChange={preferencesDisabled ? undefined : (column, sort) =>
                   profile.change({ board_column_sort: { [board.id]: { [column]: sort } } })}
+                dateFormat={prefs.date_format}
                 idDisplay={prefs.task_id_display}
                 cardOpen={prefs.card_open}
                 shortcutsEnabled={shortcutsEnabled}
@@ -729,6 +733,7 @@ export default function App({ repositories, repository }: { repositories?: Repos
                 fields={visibleTableColumns(tableOrder, hiddenFields)}
                 idDisplay={prefs.task_id_display}
                 cardOpen={prefs.card_open}
+                dateFormat={prefs.date_format}
                 columnWidths={prefs.column_widths}
                 membersForAvatars={membersForAvatars}
                 highlightedId={highlightedId}

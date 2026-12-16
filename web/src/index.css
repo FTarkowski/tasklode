@@ -833,13 +833,35 @@ button:disabled {
 }
 
 .column {
+  position: relative;
   display: flex;
-  flex: 0 0 320px;
+  flex: none;
   flex-direction: column;
   min-inline-size: 0;
   border: 1px solid var(--border);
   border-radius: 6px;
   background: var(--board-column);
+}
+
+.board-resize {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: -7px;
+  inline-size: 10px;
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+}
+
+.board-resize:is(:hover, :active, :focus-visible)::after {
+  position: absolute;
+  inset: 4px auto 4px 1px;
+  border-inline-end: 2px solid var(--accent);
+  content: '';
+}
+
+.board-resize:focus-visible {
+  outline-offset: -2px;
 }
 
 .column-heading {
@@ -1027,7 +1049,7 @@ button.danger-action {
   --metadata-line: calc(12px * 1.5);
   position: relative;
   display: grid;
-  grid-template-rows: var(--metadata-line) 2lh var(--metadata-line);
+  grid-template-rows: var(--metadata-line) 2lh var(--metadata-line) auto;
   grid-template-columns: minmax(0, 1fr);
   flex: none;
   gap: 2px;
@@ -1076,6 +1098,15 @@ button.danger-action {
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   overflow: hidden;
+  color: var(--text);
+}
+
+.card-created {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.card-details .due-date:not(.overdue), .card-heading .due-date:not(.overdue) {
   color: var(--text);
 }
 

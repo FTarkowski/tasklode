@@ -4,6 +4,16 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- Show creation dates on Board cards and offer Short and Numeric date formats for creation and due dates.
+- Resize Board columns with the pointer or keyboard and remember widths per board.
+
+### Fixed
+
+- Show the task editor’s focus outline during keyboard navigation.
+- Scope Ctrl+A and Cmd+A to the clicked Markdown body or Notes preview in the task editor.
+
 ## [0.0.8] — duplicate ID repair, browser demo, benchmark
 
 ### Added

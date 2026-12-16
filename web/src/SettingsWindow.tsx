@@ -119,6 +119,13 @@ export function AppearanceSettings({ prefs, disabled, onChange }: {
           <option value="light">{t('theme.light')}</option>
         </select>
       </label>
+      <label className="settings-option">{t('settings.dateFormat')}
+        <select value={prefs.date_format ?? 'short'} onChange={(event) =>
+          onChange({ date_format: event.target.value === 'numeric' ? 'numeric' : 'short' })}>
+          <option value="short">{t('settings.dateFormatShort')}</option>
+          <option value="numeric">{t('settings.dateFormatNumeric')}</option>
+        </select>
+      </label>
       <label className="settings-option">{t('settings.language')}
         <select value={prefs.language ?? 'en'} onChange={() => onChange({ language: 'en' })}>
           <option value="en">{t('settings.english')}</option>
