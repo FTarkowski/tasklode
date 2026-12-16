@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.0.12] — board commands, grouped help, simpler setup
+
 ### Added
 
 - List, rename, move, remove, and select the default board from the command line.
@@ -177,7 +179,8 @@ All notable changes to this project are documented here. The format follows [Kee
 - CLI for people and agents: `list`, `show`, `new`, `move`, `edit`, `note`, `next`, `archive`, `restore`, `validate`, `user`, `priority`, `serve`; `--json`, `--fields`, `--as`.
 - Agent workflow guide and a reusable skill.
 
-[Unreleased]: https://github.com/FTarkowski/tasklode/compare/v0.0.11...HEAD
+[Unreleased]: https://github.com/FTarkowski/tasklode/compare/v0.0.12...HEAD
+[0.0.12]: https://github.com/FTarkowski/tasklode/compare/v0.0.11...v0.0.12
 [0.0.11]: https://github.com/FTarkowski/tasklode/compare/v0.0.10...v0.0.11
 [0.0.10]: https://github.com/FTarkowski/tasklode/compare/v0.0.9...v0.0.10
 [0.0.9]: https://github.com/FTarkowski/tasklode/compare/v0.0.8...v0.0.9
