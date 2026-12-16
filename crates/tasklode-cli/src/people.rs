@@ -15,6 +15,7 @@ pub enum People {
     /// List people and their task counts across all boards
     List,
     /// Register a person or agent
+    #[command(after_help = "Example: tasklode user add @helper --kind agent")]
     Add {
         id: String,
         #[arg(long)]

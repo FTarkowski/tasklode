@@ -26,7 +26,12 @@ The [personal display and interaction preferences](task-format.md#8-preferencesi
 |---|---|
 | `tasklode` | Start the local board server and launch a browser when `.tasklode/config.yml` exists. Start the setup wizard otherwise. |
 | `setup` | Find task sources and configure one or more boards. See [First run](#first-run) for all flags and undo. |
+| `board list` | List configured boards in order with their ID, folder and open task count. JSON rows use `id`, `folder` and `open_task_count`. Done and archived tasks are excluded. |
 | `board add ID --folder PATH [--import FILE --format F]` | Append one board to an existing configuration. Use a repository-relative folder and an explicit board ID. Optional import formats are `gfm`, `csv`, `yaml`, and `todotxt`. |
+| `board rename OLD NEW [--move-folder]` | Change a board ID. With `--move-folder`, rename a folder named after the old ID in the same parent directory. The destination must be free. |
+| `board move ID PATH` | Move the folder with a filesystem rename to an unused repository-relative path. Git picks up the changes in the working tree. |
+| `board remove ID [--delete-files]` | Remove the board from configuration. Files stay on disk unless `--delete-files` is supplied. This flag deletes the entire folder. At least one board must remain. |
+| `board default ID` | Move the board to the front and select it as the default. |
 | `init [--board FOLDER] [--prefix PREFIX]` | Run from the repository root or pass `--root`. Create `.tasklode/config.yml` with one board called `main` and an empty `.tasklode/users.yml` if missing. The folder defaults to `.tasklode/boards/main` and is created if needed. Existing notes and tasks stay in place. The prefix defaults to `TL`. An existing config causes exit 2. |
 | `adopt FOLDER [--dry-run] [--status S]` | Add missing task fields to Markdown files directly in a configured board folder. Preview the additions per file with `--dry-run`. Set the column for files missing a status with `--status S`. |
 | `import FILE --format gfm\|csv\|yaml\|todotxt [--dry-run] [--status S]` | Create one task per item on the selected board. Use `--dry-run` to preview counts, duplicates and unmapped items. See [Import a list](#import-a-list). |
@@ -81,6 +86,8 @@ The line editor can add fields to a flow-style YAML mapping during adoption. To 
 Without `--version V`, `edit` reads the current task and uses that version in the write. Pass an earlier version to check that the task still matches what you reviewed. After a conflict, read the task again and review the change before retrying.
 
 A writable server repairs duplicate IDs at startup and after disk changes, even with no browser open. CLI commands that modify the board or its configuration check for duplicate IDs before writing. Repairs record `system` or the supplied `--as` member. Use `renumber --dry-run --json` to inspect the proposed repairs without writing. `validate` and `serve --read-only` leave the files untouched. See [task IDs and collision repair](task-format.md#duplicate-task-ids).
+
+Use `--dry-run` on board changes to validate and preview without writing. Use `--json` for structured output. `tasklode help` groups commands by job, and `tasklode help agents` shows the agent workflow.
 
 ## First run
 

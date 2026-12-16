@@ -1,4 +1,5 @@
 mod args;
+mod boards;
 mod output;
 mod people;
 mod service;
@@ -108,6 +109,10 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
         return Ok(ExitCode::SUCCESS);
     }
     let command = command.unwrap();
+    if matches!(command, Command::Agents) {
+        emit(args::AGENT_HELP.trim_end())?;
+        return Ok(ExitCode::SUCCESS);
+    }
     if let Command::SelfUpdate { check, version } = command {
         if actor.is_some() {
             return Err(WriteError::Invalid(
@@ -286,28 +291,13 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
         people::run(&root, people, json, actor.as_deref())?;
         return Ok(ExitCode::SUCCESS);
     }
-    if let Command::Board(args::BoardCommand::Add {
-        id,
-        folder,
-        import,
-        format,
-    }) = command
-    {
+    if let Command::Board(board) = command {
         if actor.is_some() {
-            return Err(WriteError::Invalid("board add does not accept --as".into()));
+            return Err(WriteError::Invalid(
+                "board commands do not accept --as".into(),
+            ));
         }
-        setup::add_board(
-            &root,
-            &id,
-            &folder,
-            import.as_deref(),
-            format.as_deref().map(import_format),
-        )?;
-        if json {
-            emit(json!({ "id": id, "folder": folder }))?;
-        } else {
-            emit(output::single_line(&format!("Added board {id}")))?;
-        }
+        boards::run(&root, board, json)?;
         return Ok(ExitCode::SUCCESS);
     }
     if let Command::Config(settings) = command {
@@ -703,6 +693,7 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
         }
         Command::Init { .. }
         | Command::Setup(_)
+        | Command::Agents
         | Command::Board(_)
         | Command::Adopt { .. }
         | Command::Serve { .. }

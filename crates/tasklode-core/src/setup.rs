@@ -124,6 +124,8 @@ impl Setup {
         folder: &Path,
         entry: SetupSource<'_>,
     ) -> Result<Self, WriteError> {
+        let normalized = crate::board_settings::portable_path(folder)?;
+        let folder = Path::new(&normalized);
         Config::load(root).map_err(WriteError::File)?;
         let entries = [SetupSource::Existing, entry];
         let sources = if root.join(folder).is_dir() {

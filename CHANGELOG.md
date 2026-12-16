@@ -4,6 +4,15 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- List, rename, move, remove, and select the default board from the command line.
+- Group CLI help by job and add an agent workflow guide at `tasklode help agents`.
+
+### Fixed
+
+- Store board folder paths from web settings with `/` separators.
+
 ## [0.0.11] — setup finds nested repositories
 
 ### Changed

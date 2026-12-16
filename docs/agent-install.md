@@ -41,19 +41,38 @@ tasklode validate
 
 **A source with a `MIGRATED TO TASKLODE` header is read-only for agents. Add and change tasks on the board.**
 
-## Add boards and register members
+## Agent workflow and board commands
 
-```sh
-tasklode setup --add --yes --no-serve --source docs/TODO.yml --no-mark-migrated
-tasklode board add nursery --folder boards/nursery
-tasklode board add seeds --folder boards/seeds --import seed-list.yml --format yaml
-tasklode user add @gardener --kind human
-tasklode user add @helper --kind agent
-tasklode user list
-tasklode validate
+```text
+Working with Tasklode as an agent
+
+Register your ID with the human's approval, then use it with --as on task writes.
+  tasklode user add @helper --kind agent
+
+Find, claim and read the task. If a claim exits with code 3, choose another task.
+  tasklode next --json
+  tasklode claim TL-7 --as @helper
+  tasklode show TL-7 --body-only
+  tasklode next --claim --as @helper --json   # Select and claim in one step
+
+Record progress, then move the task or hand it off for review.
+  tasklode note TL-7 'Checked the logs' --as @helper
+  tasklode move TL-7 --status review --as @helper
+  tasklode handoff TL-7 --as @helper --done 'Updated the parser' --checked 'cargo test'
+
+Use --board ID to select a board. Use --dry-run to preview board changes.
+Manage boards with the human's approval.
+  tasklode board list --json
+  tasklode board add nursery --folder boards/nursery
+  tasklode board rename nursery greenhouse --move-folder
+  tasklode board move greenhouse docs/tasks
+  tasklode board default greenhouse
+  tasklode board remove greenhouse   # Keep the files on disk
+
+Use tasklode setup --undo to undo the latest setup or board addition.
 ```
 
-Use the registered agent ID with `--as` for task writes. If a repository already has a configured board and needs more tasks on that same board, use `tasklode import FILE --format F --board ID --dry-run` to preview, then ask for approval before applying it.
+Use `tasklode setup --add --yes --no-serve --source docs/TODO.yml --no-mark-migrated` to import a task list as a new board. To preview importing into an existing board, use `tasklode import FILE --format F --board ID --dry-run` and ask for approval before applying it.
 
 ## Background service, updates, and removal
 

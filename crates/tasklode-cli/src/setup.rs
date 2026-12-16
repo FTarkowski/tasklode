@@ -450,6 +450,7 @@ pub fn add_board(
     folder: &Path,
     import: Option<&Path>,
     format: Option<ImportFormat>,
+    dry_run: bool,
 ) -> Result<(), WriteError> {
     let root = root
         .canonicalize()
@@ -470,7 +471,10 @@ pub fn add_board(
             ));
         }
     }
-    plan.apply(&root)
+    if !dry_run {
+        plan.apply(&root)?;
+    }
+    Ok(())
 }
 
 fn git_config(root: &Path, key: &str) -> String {

@@ -5,12 +5,37 @@ use clap::{Args, Parser, Subcommand};
 use crate::people::People;
 use crate::service::Service;
 
+const GROUPED_HELP: &str = "\
+Get started
+  tasklode                 Open the board or set up this repository
+  setup --add              Add boards from existing task lists
+  service install          Start Tasklode at login
+
+Work with tasks
+  list  show  new  edit  move  note  archive  restore
+
+For agents
+  next  claim  handoff     See tasklode help agents
+
+Boards and people
+  board list|add|rename|move|remove|default
+  user list|add|edit|rename|remove|import
+
+Maintenance
+  validate  renumber  import  adopt  link  unlink  priority  config
+  self-update  serve  setup --undo
+
+More: tasklode help <command> · tasklode help agents";
+
+pub const AGENT_HELP: &str = include_str!("agents.txt");
+
 #[derive(Parser)]
 #[command(
     name = "tasklode",
     version,
     about = "Task boards stored as Markdown files in git",
-    after_help = "Example: tasklode list --status todo"
+    help_template = "{about}\n\n{usage-heading} {usage}\n\n{options}\n\n{after-help}\n",
+    after_help = GROUPED_HELP
 )]
 pub struct Cli {
     /// Repository folder (default: discover from the current directory)
@@ -83,6 +108,8 @@ pub struct SetupArgs {
 
 #[derive(Subcommand)]
 pub enum Command {
+    #[command(hide = true, help_template = AGENT_HELP)]
+    Agents,
     /// Find a task list and set up a board
     Setup(SetupArgs),
     /// Set up a board in an existing repository
@@ -149,6 +176,7 @@ pub enum Command {
         links: LinkTargets,
     },
     /// Show the highest-priority task in the first eligible column
+    #[command(after_help = "Example: tasklode next --claim --as @helper --json")]
     Next {
         /// Claim the selected task as the member supplied with --as
         #[arg(long)]
@@ -163,6 +191,7 @@ pub enum Command {
         status: Vec<String>,
     },
     /// Claim a task atomically as the member supplied with --as
+    #[command(after_help = "Example: tasklode claim TL-7 --as @helper")]
     Claim { id: String },
     /// Record a review handoff as the member supplied with --as
     Handoff {
@@ -309,7 +338,10 @@ pub enum Priority {
 
 #[derive(Subcommand)]
 pub enum BoardCommand {
+    /// List board IDs, folders and open task counts
+    List,
     /// Add a board, optionally importing a task list
+    #[command(after_help = "Example: tasklode board add nursery --folder boards/nursery")]
     Add {
         id: String,
         #[arg(long)]
@@ -318,7 +350,49 @@ pub enum BoardCommand {
         import: Option<PathBuf>,
         #[arg(long, requires = "import", value_parser = ["gfm", "csv", "yaml", "todotxt"])]
         format: Option<String>,
+        #[command(flatten)]
+        preview: BoardPreview,
     },
+    /// Change a board ID
+    #[command(after_help = "Example: tasklode board rename nursery greenhouse --move-folder")]
+    Rename {
+        old: String,
+        new: String,
+        /// Also rename the folder when its name matches the old ID
+        #[arg(long)]
+        move_folder: bool,
+        #[command(flatten)]
+        preview: BoardPreview,
+    },
+    /// Move a board folder to a new repository-relative path
+    Move {
+        id: String,
+        path: PathBuf,
+        #[command(flatten)]
+        preview: BoardPreview,
+    },
+    /// Remove a board from the configuration
+    Remove {
+        id: String,
+        /// Permanently delete the board folder and all of its contents
+        #[arg(long)]
+        delete_files: bool,
+        #[command(flatten)]
+        preview: BoardPreview,
+    },
+    /// Put a board first and make it the default
+    Default {
+        id: String,
+        #[command(flatten)]
+        preview: BoardPreview,
+    },
+}
+
+#[derive(Args)]
+pub struct BoardPreview {
+    /// Validate and show the proposed change without writing
+    #[arg(long)]
+    pub dry_run: bool,
 }
 
 #[derive(Subcommand)]
