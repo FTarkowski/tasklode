@@ -4,6 +4,23 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- List, rename, move, remove, and select the default board from the command line.
+- Group CLI help by job and add an agent workflow guide at `tasklode help agents`.
+
+### Changed
+
+- Use numbered setup choices and a single editable plan showing boards, migration, members, areas, and shortened titles.
+- Suggest sibling lists alongside an existing task folder and show already imported sources separately.
+- Warn when Git ignores setup settings or when a task uses an area missing from the configuration.
+- Show command groups before global options in CLI help.
+
+### Fixed
+
+- Preserve existing task areas in board configuration when adopting a task folder.
+- Store board folder paths from web settings with `/` separators.
+
 ## [0.0.11] — setup finds nested repositories
 
 ### Changed

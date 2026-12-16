@@ -145,6 +145,10 @@ Run `tasklode service uninstall` first if you enabled start at login.
 
 Your board and task files remain in the repository.
 
+## Command line
+
+Run `tasklode help` to browse commands or `tasklode help agents` for the agent workflow. Use `tasklode board list` to see which boards are configured and how many tasks are open. The [CLI reference](docs/cli.md) covers adding, renaming, moving, removing and selecting the default board.
+
 ## Working with agents
 
 Add one line to your project's `AGENTS.md` or `CLAUDE.md`:

@@ -1293,7 +1293,11 @@ mod tests {
         for (folder, version, status) in [
             ("../outside", &renamed["version"], StatusCode::BAD_REQUEST),
             ("new/repointed", &updated["version"], StatusCode::CONFLICT),
-            ("new/repointed", &renamed["version"], StatusCode::NO_CONTENT),
+            (
+                r"new\repointed",
+                &renamed["version"],
+                StatusCode::NO_CONTENT,
+            ),
         ] {
             let change =
                 serde_json::json!({"id":"other","path":folder,"version":version}).to_string();

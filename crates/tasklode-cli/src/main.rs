@@ -1,4 +1,5 @@
 mod args;
+mod boards;
 mod output;
 mod people;
 mod service;
@@ -108,6 +109,10 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
         return Ok(ExitCode::SUCCESS);
     }
     let command = command.unwrap();
+    if matches!(command, Command::Agents) {
+        emit(args::AGENT_HELP.trim_end())?;
+        return Ok(ExitCode::SUCCESS);
+    }
     if let Command::SelfUpdate { check, version } = command {
         if actor.is_some() {
             return Err(WriteError::Invalid(
@@ -286,28 +291,13 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
         people::run(&root, people, json, actor.as_deref())?;
         return Ok(ExitCode::SUCCESS);
     }
-    if let Command::Board(args::BoardCommand::Add {
-        id,
-        folder,
-        import,
-        format,
-    }) = command
-    {
+    if let Command::Board(board) = command {
         if actor.is_some() {
-            return Err(WriteError::Invalid("board add does not accept --as".into()));
+            return Err(WriteError::Invalid(
+                "board commands do not accept --as".into(),
+            ));
         }
-        setup::add_board(
-            &root,
-            &id,
-            &folder,
-            import.as_deref(),
-            format.as_deref().map(import_format),
-        )?;
-        if json {
-            emit(json!({ "id": id, "folder": folder }))?;
-        } else {
-            emit(output::single_line(&format!("Added board {id}")))?;
-        }
+        boards::run(&root, board, json)?;
         return Ok(ExitCode::SUCCESS);
     }
     if let Command::Config(settings) = command {
@@ -703,6 +693,7 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
         }
         Command::Init { .. }
         | Command::Setup(_)
+        | Command::Agents
         | Command::Board(_)
         | Command::Adopt { .. }
         | Command::Serve { .. }
@@ -815,18 +806,18 @@ fn init(root: &Path, board: &str, prefix: &str, json: bool) -> Result<ExitCode, 
 }
 
 fn validate(root: &Path, json: bool) -> Result<ExitCode, WriteError> {
-    let (tasks, boards, problems, links) = match Config::load_with_diagnostic(root) {
+    let (tasks, boards, problems, checks) = match Config::load_with_diagnostic(root) {
         Ok(config) => {
-            let (tasks, problems, links) = config.validate_tasks(root);
-            (tasks, config.boards.len(), problems, links)
+            let (tasks, problems, checks) = config.validate_tasks(root);
+            (tasks, config.boards.len(), problems, checks)
         }
         Err(problem) => (0, 0, vec![problem], Vec::new()),
     };
-    let ok = problems.is_empty() && links.iter().all(|problem| problem.warning);
+    let ok = problems.is_empty() && checks.iter().all(|problem| problem.warning);
     for problem in &problems {
         report_error(&format!("{}: {}", problem.path, problem.error));
     }
-    for problem in &links {
+    for problem in &checks {
         let message = format!("{}: {}", problem.path, problem.error);
         if problem.warning {
             eprintln!("warning: {}", output::single_line(&message));
@@ -836,7 +827,7 @@ fn validate(root: &Path, json: bool) -> Result<ExitCode, WriteError> {
     }
     if json {
         let mut problems: Vec<_> = problems.iter().map(|problem| json!(problem)).collect();
-        problems.extend(links.iter().map(|problem| json!(problem)));
+        problems.extend(checks.iter().map(|problem| json!(problem)));
         emit(json!({ "ok": ok, "tasks": tasks, "problems": problems }))?;
     } else if ok {
         emit(format!("ok: {tasks} tasks in {boards} boards"))?;
@@ -992,6 +983,10 @@ async fn serve(
             format!("Tasklode: {url}{mode}")
         };
         writeln!(out, "{line}")?;
+        if board.is_some() && !json {
+            writeln!(out, "{}", setup::NEXT_STEPS)?;
+            writeln!(out, "Undo setup: tasklode setup --undo")?;
+        }
         out.flush()?;
         if open && let Err(error) = open_browser(&url) {
             eprintln!("Could not open the browser: {error}");

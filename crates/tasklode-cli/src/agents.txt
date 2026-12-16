@@ -1,0 +1,26 @@
+Working with Tasklode as an agent
+
+Register your ID with the human's approval, then use it with --as on task writes.
+  tasklode user add @helper --kind agent
+
+Find, claim and read the task. If a claim exits with code 3, choose another task.
+  tasklode next --json
+  tasklode claim TL-7 --as @helper
+  tasklode show TL-7 --body-only
+  tasklode next --claim --as @helper --json   # Select and claim in one step
+
+Record progress, then move the task or hand it off for review.
+  tasklode note TL-7 'Checked the logs' --as @helper
+  tasklode move TL-7 --status review --as @helper
+  tasklode handoff TL-7 --as @helper --done 'Updated the parser' --checked 'cargo test'
+
+Use --board ID to select a board. Use --dry-run to preview board changes.
+Manage boards with the human's approval.
+  tasklode board list --json
+  tasklode board add nursery --folder boards/nursery
+  tasklode board rename nursery greenhouse --move-folder
+  tasklode board move greenhouse docs/tasks
+  tasklode board default greenhouse
+  tasklode board remove greenhouse   # Keep the files on disk
+
+Use tasklode setup --undo to undo the latest setup or board addition.

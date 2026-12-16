@@ -26,34 +26,55 @@ Verify with `tasklode --version`. If it is missing from PATH, run the binary by 
 
 Run from the repository root or pass `--root DIR`. Use `--yes` to accept without prompts and `--no-serve` to return after writing. Use `--no-open` if you want to start the server without a browser. Supply explicit source paths in automation so discovery cannot choose another file.
 
+In the interactive wizard, press Enter to select the suggested existing folder and sibling lists. Use comma-separated numbers to choose other listed sources, `o` for another path, or `e` for an empty board. The wizard lists already imported sources separately. Review the plan before creating the board. Choose **Change something** to revise the board layout, migration headers, people, or agents.
+
 ```sh
 tasklode setup --yes --no-serve --source TODO.yml --source TODO-www.yml --boards one --no-mark-migrated
 tasklode validate
 ```
 
 - Repeat `--source PATH` for more lists. Use `--boards one` for one board with source-derived areas or `--boards separate` for one board per list.
-- Use `--empty` for an empty board or `--existing-folder PATH` to configure existing Tasklode files in place on first setup. The latter preserves their files and IDs.
-- Combine `--existing-folder PATH` with repeatable `--source PATH` to keep the existing folder as the first board and import lists in the same run. Use `--boards separate` for extra boards or `--boards one` to import into the existing board. In the wizard, enter the folder and list numbers separated by commas.
+- Use `--empty` for an empty board or `--existing-folder PATH` to configure existing Tasklode files in place on first setup. This keeps the task files and their IDs in place and adds their area names to the configuration.
+- Combine `--existing-folder PATH` with repeatable `--source PATH` to keep the existing folder as the first board and import lists in the same run. Use `--boards separate` for extra boards or `--boards one` to import into the existing board.
 - Discovery includes nested Git repositories even under ignored directories. Each nested repository uses its own ignore rules.
-- Use `--mark-migrated` after the human approves marking sources. The wizard defaults to yes. CSV sources stay unchanged.
-- Pass repeatable `--person ID` and `--agent ID` to register members during setup.
+- Use `--mark-migrated` after the human approves marking sources. The wizard defaults to yes and shows the files to mark in the plan. CSV sources stay unchanged.
+- Pass repeatable `--person ID` and `--agent ID` to register members during setup. In the wizard, the person ID is suggested from Git and agents are suggested from repository configuration.
 - Use `setup --undo` to undo the latest setup or board addition. Ask the human before using `--force`, which can discard edits to generated tasks or settings.
 
 **A source with a `MIGRATED TO TASKLODE` header is read-only for agents. Add and change tasks on the board.**
 
-## Add boards and register members
+## Agent workflow and board commands
 
-```sh
-tasklode setup --add --yes --no-serve --source docs/TODO.yml --no-mark-migrated
-tasklode board add nursery --folder boards/nursery
-tasklode board add seeds --folder boards/seeds --import seed-list.yml --format yaml
-tasklode user add @gardener --kind human
-tasklode user add @helper --kind agent
-tasklode user list
-tasklode validate
+```text
+Working with Tasklode as an agent
+
+Register your ID with the human's approval, then use it with --as on task writes.
+  tasklode user add @helper --kind agent
+
+Find, claim and read the task. If a claim exits with code 3, choose another task.
+  tasklode next --json
+  tasklode claim TL-7 --as @helper
+  tasklode show TL-7 --body-only
+  tasklode next --claim --as @helper --json   # Select and claim in one step
+
+Record progress, then move the task or hand it off for review.
+  tasklode note TL-7 'Checked the logs' --as @helper
+  tasklode move TL-7 --status review --as @helper
+  tasklode handoff TL-7 --as @helper --done 'Updated the parser' --checked 'cargo test'
+
+Use --board ID to select a board. Use --dry-run to preview board changes.
+Manage boards with the human's approval.
+  tasklode board list --json
+  tasklode board add nursery --folder boards/nursery
+  tasklode board rename nursery greenhouse --move-folder
+  tasklode board move greenhouse docs/tasks
+  tasklode board default greenhouse
+  tasklode board remove greenhouse   # Keep the files on disk
+
+Use tasklode setup --undo to undo the latest setup or board addition.
 ```
 
-Use the registered agent ID with `--as` for task writes. If a repository already has a configured board and needs more tasks on that same board, use `tasklode import FILE --format F --board ID --dry-run` to preview, then ask for approval before applying it.
+Use `tasklode setup --add --yes --no-serve --source docs/TODO.yml --no-mark-migrated` to import a task list as a new board. To preview importing into an existing board, use `tasklode import FILE --format F --board ID --dry-run` and ask for approval before applying it.
 
 ## Background service, updates, and removal
 
