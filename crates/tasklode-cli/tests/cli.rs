@@ -134,8 +134,43 @@ fn service_commands_use_the_user_list_without_a_terminal() {
     assert_eq!(status["installed"], false);
     assert_eq!(status["port"], 4280);
     assert_eq!(status["repositories"], repos);
+    assert_eq!(status["warnings"], json!([]));
+    fs::remove_file(repo.0.join(".tasklode/config.yml")).unwrap();
+    let status: Value = serde_json::from_str(&success(
+        command(&["service", "status", "--json"]).output().unwrap(),
+    ))
+    .unwrap();
+    assert_eq!(
+        status["warnings"][0]["message"],
+        ".tasklode/config.yml is missing or inaccessible"
+    );
+    assert!(success(command(&["service", "status"]).output().unwrap()).contains("Warning:"));
     success(command(&["service", "remove", root]).output().unwrap());
     assert_eq!(list(), json!([]));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn service_install_warns_when_no_repository_is_added() {
+    use std::os::unix::fs::PermissionsExt;
+    let temp = Repo::empty();
+    let systemctl = temp.0.join("systemctl");
+    fs::write(&systemctl, "#!/bin/sh\nexit 0\n").unwrap();
+    fs::set_permissions(&systemctl, fs::Permissions::from_mode(0o700)).unwrap();
+    let output = temp
+        .command(&["service", "install"])
+        .env("XDG_CONFIG_HOME", &temp.0)
+        .env("XDG_STATE_HOME", &temp.0)
+        .env("PATH", &temp.0)
+        .output()
+        .unwrap();
+    let warning = String::from_utf8_lossy(&output.stderr).into_owned();
+    assert!(output.status.success(), "{output:?}");
+    assert!(String::from_utf8_lossy(&output.stdout).contains("Login service installed"));
+    assert!(warning.contains("No repository was added"));
+    assert!(warning.contains("cd your-repo && tasklode service install"));
+    assert!(warning.contains("tasklode service add PATH"));
+    assert!(!temp.0.join("tasklode/repos.json").exists());
 }
 
 #[test]

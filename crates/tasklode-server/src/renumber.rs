@@ -81,6 +81,7 @@ impl Repairs {
                 Repositories::All(file) => repositories::load(file)
                     .unwrap_or_default()
                     .into_iter()
+                    .filter(|repo| repo.warning().is_none())
                     .map(|repo| repo.path)
                     .collect(),
             };
