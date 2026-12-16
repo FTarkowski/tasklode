@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.0.11] — setup finds nested repositories
+
 ### Changed
 
 - Configure an existing task folder and import task lists together in one undoable setup run.
@@ -157,7 +159,8 @@ All notable changes to this project are documented here. The format follows [Kee
 - CLI for people and agents: `list`, `show`, `new`, `move`, `edit`, `note`, `next`, `archive`, `restore`, `validate`, `user`, `priority`, `serve`; `--json`, `--fields`, `--as`.
 - Agent workflow guide and a reusable skill.
 
-[Unreleased]: https://github.com/FTarkowski/tasklode/compare/v0.0.10...HEAD
+[Unreleased]: https://github.com/FTarkowski/tasklode/compare/v0.0.11...HEAD
+[0.0.11]: https://github.com/FTarkowski/tasklode/compare/v0.0.10...v0.0.11
 [0.0.10]: https://github.com/FTarkowski/tasklode/compare/v0.0.9...v0.0.10
 [0.0.9]: https://github.com/FTarkowski/tasklode/compare/v0.0.8...v0.0.9
 [0.0.8]: https://github.com/FTarkowski/tasklode/compare/v0.0.7...v0.0.8
