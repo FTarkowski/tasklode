@@ -1,5 +1,5 @@
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use saphyr::{Scalar, Yaml, YamlEmitter};
 use serde::Serialize;
@@ -279,6 +279,14 @@ pub(crate) fn append_board(
     id: &str,
     folder: &Path,
 ) -> Result<String, WriteError> {
+    // Config is shared across systems, so always store `/` separators.
+    let folder = PathBuf::from(
+        folder
+            .to_str()
+            .ok_or_else(|| WriteError::Invalid("board folder must be UTF-8".into()))?
+            .replace('\\', "/"),
+    );
+    let folder = folder.as_path();
     let mut before = read_mapping(text).map_err(|error| settings_error(path, &error))?;
     let Some(Yaml::Sequence(boards)) = before.get_mut(&yaml_key("boards")) else {
         return Err(WriteError::Invalid("expected a boards list".into()));
@@ -299,7 +307,7 @@ pub(crate) fn append_board(
             "",
             crate::settings::quote(id),
             "",
-            crate::settings::quote(&folder.to_str().unwrap().replace('\\', "/"))
+            crate::settings::quote(folder.to_str().unwrap())
         );
         let mut updated = text.to_owned();
         updated.insert_str(offset, &line);
