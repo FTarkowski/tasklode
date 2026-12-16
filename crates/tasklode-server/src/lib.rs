@@ -1149,10 +1149,10 @@ mod tests {
         };
 
         let preview = send(&input).await.unwrap();
-        assert_eq!(preview.status(), StatusCode::OK);
-        let preview: serde_json::Value =
-            serde_json::from_slice(&to_bytes(preview.into_body(), usize::MAX).await.unwrap())
-                .unwrap();
+        let status = preview.status();
+        let body = to_bytes(preview.into_body(), usize::MAX).await.unwrap();
+        assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+        let preview: serde_json::Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(preview["id"], "todo-www");
         assert_eq!(preview["columns"]["todo"], 1);
         assert!(
