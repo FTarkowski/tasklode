@@ -4,6 +4,14 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Changed
+
+- Configure an existing task folder and import task lists together in one undoable setup run.
+
+### Fixed
+
+- Discover task folders and lists in nested Git repositories beneath ignored directories.
+
 ## [0.0.10] — several task files, board switcher, migration header
 
 ### Added

@@ -33,6 +33,8 @@ tasklode validate
 
 - Repeat `--source PATH` for more lists. Use `--boards one` for one board with source-derived areas or `--boards separate` for one board per list.
 - Use `--empty` for an empty board or `--existing-folder PATH` to configure existing Tasklode files in place on first setup. The latter preserves their files and IDs.
+- Combine `--existing-folder PATH` with repeatable `--source PATH` to keep the existing folder as the first board and import lists in the same run. Use `--boards separate` for extra boards or `--boards one` to import into the existing board. In the wizard, enter the folder and list numbers separated by commas.
+- Discovery includes nested Git repositories even under ignored directories. Each nested repository uses its own ignore rules.
 - Use `--mark-migrated` after the human approves marking sources. The wizard defaults to yes. CSV sources stay unchanged.
 - Pass repeatable `--person ID` and `--agent ID` to register members during setup.
 - Use `setup --undo` to undo the latest setup or board addition. Ask the human before using `--force`, which can discard edits to generated tasks or settings.
