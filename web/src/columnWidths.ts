@@ -20,6 +20,11 @@ export const defaultColumnWidths: Record<TableField, number> = {
 export const minBoardColumnWidth = 200
 export const defaultBoardColumnWidth = 320
 
+export function fitBoardColumnWidth(containerWidth: number, count: number, gap: number, min: number, max: number) {
+  if (count === 0) return min
+  return Math.min(max, Math.max(min, Math.floor((containerWidth - gap * (count - 1)) / count)))
+}
+
 function clampWidth(width: number, minimum: number) {
   return Math.min(maxColumnWidth, Math.max(minimum, Math.ceil(width)))
 }

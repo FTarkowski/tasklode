@@ -275,6 +275,28 @@ h1, h2, h3 {
   accent-color: var(--accent);
 }
 
+.view-options .view-widths {
+  gap: 6px;
+  margin-block: 8px;
+  padding-block: 8px;
+  border-block: 1px solid var(--border);
+}
+
+.view-fit-columns {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.view-column-width {
+  display: grid;
+  gap: 4px;
+}
+
+.view-widths button {
+  justify-self: start;
+}
+
 .view-sort {
   display: grid;
   gap: 4px;

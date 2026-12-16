@@ -94,6 +94,8 @@ pub struct Preferences {
     pub date_format: Option<String>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub board_column_widths: BTreeMap<String, BTreeMap<String, u16>>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub board_fit_columns: BTreeMap<String, bool>,
 }
 
 impl Preferences {
@@ -233,6 +235,13 @@ impl Preferences {
                 render_map(&current.board_column_widths, |widths| {
                     render_map(widths, u16::to_string)
                 }),
+            )?;
+        }
+        if !self.board_fit_columns.is_empty() {
+            current.board_fit_columns.extend(self.board_fit_columns);
+            set(
+                "board_fit_columns",
+                render_map(&current.board_fit_columns, bool::to_string),
             )?;
         }
         if !self.table_sort.is_empty() {
@@ -457,6 +466,11 @@ impl Preferences {
                 "numeric" => "dmy".into(),
                 _ => format,
             }),
+            board_fit_columns: parse_map(get("board_fit_columns"), |value| match value {
+                Yaml::Value(Scalar::Boolean(fit)) => Some(*fit),
+                _ => None,
+            })
+            .ok_or_else(|| invalid("board_fit_columns"))?,
             board_column_widths: parse_map(get("board_column_widths"), |columns| {
                 parse_map(Some(columns), |value| match value {
                     Yaml::Value(Scalar::Integer(width)) => u16::try_from(*width).ok(),
@@ -886,6 +900,29 @@ mod tests {
         assert!(Preferences::parse("board_column_widths: {main: {todo: 199}}").is_err());
         assert!(Preferences::parse("board_column_widths: {main: {todo: 801}}").is_err());
         assert!(Preferences::parse("board_column_widths: {main: {todo: 200.5}}").is_err());
+    }
+
+    #[test]
+    fn fit_columns_round_trips_with_manual_widths() {
+        let root = crate::tempdir::Dir::new();
+        let path = preference_path(&root.0, "@sample").unwrap();
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let initial = "# Personal\r\nboard_fit_columns: {main: true, other: true} # fit\r\nboard_column_widths: {main: {todo: 400}} # widths\r\nunknown: keep\r\n";
+        fs::write(&path, initial).unwrap();
+
+        let patch: Preferences = serde_json::from_str(
+            r#"{"board_fit_columns":{"main":false},"board_column_widths":{"main":{"todo":450}}}"#,
+        )
+        .unwrap();
+        let saved = patch.save(&root.0, "@sample").unwrap();
+        assert_eq!(Preferences::load(&root.0, "@sample").unwrap(), saved);
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            initial
+                .replace("main: true", "main: false")
+                .replace("400", "450")
+        );
+        assert!(Preferences::parse("board_fit_columns: {main: 1}").is_err());
     }
 
     #[test]

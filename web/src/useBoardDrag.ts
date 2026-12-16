@@ -1,3 +1,4 @@
+import type { RefObject } from 'react'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { KeyboardSensor, PointerSensor } from '@dnd-kit/react'
 import type { BeforeDragStartEvent, DragDropManager, DragEndEvent, DragMoveEvent, DragStartEvent } from '@dnd-kit/react'
@@ -57,13 +58,13 @@ function pointerPosition(board: HTMLElement, point: Point, id: string): CardPosi
   return { status, index }
 }
 
-export function useBoardDrag({ cards, disabled, onDragChange, onDrop }: {
+export function useBoardDrag({ boardRef, cards, disabled, onDragChange, onDrop }: {
+  boardRef: RefObject<HTMLDivElement | null>
   cards: Card[]
   disabled: boolean
   onDragChange: (dragging: boolean) => void
   onDrop: (id: string, origin: CardPosition, position: CardPosition) => boolean
 }) {
-  const boardRef = useRef<HTMLDivElement>(null)
   const active = useRef<Preview | null>(null)
   const activeManager = useRef<DragDropManager | null>(null)
   const pointer = useRef<Point | null>(null)
@@ -99,7 +100,7 @@ export function useBoardDrag({ cards, disabled, onDragChange, onDrop }: {
     const next = card ?? column ?? board
     focus.fallback = next
     if (current !== next) next.focus({ preventScroll: true })
-  }, [cards])
+  }, [boardRef, cards])
 
   function describe(position: CardPosition, drop = false) {
     const column = lists().find((list) => list.dataset.dropColumn === position.status)
@@ -203,7 +204,7 @@ export function useBoardDrag({ cards, disabled, onDragChange, onDrop }: {
   }
 
   return {
-    boardRef, preview, announcement,
+    preview, announcement,
     canOpenCard: (pointerClick: boolean) => !active.current && !(pointerClick && pointerDragged.current),
     resetPointerDrag: () => { pointerDragged.current = false },
     dragHandlers: { onBeforeDragStart, onDragStart, onDragMove, onDragEnd },

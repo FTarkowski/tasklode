@@ -1,3 +1,4 @@
+import type { RefObject } from 'react'
 import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { DragDropProvider, DragOverlay, useDroppable } from '@dnd-kit/react'
 import { useSortable } from '@dnd-kit/react/sortable'
@@ -255,7 +256,7 @@ function TaskCard({ boardId, locked, manual, columns, columnCards, onMove, onArc
 
 function BoardColumn({
   board, column, index, cards, visibleCards, today, presentation, highlightedId, activity, currentUser, selectedId, locked, dragDisabled, previewId, dropIndex, sortedDropTarget,
-  width = defaultBoardColumnWidth, onResize, instructionsId, sortOverride, boardSort, onSortChange, onSaved, onHide, onMove, onCopy, onPaste, onActivateCard, removalFocus, activeLinks, onShowLinks,
+  width = defaultBoardColumnWidth, onResize, onResizeStart, instructionsId, sortOverride, boardSort, onSortChange, onSaved, onHide, onMove, onCopy, onPaste, onActivateCard, removalFocus, activeLinks, onShowLinks,
 }: {
   board: Board
   column: Column
@@ -277,6 +278,7 @@ function BoardColumn({
   sortedDropTarget: boolean
   width?: number
   onResize?: (width: number) => void
+  onResizeStart?: () => void
   sortOverride: BoardSort | null
   boardSort: BoardSort
   onSortChange?: (sort: BoardSort | null) => void
@@ -293,7 +295,7 @@ function BoardColumn({
   const [sortDialog, setSortDialog] = useState<{ trigger: HTMLButtonElement; value: BoardSort | null }>()
   const sort = sortOverride ?? boardSort
   const [previewWidth, setPreviewWidth] = useState<number>()
-  const resizeDrag = useRef<{ pointer: number; x: number; width: number } | null>(null)
+  const resizeDrag = useRef<{ pointer: number; x: number; width: number; onStart?: () => void } | null>(null)
   const shownWidth = previewWidth ?? width
   function resize(next: number) {
     const clamped = clampBoardColumnWidth(next)
@@ -461,13 +463,17 @@ function BoardColumn({
         onPointerDown={(event) => {
           if (!onResize || event.button !== 0 || resizeDrag.current) return
           event.preventDefault()
-          resizeDrag.current = { pointer: event.pointerId, x: event.clientX, width }
+          resizeDrag.current = { pointer: event.pointerId, x: event.clientX, width, onStart: onResizeStart }
           setPreviewWidth(width)
           event.currentTarget.setPointerCapture(event.pointerId)
         }}
         onPointerMove={(event) => {
           const start = resizeDrag.current
           if (start?.pointer !== event.pointerId) return
+          if (event.clientX !== start.x) {
+            start.onStart?.()
+            start.onStart = undefined
+          }
           setPreviewWidth(clampBoardColumnWidth(start.width + event.clientX - start.x))
         }}
         onPointerUp={(event) => {
@@ -545,7 +551,7 @@ function BoardColumn({
 export default function BoardView({
   board, query, hidden, cardFields, boardSort, columnSorts, onColumnSortChange, idDisplay, dateFormat, cardOpen, shortcutsEnabled, activityDisplay = 'highlight_and_label', membersForAvatars,
   highlightedId, activity, currentUser, locked, dragDisabled, onDragChange, onSaved, onHide, onMove, onOpenCard, removalFocus,
-  revealedId, linkArrowSeconds, columnWidths, onResize,
+  revealedId, linkArrowSeconds, boardRef, columnWidths, fitWidth, onResize, onResizeStart,
 }: {
   board: Board
   query: string
@@ -553,7 +559,10 @@ export default function BoardView({
   cardFields: CardField[]
   boardSort: BoardSort
   columnSorts?: Record<string, BoardSort | null>
+  boardRef: RefObject<HTMLDivElement | null>
   columnWidths?: Record<string, number>
+  fitWidth?: number
+  onResizeStart?: () => void
   onResize?: (column: string, width: number) => void
   onColumnSortChange?: (column: string, sort: BoardSort | null) => void
   idDisplay?: TaskIdDisplay
@@ -683,7 +692,8 @@ export default function BoardView({
     setLinkSelection({ id })
   }
 
-  const { boardRef, preview, announcement, dragHandlers, updateAfterScroll, canOpenCard, resetPointerDrag } = useBoardDrag({
+  const { preview, announcement, dragHandlers, updateAfterScroll, canOpenCard, resetPointerDrag } = useBoardDrag({
+    boardRef,
     cards: board.cards,
     disabled,
     onDragChange,
@@ -784,7 +794,8 @@ export default function BoardView({
               key={column.id}
               board={board}
               column={column}
-              width={columnWidths && Object.hasOwn(columnWidths, column.id) ? columnWidths[column.id] : undefined}
+              width={fitWidth ?? (columnWidths && Object.hasOwn(columnWidths, column.id) ? columnWidths[column.id] : undefined)}
+              onResizeStart={onResizeStart}
               onResize={onResize && ((width) => onResize(column.id, width))}
               index={index}
               cards={cardsByStatus.get(column.id) ?? []}

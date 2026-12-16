@@ -9,6 +9,7 @@ import { tableFields } from './tableSort.ts'
 import { allCardFields, readFieldList } from './viewFields.ts'
 
 const browserKey = 'tasklode-browser-member'
+const boardFitColumnsKey = 'tasklode-board-fit-columns'
 const boardColumnWidthsKey = 'tasklode-board-column-widths'
 const columnWidthsKey = 'tasklode-column-widths'
 const homeBoardKey = 'tasklode-home-board'
@@ -74,6 +75,16 @@ function readLocalBoardSorts(): Pick<Preferences, 'board_sort' | 'board_column_s
   }
 }
 
+function readLocalBoardFitColumns(): Record<string, boolean> {
+  try {
+    const data: unknown = JSON.parse(readLocal(boardFitColumnsKey) ?? '{}')
+    if (!data || typeof data !== 'object' || Array.isArray(data)) return {}
+    return Object.fromEntries(Object.entries(data).filter(([, value]) => typeof value === 'boolean'))
+  } catch {
+    return {}
+  }
+}
+
 function localAppearance(): Preferences {
   const mode = readLocal('tasklode-mode')
   const activityDisplay = readLocal(activityDisplayKey)
@@ -95,6 +106,7 @@ function localAppearance(): Preferences {
     home_board: readLocal(homeBoardKey),
     column_widths: readColumnWidths(readLocal(columnWidthsKey)),
     board_column_widths: readBoardColumnWidths(readLocal(boardColumnWidthsKey)),
+    board_fit_columns: readLocalBoardFitColumns(),
     card_fields: readFieldList(readLocal(cardFieldsKey), allCardFields),
     table_column_order: readFieldList(readLocal(tableColumnOrderKey), tableFields),
     date_format: parseDateFormat(readLocal(dateFormatKey)) ?? 'short',
@@ -108,6 +120,7 @@ export function mergePreferences(previous: Preferences, patch: Preferences): Pre
   if (patch.hidden_columns) result.hidden_columns = { ...previous.hidden_columns, ...patch.hidden_columns }
   if (patch.hidden_fields) result.hidden_fields = { ...previous.hidden_fields, ...patch.hidden_fields }
   if (patch.column_widths) result.column_widths = { ...previous.column_widths, ...patch.column_widths }
+  if (patch.board_fit_columns) result.board_fit_columns = { ...previous.board_fit_columns, ...patch.board_fit_columns }
   if (patch.board_column_widths) {
     result.board_column_widths = {
       ...previous.board_column_widths,
@@ -236,6 +249,9 @@ export function usePreferences(refresh: number, fingerprint: string | undefined,
       if (patch.board_sort || patch.board_column_sort) {
         const { board_sort, board_column_sort } = mergePreferences(readLocalBoardSorts(), patch)
         saveLocal(boardSortKey, JSON.stringify({ board_sort, board_column_sort }))
+      }
+      if (patch.board_fit_columns) {
+        saveLocal(boardFitColumnsKey, JSON.stringify({ ...readLocalBoardFitColumns(), ...patch.board_fit_columns }))
       }
       if (patch.board_column_widths) {
         const previous = { board_column_widths: readBoardColumnWidths(readLocal(boardColumnWidthsKey)) }

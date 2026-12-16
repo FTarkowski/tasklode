@@ -9,6 +9,7 @@ All notable changes to this project are documented here. The format follows [Kee
 - Offer an optional people and agents step in setup and show registration commands for unknown CLI authors.
 - Set explicit queue and handoff defaults during setup when the board has a review column.
 - Show creation dates on Board cards and offer Short, Day/month, and Month/day date formats for creation and due dates.
+- Fit Board columns to the screen, set a shared width, or reset widths from Board View options.
 - Resize Board columns with the pointer or keyboard and remember widths per board.
 
 ### Changed

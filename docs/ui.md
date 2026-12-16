@@ -9,7 +9,7 @@ The board should feel like a calm, dense tool, not a dashboard.
 - **Compact.** Many cards fit on one screen. A card is a small block: ID, title and a few quiet details. No large padding, no oversized badges, no empty decoration.
 - **Minimal.** Few colors, thin borders, no shadows or gradients. Color carries meaning (status, priority, overdue), never decoration.
 - **Clear.** One font, two or three text sizes, consistent alignment. Everything important is readable at a glance; details live in the card editor.
-- **Columns.** Full-height columns with a common default width and a header: status dot, name, card count, actions. The board scrolls horizontally; columns do not stretch to fill wide screens.
+- **Columns.** Full-height columns with a common default width and a header: status dot, name, card count, actions. The board scrolls horizontally as needed. Use **View** to fit columns to the available width.
 - **Keyboard and accessibility.** Visible focus, semantic HTML, WCAG AA contrast in every theme.
 - Show focus outlines only for keyboard focus. Pointer interactions leave no focus outline.
 
@@ -68,6 +68,10 @@ Each column header has two icon buttons:
 All headers reserve one line for the description, so their cards start at the same height. **Add task** also appears below the last card on hover or keyboard focus and stays visible on touch. It opens the same form as the header button. Click outside a column or task dialog to cancel it.
 
 Drag the right edge of a Board column to resize it. Cards fill the available width. Focus the edge handle and use Left or Right to adjust the width. Double-click or press Enter to reset it to 320 CSS pixels. Widths range from 200 to 800 CSS pixels and are saved per board for the current member or locally in the browser when no member is active.
+
+In **Board → View**, **Fit to screen** gives all visible columns the same width and recalculates it when the board is resized or visible columns change. The board scrolls horizontally at the 200 px minimum and can leave extra space at the 800 px maximum. The checkbox is saved per board. Turning it off in **View** restores the previous manual widths. Dragging a column edge or adjusting it with the keyboard turns off fitting and uses the fitted widths as the starting point.
+
+The **Column width** slider sets one width for all columns, including hidden ones. **Reset widths** restores 320 px for all columns. Both controls turn off fitting.
 
 An "Add column" placeholder follows the last column.
 

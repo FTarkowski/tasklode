@@ -1,5 +1,6 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react'
 import type { Preferences } from './api.ts'
+import { defaultBoardColumnWidth, maxColumnWidth, minBoardColumnWidth } from './columnWidths.ts'
 import BoardSortSelect from './BoardSortSelect.tsx'
 import type { BoardSort } from './boardSort.ts'
 import MarkPicker from './MarkPicker.tsx'
@@ -20,8 +21,13 @@ function fieldMark(field: string, label: string) {
 }
 
 export default function ViewOptions({
+  fitColumns, columnWidth, onFitColumnsChange, onColumnWidthChange,
   view, cardFields, tableOrder, hiddenFields, idDisplay, sort, boardSort, disabled, error, onRetry, onChange, onToggleTableField, onSortChange, onBoardSortChange,
 }: {
+  fitColumns: boolean
+  columnWidth: number
+  onFitColumnsChange: (fit: boolean) => void
+  onColumnWidthChange: (width: number) => void
   view: View
   cardFields: CardField[]
   tableOrder: TableField[]
@@ -70,6 +76,24 @@ export default function ViewOptions({
         <h2 id={headingId}>{view === 'board' ? t('view.boardTitle') : t('view.tableTitle')}</h2>
         {view === 'board' && <BoardSortSelect value={boardSort} disabled={disabled}
           onChange={(sort) => onBoardSortChange(sort ?? 'manual')} />}
+        {view === 'board' && (
+          <fieldset className="view-widths" disabled={disabled}>
+            <label className="view-fit-columns">
+              <input type="checkbox" checked={fitColumns}
+                onChange={(event) => onFitColumnsChange(event.currentTarget.checked)} />
+              {t('view.fitColumns')}
+            </label>
+            <label className="view-column-width">
+              {t('view.columnWidth')}
+              <input type="range" min={minBoardColumnWidth} max={maxColumnWidth} value={columnWidth}
+                aria-valuetext={t('table.width', { width: columnWidth })}
+                onChange={(event) => onColumnWidthChange(event.currentTarget.valueAsNumber)} />
+            </label>
+            <button type="button" onClick={() => onColumnWidthChange(defaultBoardColumnWidth)}>
+              {t('view.resetWidths')}
+            </button>
+          </fieldset>
+        )}
         {view === 'table' && (
           <div className="view-sort">
             {t('view.sortBy')}

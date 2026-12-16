@@ -1,5 +1,12 @@
 import assert from 'node:assert/strict'
-import { clampBoardColumnWidth, clampColumnWidth, readBoardColumnWidths } from './columnWidths.ts'
+import { clampBoardColumnWidth, clampColumnWidth, fitBoardColumnWidth, readBoardColumnWidths } from './columnWidths.ts'
+
+assert.equal(fitBoardColumnWidth(1024, 3, 12, 200, 800), 333)
+assert.equal(fitBoardColumnWidth(1014, 3, 12, 200, 800), 330)
+assert.equal(fitBoardColumnWidth(1014, 2, 12, 200, 800), 501)
+assert.equal(fitBoardColumnWidth(600, 3, 12, 200, 800), 200)
+assert.equal(fitBoardColumnWidth(2000, 2, 12, 200, 800), 800)
+assert.equal(fitBoardColumnWidth(320, 0, 12, 200, 800), 200)
 
 assert.equal(clampColumnWidth(10), 56)
 assert.equal(clampBoardColumnWidth(100), 200)

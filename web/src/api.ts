@@ -375,6 +375,7 @@ export interface Preferences {
   hidden_columns?: Record<string, string[]>
   hidden_fields?: Record<string, string[]>
   column_widths?: ColumnWidths
+  board_fit_columns?: Record<string, boolean>
   board_column_widths?: Record<string, Record<string, number>>
   table_sort?: Record<string, TableSort>
   board_sort?: Record<string, BoardSort>
