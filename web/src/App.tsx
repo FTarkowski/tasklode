@@ -460,8 +460,11 @@ export default function App({ repositories, repository }: { repositories?: Repos
 
     function measure(element: HTMLDivElement) {
       const style = getComputedStyle(element)
-      const width = element.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
       const gap = parseFloat(style.columnGap)
+      // Leave room for the "Add column" button so fitted columns do not cause a scrollbar.
+      const addColumn = element.querySelector<HTMLElement>('.add-column')
+      const reserved = addColumn ? addColumn.offsetWidth + gap : 0
+      const width = element.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - reserved
       setFittedWidth(fitBoardColumnWidth(width, visibleColumnCount, gap, minBoardColumnWidth, maxColumnWidth))
     }
 
