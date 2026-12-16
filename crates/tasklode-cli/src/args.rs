@@ -50,7 +50,7 @@ pub struct SetupArgs {
     #[arg(long, conflicts_with = "undo")]
     pub boards: Option<BoardLayout>,
     /// Use a folder of existing Tasklode files in place
-    #[arg(long, conflicts_with_all = ["undo", "add", "source", "empty"])]
+    #[arg(long, conflicts_with_all = ["undo", "add", "empty"])]
     pub existing_folder: Option<PathBuf>,
     /// Create an empty board
     #[arg(long, conflicts_with = "undo")]

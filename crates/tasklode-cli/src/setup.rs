@@ -132,27 +132,29 @@ pub fn run(
 
     let mut selected = if options.empty {
         Vec::new()
-    } else if let Some(path) = &options.existing_folder {
-        let path = source_path(&root, path, true)?;
-        let entries = fs::read_dir(root.join(&path))
-            .map_err(|error| file_error(&path, &error))?
-            .flatten()
-            .filter(|entry| {
-                entry.file_type().is_ok_and(|kind| kind.is_file()) && is_task_file(&entry.path())
-            })
-            .count();
-        if entries == 0 {
-            return Err(WriteError::Invalid(
-                "no Tasklode task files in that folder".into(),
-            ));
+    } else if options.existing_folder.is_some() || !options.source.is_empty() {
+        let mut selected = Vec::new();
+        if let Some(path) = &options.existing_folder {
+            let path = source_path(&root, path, true)?;
+            let entries = fs::read_dir(root.join(&path))
+                .map_err(|error| file_error(&path, &error))?
+                .flatten()
+                .filter(|entry| {
+                    entry.file_type().is_ok_and(|kind| kind.is_file())
+                        && is_task_file(&entry.path())
+                })
+                .count();
+            if entries == 0 {
+                return Err(WriteError::Invalid(
+                    "no Tasklode task files in that folder".into(),
+                ));
+            }
+            selected.push(existing_candidate(path, entries));
         }
-        vec![existing_candidate(path, entries)]
-    } else if !options.source.is_empty() {
-        options
-            .source
-            .iter()
-            .map(|path| explicit_candidate(&root, path, &notes, &candidates))
-            .collect::<Result<Vec<_>, _>>()?
+        for path in &options.source {
+            selected.push(explicit_candidate(&root, path, &notes, &candidates)?);
+        }
+        selected
     } else {
         let default = if candidates.is_empty() { empty } else { 1 };
         let answer = if yes {
@@ -199,6 +201,19 @@ pub fn run(
     };
     let mut paths = HashSet::new();
     selected.retain(|candidate| paths.insert(candidate.path.clone()));
+    if selected
+        .iter()
+        .filter(|candidate| candidate.existing)
+        .count()
+        > 1
+    {
+        return Err(WriteError::Invalid(
+            "select only one existing Tasklode folder".into(),
+        ));
+    }
+    if let Some(index) = selected.iter().position(|candidate| candidate.existing) {
+        selected[..=index].rotate_right(1);
+    }
     let layout = match options.boards {
         Some(layout) => layout,
         None if selected.len() > 1 && !yes => match ask("Boards: one or separate [one] ")?
@@ -212,7 +227,11 @@ pub fn run(
         None => BoardLayout::One,
     };
     let combined = selected.len() > 1 && matches!(layout, BoardLayout::One);
-    if selected.len() > 1 && selected.iter().any(|candidate| candidate.format.is_none()) {
+    if selected.len() > 1
+        && selected
+            .iter()
+            .any(|candidate| candidate.format.is_none() && !candidate.existing)
+    {
         return Err(WriteError::Invalid(
             "select a notes folder on its own".into(),
         ));
@@ -333,20 +352,29 @@ pub fn run(
     let undo = setup_command("--undo", &root, explicit_root);
     if let Some(candidate) = existing {
         emit(format!(
-            "Use the existing folder {} with {} task files. Undo: {undo}.",
+            "Use the existing folder {} with {} task files.",
             display(&candidate.path),
             candidate.entries
         ))?;
-    } else {
+    }
+    if combined && existing.is_some() {
+        emit(format!(
+            "Import {count} task files into the existing folder ({}). Undo: {undo}.",
+            counts.join(", ")
+        ))?;
+    } else if existing.is_none() || folders.len() > 1 {
         emit(single_line(&format!(
             "Create {}/ with {count} task files ({}). Undo: {undo}.",
             folders
                 .iter()
+                .skip(usize::from(existing.is_some()))
                 .map(|folder| display(folder))
                 .collect::<Vec<_>>()
                 .join("/, "),
             counts.join(", "),
         )))?;
+    } else {
+        emit(format!("Undo: {undo}."))?;
     }
     if !yes
         && !matches!(
@@ -375,22 +403,27 @@ pub fn run(
     let import_counts = plan
         .imports
         .iter()
-        .map(|report| report.columns.values().sum())
-        .collect::<Vec<usize>>();
-    for (index, ((candidate, source), count)) in
-        selected.iter().zip(&sources).zip(import_counts).enumerate()
-    {
-        let Some(format) = candidate.format else {
-            continue;
-        };
+        .map(|report| report.columns.values().sum::<usize>())
+        .collect::<Vec<_>>();
+    let imports =
+        selected
+            .iter()
+            .zip(&sources)
+            .enumerate()
+            .filter_map(|(index, (candidate, source))| {
+                candidate
+                    .format
+                    .map(|format| (index, &candidate.path, source, format))
+            });
+    for ((index, path, source, format), count) in imports.zip(import_counts) {
         if format == ImportFormat::Csv {
             emit(format!(
                 "{} stays unchanged (CSV has no standard comment syntax).",
-                display(&candidate.path)
+                display(path)
             ))?;
         } else if mark {
             let folder = &folders[if combined { 0 } else { index }];
-            plan.mark_migrated(&candidate.path, source, format, folder, count)?;
+            plan.mark_migrated(path, source, format, folder, count)?;
         }
     }
     let users = if options.person.is_empty() && options.agent.is_empty() && interactive && !yes {
@@ -512,7 +545,9 @@ fn source_path(root: &Path, path: &Path, existing: bool) -> Result<PathBuf, Writ
     } else {
         relative
     };
-    if path.starts_with(".git")
+    if path
+        .components()
+        .any(|part| part.as_os_str().eq_ignore_ascii_case(".git"))
         || (path.starts_with(".tasklode") && !(existing && path.starts_with(".tasklode/boards")))
     {
         return Err(WriteError::Invalid(

@@ -2367,6 +2367,131 @@ fn setup_recognizes_existing_folders_and_keeps_original_task_bytes() {
 }
 
 #[test]
+fn setup_imports_alongside_existing_tasks_in_ignored_nested_repositories() {
+    let task = "---\ntype: task\nid: TL-42\ntitle: Sort seeds\ntask_status: todo\ncreated: 2026-01-01\ncustom: yes # keep\n---\nKeep this body.  ";
+    let yaml = "- title: Label seed trays  \r\n";
+    let second_yaml = "- title: Count seed packets\n- title: Water seedlings\n";
+    let existing = "docs/proj/todo";
+    let first = "docs/proj/TODO-www.yml";
+    let second = "docs/proj/TODO-quark.yml";
+    for (layout, git_file) in [("separate", false), ("one", true)] {
+        let repo = Repo::empty();
+        success(
+            Command::new("git")
+                .args(["init", "--quiet"])
+                .current_dir(&repo.0)
+                .output()
+                .unwrap(),
+        );
+        fs::create_dir_all(repo.0.join(existing)).unwrap();
+        let mut git = Command::new("git");
+        git.args(["init", "--quiet"])
+            .current_dir(repo.0.join("docs/proj"));
+        let nested_git = if git_file {
+            let path = repo.0.join(".git/nested");
+            git.arg("--separate-git-dir").arg(&path);
+            path
+        } else {
+            repo.0.join("docs/proj/.git")
+        };
+        success(git.output().unwrap());
+        let root_ignore = if git_file {
+            "/*\n!/.gitignore\nTODO-*.yml\n"
+        } else {
+            "/*\n!/.gitignore\n"
+        };
+        let originals = [
+            (".gitignore", root_ignore),
+            ("docs/.gitignore", "!*\n"),
+            ("docs/proj/.gitignore", "/TODO-hidden.yml\n"),
+            ("docs/TODO-parent.yml", yaml),
+            ("docs/proj/TODO-hidden.yml", yaml),
+            ("docs/proj/todo/seeds.md", task),
+            (first, yaml),
+            (second, second_yaml),
+        ];
+        for (path, content) in originals {
+            fs::write(repo.0.join(path), content).unwrap();
+        }
+        fs::write(nested_git.join("TODO-metadata.yml"), yaml).unwrap();
+        let preview = repo.run(&["setup", "--no-serve"]);
+        assert_eq!(preview.status.code(), Some(1));
+        let preview = String::from_utf8(preview.stdout)
+            .unwrap()
+            .replace('\\', "/");
+        for path in ["Use the existing folder docs/proj/todo", first, second] {
+            assert!(preview.contains(path), "{preview}");
+        }
+        for path in ["TODO-parent.yml", "TODO-hidden.yml", "TODO-metadata.yml"] {
+            assert!(!preview.contains(path), "{preview}");
+        }
+        repo.text(&[
+            "setup",
+            "--yes",
+            "--no-serve",
+            "--existing-folder",
+            existing,
+            "--source",
+            first,
+            "--source",
+            second,
+            "--boards",
+            layout,
+            "--mark-migrated",
+        ]);
+        let config = Config::load(&repo.0).unwrap();
+        let board_ids: Vec<_> = config
+            .boards
+            .iter()
+            .map(|board| board.id.as_str())
+            .collect();
+        let expected = if layout == "separate" {
+            &["todo", "todo-www", "todo-quark"][..]
+        } else {
+            &["todo"][..]
+        };
+        assert_eq!(board_ids, expected);
+        assert_eq!(
+            config.boards[0].resolved_path,
+            repo.0.canonicalize().unwrap().join(existing)
+        );
+        assert_eq!(
+            fs::read(repo.0.join("docs/proj/todo/seeds.md")).unwrap(),
+            task.as_bytes()
+        );
+        for (source, board, count) in [(first, "todo-www", 1), (second, "todo-quark", 2)] {
+            let board = if layout == "separate" { board } else { "todo" };
+            let marked = fs::read_to_string(repo.0.join(source))
+                .unwrap()
+                .replace('\\', "/");
+            assert!(marked.starts_with("# MIGRATED TO TASKLODE: "));
+            assert!(marked.contains(&format!("{count} TASKS | FOLDER: docs/proj/{board}")));
+        }
+        let tasks = repo.json(&["list"]);
+        assert_eq!(
+            tasks.as_array().unwrap().len(),
+            if layout == "separate" { 1 } else { 4 }
+        );
+        repo.text(&["setup", "--undo"]);
+        for (path, content) in originals {
+            assert_eq!(
+                fs::read(repo.0.join(path)).unwrap(),
+                content.as_bytes(),
+                "{path}"
+            );
+        }
+        for path in [".tasklode", "docs/proj/todo-www", "docs/proj/todo-quark"] {
+            assert!(!repo.0.join(path).exists(), "{path}");
+        }
+        assert_eq!(fs::read_dir(repo.0.join(existing)).unwrap().count(), 1);
+        assert_eq!(
+            fs::read(nested_git.join("TODO-metadata.yml")).unwrap(),
+            yaml.as_bytes()
+        );
+    }
+}
+
+#[test]
 fn setup_migration_headers_round_trip_yaml_and_markdown() {
     use tasklode_core::ImportFormat;
     for (path, original, format) in [

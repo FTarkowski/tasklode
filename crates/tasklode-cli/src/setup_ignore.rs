@@ -32,6 +32,7 @@ pub fn files(root: &Path, find_existing: bool) -> Vec<PathBuf> {
         &mut Vec::new(),
         &mut files,
         find_existing,
+        false,
     );
     files
 }
@@ -42,10 +43,12 @@ fn walk(
     rules: &mut Vec<Rule>,
     files: &mut Vec<PathBuf>,
     find_existing: bool,
+    ignored: bool,
 ) {
     let count = rules.len();
     let ignore = root.join(dir).join(".gitignore");
-    if fs::symlink_metadata(&ignore).is_ok_and(|meta| meta.is_file())
+    if !ignored
+        && fs::symlink_metadata(&ignore).is_ok_and(|meta| meta.is_file())
         && let Ok(text) = fs::read(ignore)
     {
         rules.extend(
@@ -63,26 +66,32 @@ fn walk(
         };
         let path = dir.join(name);
         if kind.is_symlink()
+            || name == ".git"
             || (name == ".tasklode"
                 && kind.is_dir()
                 && !(find_existing && path == Path::new(".tasklode")))
             || (dir == Path::new(".tasklode") && (name != "boards" || !kind.is_dir()))
-            || (kind.is_dir()
-                && matches!(name, ".git" | "node_modules" | "target" | "dist" | "vendor"))
+            || (kind.is_dir() && matches!(name, "node_modules" | "target" | "dist" | "vendor"))
         {
             continue;
         }
-        if rules
-            .iter()
-            .rev()
-            .find(|rule| rule.matches(&path, name, kind.is_dir()))
-            .is_some_and(|rule| !rule.negated)
+        if kind.is_dir()
+            && fs::symlink_metadata(entry.path().join(".git"))
+                .is_ok_and(|meta| meta.is_dir() || meta.is_file())
         {
+            walk(root, &path, &mut Vec::new(), files, find_existing, false);
             continue;
         }
+        // Search ignored directories for repository boundaries without collecting their files.
+        let ignored = ignored
+            || rules
+                .iter()
+                .rev()
+                .find(|rule| rule.matches(&path, name, kind.is_dir()))
+                .is_some_and(|rule| !rule.negated);
         if kind.is_dir() {
-            walk(root, &path, rules, files, find_existing);
-        } else if kind.is_file() {
+            walk(root, &path, rules, files, find_existing, ignored);
+        } else if kind.is_file() && !ignored {
             files.push(path);
         }
     }
