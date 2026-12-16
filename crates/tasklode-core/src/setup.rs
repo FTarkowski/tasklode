@@ -6,12 +6,14 @@ use std::path::{Component, Path, PathBuf};
 use saphyr::Yaml;
 use serde::{Deserialize, Serialize};
 
-use crate::board_settings::{board_entry, replace_node, replace_queue_setting};
+use crate::board_settings::{
+    append_board, available_id, replace_node, replace_queue_setting, validate_board_id,
+};
 use crate::edit::{read_mapping, yaml_key};
 use crate::fingerprint::version;
 use crate::init::{initial_config, resolve_new_board_folder};
 use crate::settings::{settings_error, write_settings_bytes, write_settings_file};
-use crate::tasks::{next_after, slug};
+use crate::tasks::{next_after, slug, today};
 use crate::users::plan_new_users;
 use crate::{AdoptReport, COLORS, Config, ImportFormat, ImportReport, NewUser, WriteError};
 
@@ -23,16 +25,19 @@ const MANIFEST: &str = ".tasklode/setup-manifest.json";
 #[derive(Clone, Copy)]
 pub enum SetupSource<'a> {
     Empty,
+    Existing,
     Collection(&'a str, ImportFormat),
+    AreaCollection(&'a str, ImportFormat, &'a str),
     Notes(&'a Path, &'a HashSet<PathBuf>),
 }
 
 pub struct Setup {
     pub board: String,
-    pub import: Option<ImportReport>,
-    pub adoption: Option<AdoptReport>,
+    pub imports: Vec<ImportReport>,
+    pub adoptions: Vec<AdoptReport>,
     pub columns: BTreeMap<String, usize>,
     manifest: Manifest,
+    manifest_path: PathBuf,
     contents: Vec<String>,
 }
 
@@ -40,11 +45,26 @@ pub struct Setup {
 #[serde(deny_unknown_fields)]
 struct Manifest {
     board_folder: PathBuf,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    extra_folders: Vec<PathBuf>,
     folders: Vec<PathBuf>,
     files: Vec<WrittenFile>,
     config_before: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    migrations: Vec<Migration>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     users_before: Option<String>,
+}
+
+const MIGRATED: &str = "MIGRATED TO TASKLODE";
+const MIGRATION_NOTICE: &str = "THIS FILE IS NO LONGER USED; add and change tasks with Tasklode";
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Migration {
+    path: PathBuf,
+    header: String,
+    before: String,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -56,61 +76,77 @@ struct WrittenFile {
 
 impl Setup {
     pub fn plan(root: &Path, folder: &Path, source: SetupSource<'_>) -> Result<Self, WriteError> {
-        if checked_path(root, Path::new(MANIFEST))?.exists() {
-            return Err(WriteError::Refused(
-                "a setup manifest already exists; use tasklode setup --undo to undo that setup"
-                    .into(),
-            ));
-        }
-        let target = checked_path(root, folder)?;
-        if target.exists() {
-            return Err(WriteError::Conflict(target));
-        }
+        Self::plan_many(
+            root,
+            &[(
+                &Self::board_name(
+                    folder
+                        .file_name()
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                        .as_ref(),
+                ),
+                folder,
+                &[source],
+            )],
+        )
+    }
+
+    pub fn plan_many(
+        root: &Path,
+        boards: &[(&str, &Path, &[SetupSource<'_>])],
+    ) -> Result<Self, WriteError> {
+        let &(first_id, first_folder, _) = boards
+            .first()
+            .ok_or_else(|| WriteError::Invalid("select a board".into()))?;
+        let manifest_path = setup_manifest(root, true)?;
         let config_path = checked_path(root, Path::new(CONFIG))?;
         let original = read_optional(&config_path)?
             .map(String::from_utf8)
             .transpose()
             .map_err(|error| settings_error(&config_path, &error))?;
-        let (board, mut text) = if let Some(text) = &original {
-            let config = Config::parse(root, text).map_err(WriteError::Invalid)?;
-            let id = (1..)
-                .map(|n| {
-                    if n == 1 {
-                        "setup".into()
-                    } else {
-                        format!("setup-{n}")
-                    }
-                })
-                .find(|id| !config.boards.iter().any(|board| board.id == *id))
-                .expect("board IDs are finite");
-            if config
-                .boards
+        validate_board_id(first_id)?;
+        let mut text = original.clone().map_or_else(
+            || {
+                initial_config(
+                    root,
+                    first_id,
+                    first_folder
+                        .to_str()
+                        .ok_or_else(|| WriteError::Invalid("board folder must be UTF-8".into()))?,
+                    "TL",
+                )
+            },
+            Ok,
+        )?;
+        let mut planned = Vec::new();
+        for (index, &(id, folder, sources)) in boards.iter().enumerate() {
+            let existing = sources
                 .iter()
-                .any(|board| board.resolved_path == target)
-            {
+                .any(|source| matches!(source, SetupSource::Existing));
+            let target = if existing && folder == Path::new(".") {
+                root.to_path_buf()
+            } else {
+                checked_path(root, folder)?
+            };
+            if (existing && !target.is_dir()) || (!existing && target.exists()) {
                 return Err(WriteError::Conflict(target));
             }
-            resolve_new_board_folder(root, &id, folder)?;
-            let mut yaml =
-                read_mapping(text).map_err(|error| settings_error(&config_path, &error))?;
-            let Some(Yaml::Sequence(boards)) = yaml.get_mut(&yaml_key("boards")) else {
-                return Err(WriteError::Invalid("expected a boards list".into()));
-            };
-            boards.push(board_entry(&id, folder)?);
-            let updated = replace_node(
-                &config_path,
-                text,
-                "boards",
-                Yaml::Sequence(std::mem::take(boards)),
-            )?;
-            drop(yaml);
-            (id, updated)
-        } else {
-            let name = folder
-                .to_str()
-                .ok_or_else(|| WriteError::Invalid("board folder must be UTF-8".into()))?;
-            ("main".into(), initial_config(root, name, "TL")?)
-        };
+            let config = Config::parse(root, &text).map_err(WriteError::Invalid)?;
+            if index != 0 || original.is_some() {
+                if config
+                    .boards
+                    .iter()
+                    .any(|board| board.resolved_path == target)
+                {
+                    return Err(WriteError::Conflict(target));
+                }
+                available_id(&config, id)?;
+                resolve_new_board_folder(root, id, folder)?;
+                text = append_board(&config_path, &text, id, folder)?;
+            }
+            planned.push((id, folder, sources));
+        }
         let mut config = Config::parse(root, &text).map_err(WriteError::Invalid)?;
 
         if original.is_none() {
@@ -118,7 +154,9 @@ impl Setup {
             text = replace_node(&config_path, &text, "statuses", colored_statuses(ids))?;
         }
 
-        if let Some(review) = config.statuses.iter().find(|status| status.is_review()) {
+        if original.is_none()
+            && let Some(review) = config.statuses.iter().find(|status| status.is_review())
+        {
             if config.agent_queue.columns.is_none() {
                 let columns = config
                     .statuses
@@ -152,55 +190,67 @@ impl Setup {
         }
 
         let mut files = Vec::new();
-        let mut import = None;
-        let mut adoption = None;
+        let mut imports = Vec::new();
+        let mut adoptions = Vec::new();
         let mut columns = BTreeMap::new();
-        match source {
-            SetupSource::Empty => {}
-            SetupSource::Collection(source, format) => {
-                let (report, tasks) = config.preview_import(root, &board, source, format, None)?;
-                text = config.import_areas(&config_path, &text, &report.areas)?;
-                let (mut highest, _) = config.task_numbers(root);
-                for (_, task) in tasks {
-                    highest = next_after(highest)?;
-                    let id = format!("{}-{highest}", config.id_prefix);
-                    let (title, text) = config.render_imported_task(root, &task, &id)?;
-                    let path = folder.join(format!("{id}-{}.md", slug(title, "task")));
-                    files.push((path, text));
+        let (mut highest, _) = config.task_numbers(root);
+        for (board, folder, sources) in &planned {
+            for &entry in *sources {
+                match entry {
+                    SetupSource::Empty | SetupSource::Existing => {}
+                    SetupSource::Collection(source, format)
+                    | SetupSource::AreaCollection(source, format, _) => {
+                        let area = match entry {
+                            SetupSource::AreaCollection(_, _, area) => Some(area),
+                            _ => None,
+                        };
+                        let (report, tasks) =
+                            config.preview_import(root, board, source, format, None, area)?;
+                        text = config.import_areas(&config_path, &text, &report.areas)?;
+                        for (_, task) in tasks {
+                            highest = next_after(highest)?;
+                            let id = format!("{}-{highest}", config.id_prefix);
+                            let (title, text) = config.render_imported_task(root, &task, &id)?;
+                            let path = folder.join(format!("{id}-{}.md", slug(title, "task")));
+                            files.push((path, text));
+                        }
+                        for (column, count) in &report.columns {
+                            *columns.entry(column.clone()).or_default() += count;
+                        }
+                        imports.push(report);
+                    }
+                    SetupSource::Notes(source, selected) => {
+                        let source_path = if source == Path::new(".") {
+                            root.to_path_buf()
+                        } else {
+                            checked_path(root, source)?
+                        };
+                        if config
+                            .boards
+                            .iter()
+                            .any(|board| board.resolved_path == source_path)
+                        {
+                            return Err(WriteError::Invalid(
+                                "the notes folder already belongs to a board".into(),
+                            ));
+                        }
+                        adoptions.push(config.adopt_notes(
+                            root,
+                            source,
+                            None,
+                            true,
+                            Some(selected),
+                            |path, _, text| {
+                                let card = config
+                                    .card(String::new(), text)
+                                    .map_err(WriteError::Invalid)?;
+                                *columns.entry(card.status).or_default() += 1;
+                                files.push((folder.join(path.file_name().unwrap()), text.into()));
+                                Ok(())
+                            },
+                        )?);
+                    }
                 }
-                columns.clone_from(&report.columns);
-                import = Some(report);
-            }
-            SetupSource::Notes(source, selected) => {
-                let source_path = if source == Path::new(".") {
-                    root.to_path_buf()
-                } else {
-                    checked_path(root, source)?
-                };
-                if config
-                    .boards
-                    .iter()
-                    .any(|board| board.resolved_path == source_path)
-                {
-                    return Err(WriteError::Invalid(
-                        "the notes folder already belongs to a board".into(),
-                    ));
-                }
-                adoption = Some(config.adopt_notes(
-                    root,
-                    source,
-                    None,
-                    true,
-                    Some(selected),
-                    |path, _, text| {
-                        let card = config
-                            .card(String::new(), text)
-                            .map_err(WriteError::Invalid)?;
-                        *columns.entry(card.status).or_default() += 1;
-                        files.push((folder.join(path.file_name().unwrap()), text.into()));
-                        Ok(())
-                    },
-                )?);
             }
         }
         if original.is_none() && !checked_path(root, Path::new(USERS))?.exists() {
@@ -209,9 +259,12 @@ impl Setup {
         files.push((CONFIG.into(), text));
 
         let mut folders = Vec::new();
-        for path in [Path::new(META), folder] {
+        for path in
+            std::iter::once(Path::new(META)).chain(planned.iter().map(|(_, folder, _)| *folder))
+        {
             for ancestor in path.ancestors().filter(|path| !path.as_os_str().is_empty()) {
-                if !checked_path(root, ancestor)?.exists()
+                if ancestor != Path::new(".")
+                    && !checked_path(root, ancestor)?.exists()
                     && !folders.iter().any(|dir| dir == ancestor)
                 {
                     folders.push(ancestor.to_path_buf());
@@ -232,21 +285,92 @@ impl Setup {
             })
             .unzip();
         let manifest = Manifest {
-            board_folder: folder.into(),
+            board_folder: first_folder.into(),
+            extra_folders: planned
+                .iter()
+                .skip(1)
+                .map(|(_, folder, _)| (*folder).into())
+                .collect(),
             folders,
             files,
             config_before: original,
+            migrations: Vec::new(),
             users_before: None,
         };
         manifest.validate()?;
         Ok(Self {
-            board,
-            import,
-            adoption,
+            board: first_id.into(),
+            imports,
+            adoptions,
             columns,
             manifest,
+            manifest_path,
             contents,
         })
+    }
+
+    pub fn is_migrated(source: &str) -> bool {
+        source
+            .trim_start_matches('\u{feff}')
+            .lines()
+            .next()
+            .is_some_and(|line| {
+                line.starts_with("# MIGRATED TO TASKLODE:")
+                    || line.starts_with("<!-- MIGRATED TO TASKLODE:")
+            })
+    }
+
+    pub fn mark_migrated(
+        &mut self,
+        path: &Path,
+        original: &str,
+        format: ImportFormat,
+        folder: &Path,
+        count: usize,
+    ) -> Result<(), WriteError> {
+        if count == 0 || format == ImportFormat::Csv {
+            return Ok(());
+        }
+        if Self::is_migrated(original) {
+            return Err(WriteError::Refused(
+                "the source is already marked as migrated".into(),
+            ));
+        }
+        let eol = if original
+            .lines()
+            .next()
+            .is_some_and(|line| original.as_bytes().get(line.len()) == Some(&b'\r'))
+        {
+            "\r\n"
+        } else {
+            "\n"
+        };
+        let mut displayed = String::new();
+        for ch in folder.to_string_lossy().chars() {
+            if ch.is_control() {
+                displayed.extend(ch.escape_default());
+            } else {
+                displayed.push(ch);
+            }
+        }
+        let summary = format!(
+            "{MIGRATED}: {} | {count} TASKS | FOLDER: {displayed}",
+            today()
+        );
+        let header = if format == ImportFormat::Gfm {
+            format!(
+                "<!-- {}{eol}{MIGRATION_NOTICE}{eol}-->{eol}{eol}",
+                summary.replace("--", "&#45;&#45;")
+            )
+        } else {
+            format!("# {summary}{eol}# {MIGRATION_NOTICE}{eol}")
+        };
+        self.manifest.migrations.push(Migration {
+            path: path.into(),
+            header,
+            before: version(original.as_bytes()),
+        });
+        self.manifest.validate()
     }
 
     pub fn with_users(mut self, root: &Path, users: &[NewUser]) -> Result<Self, WriteError> {
@@ -278,20 +402,52 @@ impl Setup {
         Ok(self)
     }
 
+    pub fn is_task_file(text: &str) -> bool {
+        let Ok(file) = crate::TaskFile::parse(text) else {
+            return false;
+        };
+        let Ok(yaml) = read_mapping(file.frontmatter()) else {
+            return false;
+        };
+        yaml.get(&yaml_key("type"))
+            .and_then(crate::board::scalar)
+            .as_deref()
+            == Some("task")
+            && yaml
+                .get(&yaml_key("id"))
+                .and_then(crate::board::scalar)
+                .is_some_and(|id| !id.trim().is_empty())
+    }
+
+    pub fn board_name(source_name: &str) -> String {
+        let name = slug(source_name, "todo");
+        let reserved = matches!(name.as_str(), "con" | "prn" | "aux" | "nul")
+            || matches!(
+                name.as_bytes(),
+                [b'c', b'o', b'm', b'1'..=b'9'] | [b'l', b'p', b't', b'1'..=b'9']
+            );
+        if cfg!(windows) && reserved {
+            return format!("{name}-board");
+        }
+        name
+    }
+
     pub fn suggested_user_id(name: &str, email: &str) -> String {
         let local = email.split_once('@').map_or("", |(local, _)| local);
         format!("@{}", slug(name, &slug(local, "member")))
     }
 
     pub fn apply(self, root: &Path) -> Result<(), WriteError> {
-        let manifest_path = checked_path(root, Path::new(MANIFEST))?;
+        let manifest_path = checked_path(root, &self.manifest_path)?;
         let json = serde_json::to_string_pretty(&self.manifest)
             .map_err(|error| settings_error(&manifest_path, &error))?;
         let mut applied = Manifest {
             board_folder: self.manifest.board_folder.clone(),
+            extra_folders: self.manifest.extra_folders.clone(),
             folders: Vec::new(),
             files: Vec::new(),
             config_before: self.manifest.config_before.clone(),
+            migrations: Vec::new(),
             users_before: self.manifest.users_before.clone(),
         };
         let metadata = root.join(META);
@@ -333,10 +489,23 @@ impl Setup {
                 fs::create_dir(&target).map_err(|error| settings_error(&target, &error))?;
                 applied.folders.push(folder);
             }
+            let mut migrations = self.manifest.migrations.into_iter();
             for (file, content) in self.manifest.files.into_iter().zip(&self.contents) {
                 let path = checked_path(root, &file.path)?;
                 if file.path == Path::new(CONFIG) {
-                    check_new_ids(root, content, &self.manifest.board_folder)?;
+                    check_new_ids(root, content, &applied)?;
+                    for migration in migrations.by_ref() {
+                        let path = checked_path(root, &migration.path)?;
+                        let original = fs::read_to_string(&path)
+                            .map_err(|error| settings_error(&path, &error))?;
+                        if version(original.as_bytes()) != migration.before {
+                            return Err(WriteError::Conflict(path));
+                        }
+                        let (bom, body) = split_bom(&original);
+                        let marked = format!("{bom}{}{body}", migration.header);
+                        write_settings_file(&path, Some(&original), &marked)?;
+                        applied.migrations.push(migration);
+                    }
                 }
                 let before = applied.before(&file.path);
                 write_settings_file(&path, before, content)?;
@@ -356,7 +525,7 @@ impl Setup {
     }
 
     pub fn undo(root: &Path, force: bool) -> Result<(), WriteError> {
-        let path = checked_path(root, Path::new(MANIFEST))?;
+        let path = checked_path(root, &setup_manifest(root, false)?)?;
         let mut file = OpenOptions::new()
             .read(true)
             .write(true)
@@ -370,6 +539,43 @@ impl Setup {
             serde_json::from_str(&json).map_err(|error| settings_error(&path, &error))?;
         manifest.validate()?;
         manifest.remove(root, force, &path)
+    }
+}
+
+fn split_bom(text: &str) -> (&str, &str) {
+    text.strip_prefix('\u{feff}')
+        .map_or(("", text), |body| ("\u{feff}", body))
+}
+
+fn setup_manifest(root: &Path, next: bool) -> Result<PathBuf, WriteError> {
+    let dir = checked_path(root, Path::new(META))?;
+    let mut latest = 0u64;
+    match fs::read_dir(&dir) {
+        Ok(entries) => {
+            for entry in entries {
+                let entry = entry.map_err(|error| settings_error(&dir, &error))?;
+                let name = entry.file_name();
+                let number = name.to_str().and_then(|name| {
+                    if name == "setup-manifest.json" {
+                        return Some(1);
+                    }
+                    let number = name
+                        .strip_prefix("setup-manifest-")?
+                        .strip_suffix(".json")?;
+                    let parsed = number.parse::<u64>().ok()?;
+                    (parsed >= 2 && number == parsed.to_string()).then_some(parsed)
+                });
+                latest = latest.max(number.unwrap_or_default());
+            }
+        }
+        Err(error) if error.kind() == ErrorKind::NotFound => {}
+        Err(error) => return Err(settings_error(&dir, &error)),
+    }
+    let number = if next { next_after(latest)? } else { latest };
+    match number {
+        0 => Err(WriteError::NotFound("no setup to undo".into())),
+        1 => Ok(MANIFEST.into()),
+        _ => Ok(Path::new(META).join(format!("setup-manifest-{number}.json"))),
     }
 }
 
@@ -398,14 +604,18 @@ fn colored_statuses<'a>(ids: impl Iterator<Item = &'a str>) -> Yaml<'a> {
     )
 }
 
-fn check_new_ids(root: &Path, config: &str, folder: &Path) -> Result<(), WriteError> {
+fn check_new_ids(root: &Path, config: &str, manifest: &Manifest) -> Result<(), WriteError> {
     let config = Config::parse(root, config).map_err(WriteError::Invalid)?;
     let (_, ids) = config.task_numbers(root);
     let mut seen = HashMap::new();
     // shortcut: recheck before publishing the new board, use a repository-wide lock if task
     // writers need to coordinate ID allocation across processes.
     for (id, path) in &ids {
-        let new = Path::new(path).parent() == Some(folder);
+        let new = manifest.boards().any(|folder| {
+            Path::new(path).parent().is_some_and(|parent| {
+                parent == folder || (parent.as_os_str().is_empty() && folder == Path::new("."))
+            })
+        });
         if seen.insert(id, new).is_some_and(|previous| previous || new) {
             return Err(WriteError::Refused(format!(
                 "task ID {id} is already in use; rerun setup to allocate new IDs"
@@ -416,6 +626,11 @@ fn check_new_ids(root: &Path, config: &str, folder: &Path) -> Result<(), WriteEr
 }
 
 impl Manifest {
+    fn boards(&self) -> impl Iterator<Item = &Path> {
+        std::iter::once(self.board_folder.as_path())
+            .chain(self.extra_folders.iter().map(PathBuf::as_path))
+    }
+
     fn before(&self, path: &Path) -> Option<&str> {
         if path == Path::new(CONFIG) {
             self.config_before.as_deref()
@@ -428,20 +643,30 @@ impl Manifest {
 
     fn validate(&self) -> Result<(), WriteError> {
         let mut seen = HashSet::new();
-        if !safe_relative(&self.board_folder)
-            || self.board_folder == Path::new(META)
+        if self
+            .boards()
+            .any(|path| (path != Path::new(".") && !safe_relative(path)) || path == Path::new(META))
             || self.folders.iter().any(|path| {
                 !safe_relative(path)
                     || !seen.insert(path)
-                    || (path != Path::new(META) && !self.board_folder.starts_with(path))
+                    || (path != Path::new(META)
+                        && !self.boards().any(|board| board.starts_with(path)))
             })
             || self.files.iter().any(|file| {
                 !safe_relative(&file.path)
                     || !seen.insert(&file.path)
                     || !(file.path == Path::new(CONFIG)
                         || file.path == Path::new(USERS)
-                        || file.path.parent() == Some(&self.board_folder)
+                        || self.boards().any(|board| file.path.parent() == Some(board))
                             && file.path.extension().is_some_and(|ext| ext == "md"))
+            })
+            || self.migrations.iter().any(|migration| {
+                !safe_relative(&migration.path)
+                    || migration.path.starts_with(META)
+                    || migration.path.starts_with(".git")
+                    || !seen.insert(&migration.path)
+                    || !Setup::is_migrated(&migration.header)
+                    || !migration.header.ends_with('\n')
             })
             || !self.files.iter().any(|file| file.path == Path::new(CONFIG))
         {
@@ -473,6 +698,27 @@ impl Manifest {
             }
             changes.push((file, current, before));
         }
+        let mut sources = Vec::new();
+        for migration in &self.migrations {
+            let path = checked_path(root, &migration.path)?;
+            let current =
+                fs::read_to_string(&path).map_err(|error| settings_error(&path, &error))?;
+            if version(current.as_bytes()) == migration.before {
+                continue;
+            }
+            let (bom, body) = split_bom(&current);
+            let restored = body
+                .strip_prefix(&migration.header)
+                .map(|body| format!("{bom}{body}"))
+                .ok_or_else(|| {
+                    WriteError::Refused(format!(
+                        "the migration header in {} has changed",
+                        path.display()
+                    ))
+                })?;
+            sources.push((path, current, restored));
+        }
+
         for folder in &self.folders {
             let path = checked_path(root, folder)?;
             if path.exists() && !path.is_dir() {
@@ -480,6 +726,9 @@ impl Manifest {
             }
         }
 
+        for (path, current, restored) in sources {
+            write_settings_file(&path, Some(&current), &restored)?;
+        }
         for (file, current, before) in changes {
             let path = checked_path(root, &file.path)?;
             if let Some(before) = before {
@@ -595,40 +844,14 @@ mod tests {
 
     #[test]
     fn setup_writes_queue_defaults_when_review_exists() {
-        for statuses in [
-            None,
-            Some("[backlog, todo, done]"),
-            Some("[backlog, todo, review, done]"),
-        ] {
-            let root = Dir::new();
-            if let Some(statuses) = statuses {
-                Config::init(&root.0, "existing", "TL").unwrap();
-                let path = root.0.join(CONFIG);
-                let before = fs::read_to_string(&path).unwrap();
-                fs::write(
-                    &path,
-                    before.replace("[todo, in-progress, review, done]", statuses),
-                )
-                .unwrap();
-            }
-            Setup::plan(&root.0, Path::new("tasks"), SetupSource::Empty)
-                .unwrap()
-                .apply(&root.0)
-                .unwrap();
-            let config = Config::load(&root.0).unwrap();
-            let expected = match statuses {
-                None => Some(vec!["todo".into()]),
-                Some(statuses) if statuses.contains("review") => {
-                    Some(vec!["backlog".into(), "todo".into()])
-                }
-                _ => None,
-            };
-            assert_eq!(
-                config.agent_queue.status.as_deref(),
-                expected.as_ref().map(|_| "review")
-            );
-            assert_eq!(config.agent_queue.columns, expected);
-        }
+        let root = Dir::new();
+        Setup::plan(&root.0, Path::new("tasks"), SetupSource::Empty)
+            .unwrap()
+            .apply(&root.0)
+            .unwrap();
+        let config = Config::load(&root.0).unwrap();
+        assert_eq!(config.agent_queue.status.as_deref(), Some("review"));
+        assert_eq!(config.agent_queue.columns, Some(vec!["todo".into()]));
     }
 
     #[test]

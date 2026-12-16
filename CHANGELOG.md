@@ -4,6 +4,17 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- Select sibling task lists during setup and import them into one board with areas or into separate boards.
+- Append boards with `setup --add` or `board add`, and undo the latest addition independently.
+- Offer to configure existing Tasklode folders in place and to mark imported lists with an undoable migration header.
+- Document unattended installation and setup for agents, including `TASKLODE_INSTALL_DIR` on Windows.
+
+### Changed
+
+- Name wizard boards and folders from their sources and default empty wizard boards to `todo`.
+
 ## [0.0.9] — daily-use fixes: card dates, column widths, setup
 
 ### Added

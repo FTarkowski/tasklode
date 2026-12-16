@@ -3,6 +3,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
+use tasklode_core::Config;
 
 use serde_json::{Value, json};
 
@@ -1950,7 +1951,7 @@ fn bare_setup_without_a_terminal_lists_only_the_top_five_and_writes_nothing() {
     .unwrap();
     let yaml = "- title: Plant bulbs\n";
     for i in 0..6 {
-        fs::write(repo.0.join(format!("docs/tasks-{i}.yml")), yaml).unwrap();
+        fs::write(repo.0.join(format!("docs/tasks{i}.yml")), yaml).unwrap();
     }
     for path in [
         "private.yml",
@@ -1963,7 +1964,7 @@ fn bare_setup_without_a_terminal_lists_only_the_top_five_and_writes_nothing() {
         fs::write(repo.0.join(path), yaml.repeat(50)).unwrap();
     }
     fs::write(repo.0.join("docs/tasks-wanted-draft.yml"), yaml.repeat(20)).unwrap();
-    fs::write(repo.0.join("docs/.gitignore"), "tasks-[5].yml\n").unwrap();
+    fs::write(repo.0.join("docs/.gitignore"), "tasks[5].yml\n").unwrap();
     let out = repo.run(&["--no-open"]);
     assert_eq!(out.status.code(), Some(1));
     let text = String::from_utf8(out.stdout).unwrap();
@@ -1976,7 +1977,7 @@ fn bare_setup_without_a_terminal_lists_only_the_top_five_and_writes_nothing() {
         "target",
         "dist",
         "vendor",
-        "tasks-5.yml",
+        "tasks5.yml",
     ] {
         assert!(!text.contains(hidden), "{text}");
     }
@@ -1986,16 +1987,18 @@ fn bare_setup_without_a_terminal_lists_only_the_top_five_and_writes_nothing() {
     assert!(!repo.0.join(".tasklode").exists());
 }
 
-fn run_wizard(repo: &Repo, board: &str) -> String {
+fn run_wizard(repo: &Repo, board: &str, extra: &[&str]) -> String {
     use std::io::{BufRead, BufReader};
     use std::net::TcpListener;
     use std::sync::mpsc;
     use std::time::Duration;
 
+    let mut args = vec!["setup", "--yes", "--no-open"];
+    args.extend_from_slice(extra);
     // The setup writes precede serving, so they can be exercised even where bind is forbidden.
     if let Err(error) = TcpListener::bind(("127.0.0.1", 0)) {
         assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
-        let out = repo.run(&["setup", "--yes", "--no-open"]);
+        let out = repo.run(&args);
         assert_eq!(out.status.code(), Some(1));
         assert_eq!(
             String::from_utf8_lossy(&out.stderr).trim(),
@@ -2005,7 +2008,7 @@ fn run_wizard(repo: &Repo, board: &str) -> String {
     }
 
     let mut child = repo
-        .command(&["setup", "--yes", "--no-open"])
+        .command(&args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .spawn()
@@ -2057,7 +2060,7 @@ fn wizard_imports_thirty_yaml_tasks_and_undo_only_removes_generated_files() {
         ));
     }
     fs::write(&source, &yaml).unwrap();
-    let output = run_wizard(&repo, "main");
+    let output = run_wizard(&repo, "todo", &["--no-mark-migrated"]);
     assert!(output.contains("30 entries (YAML)"));
     assert!(!output.contains("Add people and agents"));
     assert_eq!(
@@ -2118,10 +2121,10 @@ fn wizard_previews_adopted_copies_and_restores_existing_config_exactly() {
     let original = "---\r\ncustom: [early, late] # preserve\r\n---\r\n# Mulch spring flowers\r\n\r\nKeep some dry leaves.  ";
     fs::write(&source, original).unwrap();
 
-    let preview = run_wizard(&repo, "setup");
+    let preview = run_wizard(&repo, "notes-tasklode", &["--add"]);
     assert!(preview.contains("spring.md: would add"));
     assert_eq!(fs::read(&source).unwrap(), original.as_bytes());
-    let card = repo.json(&["show", "1", "--board", "setup"]);
+    let card = repo.json(&["show", "1", "--board", "notes-tasklode"]);
     assert_eq!(
         card["body"],
         "# Mulch spring flowers\r\n\r\nKeep some dry leaves.  "
@@ -2140,6 +2143,252 @@ fn wizard_previews_adopted_copies_and_restores_existing_config_exactly() {
     assert_eq!(fs::read(&source).unwrap(), original.as_bytes());
     assert!(!repo.0.join("notes-tasklode/spring.md").exists());
     assert_eq!(fs::read_to_string(extra).unwrap(), "After setup.");
+}
+
+#[test]
+fn setup_finds_deep_families_and_ranks_agent_folders_last() {
+    let repo = Repo::empty();
+    let deep = "docs/garden/plans/spring/weekly";
+    fs::create_dir_all(repo.0.join(deep)).unwrap();
+    let names = [
+        "TODO.yml",
+        "TODO-www.yml",
+        "TODO-quark.yml",
+        "tasks-other.yml",
+        "tasks4.yml",
+        "tasks5.yml",
+    ];
+    for name in names {
+        fs::write(repo.0.join(deep).join(name), "- title: Plant mint\n").unwrap();
+    }
+    for dir in [".claude", ".codex", ".github/agents"] {
+        fs::create_dir_all(repo.0.join(dir)).unwrap();
+        fs::write(
+            repo.0.join(dir).join("TODO.yml"),
+            "- title: Plant mint\n".repeat(75),
+        )
+        .unwrap();
+    }
+    fs::write(repo.0.join(deep).join(".gitignore"), "/TODO-ignore.yml\n").unwrap();
+    fs::write(
+        repo.0.join(deep).join("TODO-ignore.yml"),
+        "- title: Store seed\n",
+    )
+    .unwrap();
+    let preview = repo.run(&["setup", "--no-serve"]);
+    assert!(!preview.status.success());
+    let preview = String::from_utf8(preview.stdout).unwrap();
+    for file in &names[..3] {
+        assert!(preview.contains(&format!("{deep}/{file}")), "{preview}");
+    }
+    assert!(preview.contains("Sibling task lists: "));
+    for path in [".claude/", ".codex/", ".github/agents/", "TODO-ignore.yml"] {
+        assert!(!preview.contains(path), "{preview}");
+    }
+}
+
+#[test]
+fn setup_configures_one_board_with_areas_or_separate_boards_with_source_names() {
+    for layout in ["one", "separate"] {
+        let repo = Repo::empty();
+        for (path, title) in [
+            ("TODO.yml", "Pack seeds"),
+            ("TODO-www.yml", "Label seeds"),
+            ("TODO-quark.yml", "Count seeds"),
+        ] {
+            fs::write(repo.0.join(path), format!("- title: {title}\n")).unwrap();
+        }
+        repo.text(&[
+            "setup",
+            "--yes",
+            "--no-serve",
+            "--no-mark-migrated",
+            "--boards",
+            layout,
+            "--source",
+            "TODO.yml",
+            "--source",
+            "TODO-www.yml",
+            "--source",
+            "TODO-quark.yml",
+        ]);
+        let config = Config::load(&repo.0).unwrap();
+        let boards: Vec<_> = config
+            .boards
+            .iter()
+            .map(|board| (board.id.as_str(), board.path.to_str().unwrap()))
+            .collect();
+        if layout == "one" {
+            assert_eq!(boards, [("todo", "todo")]);
+            let rows = repo.json(&["list"]);
+            for (id, area) in [("TL-1", "todo"), ("TL-2", "www"), ("TL-3", "quark")] {
+                assert!(
+                    rows.as_array()
+                        .unwrap()
+                        .iter()
+                        .any(|row| row["id"] == id && row["area"] == area),
+                    "{rows}"
+                );
+            }
+        } else {
+            assert_eq!(
+                boards,
+                [
+                    ("todo", "todo"),
+                    ("todo-www", "todo-www"),
+                    ("todo-quark", "todo-quark")
+                ]
+            );
+            assert_eq!(repo.json(&["list", "--board", "todo-www"])[0]["id"], "TL-2");
+        }
+        repo.text(&["setup", "--undo"]);
+        assert!(!repo.0.join("todo").exists());
+    }
+}
+
+#[test]
+fn setup_add_and_board_add_undo_leave_earlier_boards_in_place() {
+    let repo = Repo::empty();
+    repo.text(&["setup", "--yes", "--empty", "--no-serve"]);
+    let config = repo.0.join(".tasklode/config.yml");
+    let before = fs::read_to_string(&config)
+        .unwrap()
+        .replace("- id: todo", "- id: todo # Keep board ID comment")
+        .replace(
+            "path: \".tasklode/boards/todo\"",
+            "path: \".tasklode/boards/todo\" # Keep board folder comment",
+        );
+    assert!(before.contains("# Keep board folder comment"));
+    fs::write(&config, &before).unwrap();
+    let before = before.into_bytes();
+    assert!(repo.0.join(".tasklode/boards/todo").exists());
+    assert_eq!(Config::load(&repo.0).unwrap().boards[0].id, "todo");
+    fs::write(repo.0.join("TODO-www.yml"), "- title: Plant mint\n").unwrap();
+    repo.text(&[
+        "setup",
+        "--add",
+        "--yes",
+        "--source",
+        "TODO-www.yml",
+        "--no-mark-migrated",
+        "--no-serve",
+    ]);
+    let added = fs::read(&config).unwrap();
+    assert!(String::from_utf8_lossy(&added).contains("# Keep board folder comment"));
+    repo.text(&[
+        "board",
+        "add",
+        "seeds",
+        "--folder",
+        "seeds",
+        "--import",
+        "TODO-www.yml",
+        "--format",
+        "yaml",
+    ]);
+    assert_eq!(
+        Config::load(&repo.0)
+            .unwrap()
+            .boards
+            .iter()
+            .map(|board| board.id.as_str())
+            .collect::<Vec<_>>(),
+        ["todo", "todo-www", "seeds"]
+    );
+    assert_eq!(repo.json(&["list", "--board", "seeds"])[0]["id"], "TL-2");
+    repo.text(&["setup", "--undo"]);
+    assert_eq!(fs::read(&config).unwrap(), added);
+    assert!(!repo.0.join("seeds").exists());
+    repo.text(&["setup", "--undo"]);
+    assert_eq!(fs::read(&config).unwrap(), before);
+    assert!(!repo.0.join("todo-www").exists());
+    assert!(repo.0.join(".tasklode/boards/todo").exists());
+}
+
+#[test]
+fn setup_recognizes_existing_folders_and_keeps_original_task_bytes() {
+    for (folder, explicit) in [
+        ("garden/tasks", false),
+        (".tasklode/boards/garden", false),
+        (".tasklode/boards/ignored", true),
+        (".", true),
+    ] {
+        let repo = Repo::empty();
+        fs::create_dir_all(repo.0.join(folder)).unwrap();
+        let path = repo.0.join(folder).join("plan.md");
+        let before = "---\r\ntype: task\r\nid: SEED-42\r\ntitle: Label seeds\r\ntask_status: todo\r\ncreated: 2026-01-01\r\ncustom: yes # keep\r\n---\r\nKeep these bytes.  ";
+        fs::write(&path, before).unwrap();
+        fs::write(repo.0.join("TODO.yml"), "- title: Plant mint\n").unwrap();
+        let mut args = vec!["setup", "--yes", "--no-serve"];
+        if explicit {
+            args.extend(["--existing-folder", folder]);
+        }
+        assert!(repo.text(&args).contains("Use the existing folder"));
+        assert_eq!(repo.json(&["list"])[0]["id"], "SEED-42");
+        assert_eq!(fs::read(&path).unwrap(), before.as_bytes());
+        repo.text(&["setup", "--undo"]);
+        assert_eq!(fs::read(&path).unwrap(), before.as_bytes());
+    }
+}
+
+#[test]
+fn setup_migration_headers_round_trip_yaml_and_markdown() {
+    use tasklode_core::ImportFormat;
+    for (path, original, format) in [
+        (
+            "TODO.yml",
+            "\u{feff}items:\r\n  - title: Store seeds  \r\n",
+            ImportFormat::Yaml,
+        ),
+        ("TODO.md", "- [ ] Label seed tray  \n", ImportFormat::Gfm),
+        ("todo.txt", "x Plant mint +garden\n", ImportFormat::TodoTxt),
+    ] {
+        let repo = Repo::empty();
+        fs::write(repo.0.join(path), original).unwrap();
+        repo.text(&["setup", "--yes", "--no-serve", "--source", path]);
+        let marked = fs::read_to_string(repo.0.join(path)).unwrap();
+        assert!(marked.contains("MIGRATED TO TASKLODE: "));
+        assert!(marked.contains("1 TASKS | FOLDER: todo"));
+        assert!(marked.contains("THIS FILE IS NO LONGER USED; add and change tasks with Tasklode"));
+        assert!(marked.ends_with(original.trim_start_matches('\u{feff}')));
+        assert_eq!(
+            marked.starts_with('\u{feff}'),
+            original.starts_with('\u{feff}')
+        );
+        assert_eq!(format.entries(&marked), 1);
+        repo.text(&["setup", "--undo"]);
+        assert_eq!(fs::read(repo.0.join(path)).unwrap(), original.as_bytes());
+    }
+}
+
+#[test]
+fn setup_undo_preserves_source_edits_and_csv_has_no_header() {
+    let repo = Repo::empty();
+    let yaml_path = repo.0.join("TODO.yml");
+    let csv_path = repo.0.join("TODO-www.csv");
+    let yaml = "- title: Plant mint\n";
+    let csv = "title\nLabel seeds\n";
+    fs::write(&yaml_path, yaml).unwrap();
+    fs::write(&csv_path, csv).unwrap();
+    repo.text(&[
+        "setup",
+        "--yes",
+        "--no-serve",
+        "--mark-migrated",
+        "--source",
+        "TODO.yml",
+        "--source",
+        "TODO-www.csv",
+    ]);
+    assert_eq!(fs::read_to_string(&csv_path).unwrap(), csv);
+    let revised = "- title: Plant thyme\n";
+    let marked = fs::read_to_string(&yaml_path)
+        .unwrap()
+        .replace(yaml, revised);
+    fs::write(&yaml_path, marked).unwrap();
+    repo.text(&["setup", "--undo"]);
+    assert_eq!(fs::read_to_string(yaml_path).unwrap(), revised);
+    assert_eq!(fs::read_to_string(csv_path).unwrap(), csv);
 }
 
 #[test]

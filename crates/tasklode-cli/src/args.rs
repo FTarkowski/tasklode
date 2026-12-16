@@ -32,20 +32,59 @@ pub struct Cli {
     pub command: Option<Command>,
 }
 
+#[derive(Clone, Copy, clap::ValueEnum)]
+pub enum BoardLayout {
+    One,
+    Separate,
+}
+
+#[derive(Args, Default)]
+pub struct SetupArgs {
+    /// Accept setup without prompting
+    #[arg(long, conflicts_with = "undo")]
+    pub yes: bool,
+    /// Source file or notes folder (repeatable)
+    #[arg(long, conflicts_with_all = ["undo", "empty"])]
+    pub source: Vec<PathBuf>,
+    /// Group selected task lists into one board or create separate boards
+    #[arg(long, conflicts_with = "undo")]
+    pub boards: Option<BoardLayout>,
+    /// Use a folder of existing Tasklode files in place
+    #[arg(long, conflicts_with_all = ["undo", "add", "source", "empty"])]
+    pub existing_folder: Option<PathBuf>,
+    /// Create an empty board
+    #[arg(long, conflicts_with = "undo")]
+    pub empty: bool,
+    /// Set up without starting the board server
+    #[arg(long, conflicts_with = "undo")]
+    pub no_serve: bool,
+    /// Register a person ID (repeatable)
+    #[arg(long, conflicts_with = "undo")]
+    pub person: Vec<String>,
+    /// Register an agent ID (repeatable)
+    #[arg(long, conflicts_with = "undo")]
+    pub agent: Vec<String>,
+    /// Mark imported source files as migrated
+    #[arg(long, conflicts_with_all = ["undo", "no_mark_migrated"])]
+    pub mark_migrated: bool,
+    /// Leave imported source files unchanged
+    #[arg(long, conflicts_with = "undo")]
+    pub no_mark_migrated: bool,
+    /// Append boards to an existing configuration
+    #[arg(long, conflicts_with = "undo")]
+    pub add: bool,
+    /// Undo the last setup in this repository
+    #[arg(long)]
+    pub undo: bool,
+    /// Undo even if setup files changed in the meantime
+    #[arg(long, requires = "undo")]
+    pub force: bool,
+}
+
 #[derive(Subcommand)]
 pub enum Command {
     /// Find a task list and set up a board
-    Setup {
-        /// Select the highest-ranked source and accept the defaults
-        #[arg(long, conflicts_with = "undo")]
-        yes: bool,
-        /// Undo the last setup in this repository
-        #[arg(long)]
-        undo: bool,
-        /// Undo even if setup files changed in the meantime
-        #[arg(long, requires = "undo")]
-        force: bool,
-    },
+    Setup(SetupArgs),
     /// Set up a board in an existing repository
     #[command(after_help = "Example: tasklode init --board notes --prefix TL")]
     Init {
@@ -149,6 +188,9 @@ pub enum Command {
     /// Edit repository-wide board settings in config.yml
     #[command(subcommand)]
     Config(BoardConfig),
+    /// Manage boards in this repository
+    #[command(subcommand)]
+    Board(BoardCommand),
     /// Create a task
     #[command(after_help = "Example: tasklode new --title 'Check backups' --tag ops")]
     New(New),
@@ -262,6 +304,20 @@ pub enum Priority {
         name: String,
         #[arg(long)]
         clear: bool,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum BoardCommand {
+    /// Add a board, optionally importing a task list
+    Add {
+        id: String,
+        #[arg(long)]
+        folder: PathBuf,
+        #[arg(long, requires = "format")]
+        import: Option<PathBuf>,
+        #[arg(long, requires = "import", value_parser = ["gfm", "csv", "yaml", "todotxt"])]
+        format: Option<String>,
     },
 }
 

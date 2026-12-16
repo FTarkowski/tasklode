@@ -25,7 +25,8 @@ The [personal display and interaction preferences](task-format.md#8-preferencesi
 | Command | Options and behavior |
 |---|---|
 | `tasklode` | Start the local board server and launch a browser when `.tasklode/config.yml` exists. Start the setup wizard otherwise. |
-| `setup [--yes \| --undo [--force]]` | Preview a repository task list or notes folder, create a board, and serve it. See [First run](#first-run). |
+| `setup` | Find task sources and configure one or more boards. See [First run](#first-run) for all flags and undo. |
+| `board add ID --folder PATH [--import FILE --format F]` | Append one board to an existing configuration. Use a repository-relative folder and an explicit board ID. Optional import formats are `gfm`, `csv`, `yaml`, and `todotxt`. |
 | `init [--board FOLDER] [--prefix PREFIX]` | Run from the repository root or pass `--root`. Create `.tasklode/config.yml` with one board called `main` and an empty `.tasklode/users.yml` if missing. The folder defaults to `.tasklode/boards/main` and is created if needed. Existing notes and tasks stay in place. The prefix defaults to `TL`. An existing config causes exit 2. |
 | `adopt FOLDER [--dry-run] [--status S]` | Add missing task fields to Markdown files directly in a configured board folder. Preview the additions per file with `--dry-run`. Set the column for files missing a status with `--status S`. |
 | `import FILE --format gfm\|csv\|yaml\|todotxt [--dry-run] [--status S]` | Create one task per item on the selected board. Use `--dry-run` to preview counts, duplicates and unmapped items. See [Import a list](#import-a-list). |
@@ -83,13 +84,36 @@ A writable server repairs duplicate IDs at startup and after disk changes, even 
 
 ## First run
 
-Run `tasklode` or `tasklode setup` from the directory you want to configure. The wizard shows up to five candidates ranked by their names, contents, and most recent Git commit when available. It respects repository `.gitignore` rules and skips `.git`, `node_modules`, `target`, `dist`, and `vendor`. Choose a candidate, enter another path, or start with an empty board.
+Run `tasklode` or `tasklode setup` from the directory you want to configure. Discovery walks nested folders, respects repository `.gitignore` rules, and skips symbolic links and `.git`, `.tasklode`, `node_modules`, `target`, `dist`, and `vendor`. When the config is missing, discovery also checks `.tasklode/boards/` for existing Tasklode files and offers any existing task folder first. Other candidates are ranked by name, content, and recency. The wizard lists up to five ranked candidates plus siblings in their task-list families.
 
-For a collection file such as `docs/TODO.yml`, the wizard previews the task counts and areas, then writes one Markdown file per task to a new folder such as `docs/todo/`. If that name is taken, it proposes `docs/todo-tasklode/`. For a folder of notes, the wizard shows the adoption preview and writes the adopted copies into a new sibling folder. Source files stay byte-for-byte unchanged. In a repository with an existing config, explicit `setup` adds a new board.
+Enter comma-separated numbers to select several task lists. For example, `TODO.yml`, `TODO-www.yml`, and `TODO-quark.yml` can become one board with the areas `todo`, `www`, and `quark`, or three boards with IDs `todo`, `todo-www`, and `todo-quark`. The first source names a combined board. New folder names use lowercase safe characters. If a folder is taken, setup chooses a free suffix. Existing board IDs are kept. An empty wizard board starts at `.tasklode/boards/todo`.
 
-The wizard prints the URL after setup and runs the local server. It launches a browser when the input and output are attached to a terminal. To accept the highest-ranked candidate and the defaults with no prompts, run `tasklode setup --yes`. With no terminal and without `--yes`, setup prints the candidates and the command to continue, then exits with code 1.
+An existing Tasklode folder is configured in place. Its task files and IDs are kept. For ordinary Markdown notes, setup previews adoption and writes adopted copies to a new folder.
 
-Run `tasklode setup --undo` from the same directory or pass the same `--root`. Undo reads `.tasklode/setup-manifest.json`, removes the task files and empty folders created during setup, and restores the previous config or removes the new one. It refuses to discard edits to recorded files unless you pass `--force`. Files added since setup are left in place, along with any folders that still contain them.
+| Setup flag | Behavior |
+|---|---|
+| `--yes` | Accept without prompts. If a source is omitted, use the first candidate or create an empty board. |
+| `--source PATH` | Select a list or notes folder inside the repository. Repeat for several task lists. |
+| `--boards one\|separate` | Choose one board with areas (default) or one board per source. |
+| `--empty` | Create an empty board instead of using a source. |
+| `--existing-folder PATH` | Set up a folder of Tasklode files in place when the repository has no config. |
+| `--add` | Append boards to an existing `.tasklode/config.yml`. |
+| `--mark-migrated` / `--no-mark-migrated` | Set the migration-header choice. The default is yes. CSV stays unchanged because CSV has no standard comment syntax. |
+| `--person ID` / `--agent ID` | Register members during setup. Both flags can be repeated. With `--yes`, setup skips registration unless IDs are provided. |
+| `--no-serve` | Finish after writing setup files. By default setup starts a local server. In a terminal it also opens the browser unless `--no-open` is set. |
+| `--undo [--force]` | Undo the latest setup or board add. Force permits discarding edits to generated files or settings. |
+
+In a non-interactive shell, pass `--yes` to apply a setup. Without it, setup previews candidates and exits with code 1.
+
+```sh
+tasklode setup --yes --no-serve --source TODO.yml --source TODO-www.yml --boards one --no-mark-migrated
+tasklode setup --add --yes --no-serve --source docs/TODO.yml --mark-migrated
+tasklode board add support --folder boards/support --import support.yml --format yaml
+```
+
+Setup can add a `MIGRATED TO TASKLODE` header to an imported list, with the date, number of imported tasks, and destination folder. The source content below the header keeps its original bytes. Scripted `board add` and standalone `import` leave the source as it was.
+
+Run `tasklode setup --undo` from the same directory or pass the same `--root`. Undo uses the latest setup manifest in `.tasklode/`, removes the files and empty folders created by that operation, restores earlier settings, and strips the migration header while keeping the source content. When the header itself has changed, restore it before retrying. Undo refuses to discard edits to recorded task files or settings without `--force`. Files added since setup remain in place.
 
 ## Background service
 

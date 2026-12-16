@@ -273,6 +273,50 @@ pub(crate) fn replace_node(
     Ok(new)
 }
 
+pub(crate) fn append_board(
+    path: &Path,
+    text: &str,
+    id: &str,
+    folder: &Path,
+) -> Result<String, WriteError> {
+    let mut before = read_mapping(text).map_err(|error| settings_error(path, &error))?;
+    let Some(Yaml::Sequence(boards)) = before.get_mut(&yaml_key("boards")) else {
+        return Err(WriteError::Invalid("expected a boards list".into()));
+    };
+    let entry = board_entry(id, folder)?;
+    if let Some((indent, body, entries)) = crate::edit::block_list_entries(text, "boards")
+        && entries.len() == boards.len()
+    {
+        let eol = if text.contains("\r\n") { "\r\n" } else { "\n" };
+        let offset = body.end;
+        let prefix = if text[..offset].ends_with('\n') {
+            ""
+        } else {
+            eol
+        };
+        let line = format!(
+            "{prefix}{:indent$}- id: {}{eol}{:indent$}  path: {}{eol}",
+            "",
+            crate::settings::quote(id),
+            "",
+            crate::settings::quote(folder.to_str().unwrap())
+        );
+        let mut updated = text.to_owned();
+        updated.insert_str(offset, &line);
+        boards.push(entry);
+        let after = read_mapping(&updated).map_err(|error| settings_error(path, &error))?;
+        if after != before {
+            return Err(WriteError::Refused(
+                "appending the board would change existing settings".into(),
+            ));
+        }
+        drop(after);
+        return Ok(updated);
+    }
+    boards.push(entry);
+    replace_node(path, text, "boards", Yaml::Sequence(std::mem::take(boards)))
+}
+
 pub(crate) fn board_entry<'a>(id: &'a str, path: &'a Path) -> Result<Yaml<'a>, WriteError> {
     let path = path
         .to_str()
@@ -287,7 +331,7 @@ pub(crate) fn board_entry<'a>(id: &'a str, path: &'a Path) -> Result<Yaml<'a>, W
     ))
 }
 
-fn available_id(config: &Config, id: &str) -> Result<(), WriteError> {
+pub(crate) fn validate_board_id(id: &str) -> Result<(), WriteError> {
     if id.len() > 60
         || !id.starts_with(|c: char| c.is_ascii_alphanumeric())
         || !id
@@ -298,6 +342,11 @@ fn available_id(config: &Config, id: &str) -> Result<(), WriteError> {
             "board ID must start with a letter or digit and use at most 60 letters, digits, hyphens or underscores".into(),
         ));
     }
+    Ok(())
+}
+
+pub(crate) fn available_id(config: &Config, id: &str) -> Result<(), WriteError> {
+    validate_board_id(id)?;
     if config.boards.iter().any(|board| board.id == id) {
         return Err(WriteError::Invalid(format!("board `{id}` already exists")));
     }

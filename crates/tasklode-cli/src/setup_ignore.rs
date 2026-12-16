@@ -24,13 +24,25 @@ enum Token {
     },
 }
 
-pub fn files(root: &Path) -> Vec<PathBuf> {
+pub fn files(root: &Path, find_existing: bool) -> Vec<PathBuf> {
     let mut files = Vec::new();
-    walk(root, Path::new(""), &mut Vec::new(), &mut files);
+    walk(
+        root,
+        Path::new(""),
+        &mut Vec::new(),
+        &mut files,
+        find_existing,
+    );
     files
 }
 
-fn walk(root: &Path, dir: &Path, rules: &mut Vec<Rule>, files: &mut Vec<PathBuf>) {
+fn walk(
+    root: &Path,
+    dir: &Path,
+    rules: &mut Vec<Rule>,
+    files: &mut Vec<PathBuf>,
+    find_existing: bool,
+) {
     let count = rules.len();
     let ignore = root.join(dir).join(".gitignore");
     if fs::symlink_metadata(&ignore).is_ok_and(|meta| meta.is_file())
@@ -49,16 +61,17 @@ fn walk(root: &Path, dir: &Path, rules: &mut Vec<Rule>, files: &mut Vec<PathBuf>
         let Ok(kind) = entry.file_type() else {
             continue;
         };
+        let path = dir.join(name);
         if kind.is_symlink()
+            || (name == ".tasklode"
+                && kind.is_dir()
+                && !(find_existing && path == Path::new(".tasklode")))
+            || (dir == Path::new(".tasklode") && (name != "boards" || !kind.is_dir()))
             || (kind.is_dir()
-                && matches!(
-                    name,
-                    ".git" | ".tasklode" | "node_modules" | "target" | "dist" | "vendor"
-                ))
+                && matches!(name, ".git" | "node_modules" | "target" | "dist" | "vendor"))
         {
             continue;
         }
-        let path = dir.join(name);
         if rules
             .iter()
             .rev()
@@ -68,7 +81,7 @@ fn walk(root: &Path, dir: &Path, rules: &mut Vec<Rule>, files: &mut Vec<PathBuf>
             continue;
         }
         if kind.is_dir() {
-            walk(root, &path, rules, files);
+            walk(root, &path, rules, files, find_existing);
         } else if kind.is_file() {
             files.push(path);
         }
@@ -98,7 +111,7 @@ impl Rule {
         let line = line.strip_prefix('!').unwrap_or(line);
         let directory = line.ends_with('/');
         let line = line.strip_suffix('/').unwrap_or(line);
-        let path = line.contains('/');
+        let path = line.starts_with('/') || line.contains('/');
         let line = line.strip_prefix('/').unwrap_or(line);
         if line.is_empty() {
             return None;
