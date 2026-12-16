@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
-import type { ReactNode } from 'react'
+import type { KeyboardEvent, ReactNode } from 'react'
 import { addNote, archiveTask, getTask, openTaskFile, RequestError, updateTask, updateTaskLinks } from './api.ts'
 import type { Board, LinkTask, TaskDetails, TaskFields } from './api.ts'
 import LinkedTasks from './LinkedTasks.tsx'
@@ -26,6 +26,18 @@ const Markdown = lazy(() => import('react-markdown').catch(() => ({ default: Pla
 
 type Field = keyof TaskFields | 'body' | 'note' | 'links'
 const noteLimit = 500
+
+function selectPreview(event: KeyboardEvent<HTMLDivElement>) {
+  if (event.defaultPrevented || !(event.ctrlKey || event.metaKey) ||
+    event.altKey || event.shiftKey || event.key.toLowerCase() !== 'a') return
+  if (event.target instanceof HTMLElement &&
+    (event.target.isContentEditable || event.target.matches('input, textarea, select'))) return
+
+  const selection = window.getSelection()
+  if (!selection) return
+  event.preventDefault()
+  selection.selectAllChildren(event.currentTarget)
+}
 
 function MarkdownPreview({ task, handoff, section = 'body' }: {
   task: TaskDetails; handoff?: HandoffRange; section?: 'body' | 'notes' | 'handoff'
@@ -537,7 +549,7 @@ function CardDetails({ task, board, locked, disabled, body, onBodyChange, title,
               </div>
             </form>
           ) : (
-            <div className="card-body-text markdown">
+            <div className="card-body-text markdown" tabIndex={-1} onKeyDown={selectPreview}>
               <MarkdownPreview task={task} handoff={handoff} />
             </div>
           )}
@@ -550,7 +562,7 @@ function CardDetails({ task, board, locked, disabled, body, onBodyChange, title,
           {feedback('body')}
           <section className="card-notes">
             <h3>{t('card.notes.title')}</h3>
-            <div className="markdown"><MarkdownPreview task={task} section="notes" /></div>
+            <div className="markdown" tabIndex={-1} onKeyDown={selectPreview}><MarkdownPreview task={task} section="notes" /></div>
             {!locked && (
               <form className="card-note-form" onSubmit={(event) => {
                 event.preventDefault()

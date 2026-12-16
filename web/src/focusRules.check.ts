@@ -25,8 +25,8 @@ for (const name of readdirSync(src).filter((file) => file.endsWith('.tsx'))) {
     if (classes?.includes('editor-error') && /\srole=["']alert["']/.test(attributes)) continue
     if (!classes?.length) throw new Error(`${name}: tabIndex={-1} needs a className with a focus rule`)
     for (const nameOfClass of classes) {
-      if (!selectors.has(`.${nameOfClass}:focus`)) {
-        throw new Error(`${name}: .${nameOfClass}:focus must set outline: none`)
+      if (!selectors.has(`.${nameOfClass}:focus`) && !selectors.has(`.${nameOfClass}:focus:not(:focus-visible)`)) {
+        throw new Error(`${name}: .${nameOfClass} must hide the outline for pointer focus`)
       }
       count++
     }

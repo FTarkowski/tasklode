@@ -1966,6 +1966,10 @@ h3.card-panel-title {
   grid-template-columns: minmax(0, 1fr) auto;
 }
 
+.card-body-text:focus:not(:focus-visible), .markdown:focus:not(:focus-visible) {
+  outline: none;
+}
+
 .markdown-plain {
   white-space: pre-wrap;
 }
