@@ -7,7 +7,9 @@ use axum::{
     response::Response,
 };
 use serde::Deserialize;
-use tasklode_core::{AgentQueue, BoardChange, Config, WriteError};
+use tasklode_core::{
+    AgentQueue, BoardChange, Config, ImportFormat, Setup, SetupSource, WriteError,
+};
 
 use crate::{App, Move, written};
 
@@ -22,6 +24,92 @@ pub(super) async fn boards(Extension(app): Extension<App>) -> Response {
             }))
         }),
         StatusCode::OK,
+    )
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct BoardImport {
+    path: PathBuf,
+    id: Option<String>,
+    format: Option<ImportFormat>,
+    mark_migrated: bool,
+    version: String,
+    source_version: Option<String>,
+}
+
+pub(super) async fn import_board(
+    Extension(app): Extension<App>,
+    Json(input): Json<BoardImport>,
+) -> Response {
+    let _guard = app.writer.lock().await;
+    let importing = input.source_version.is_some();
+    let result = (|| {
+        if Config::board_settings(&app.root)?.version != input.version {
+            return Err(WriteError::Conflict(app.root.join(".tasklode/config.yml")));
+        }
+        let format = input
+            .format
+            .or_else(|| {
+                match input
+                    .path
+                    .extension()?
+                    .to_str()?
+                    .to_ascii_lowercase()
+                    .as_str()
+                {
+                    "md" | "markdown" => Some(ImportFormat::Gfm),
+                    "csv" => Some(ImportFormat::Csv),
+                    "yaml" | "yml" => Some(ImportFormat::Yaml),
+                    "txt" => Some(ImportFormat::TodoTxt),
+                    _ => None,
+                }
+            })
+            .ok_or_else(|| WriteError::Invalid("choose an import format".into()))?;
+        let id = input.id.filter(|id| !id.is_empty()).unwrap_or_else(|| {
+            Setup::board_name(&input.path.file_stem().unwrap_or_default().to_string_lossy())
+        });
+        let folder = PathBuf::from(".tasklode/boards").join(&id);
+        let (source, source_version) = Setup::read_import_source(&app.root, &input.path)?;
+        if input
+            .source_version
+            .is_some_and(|expected| source_version != expected)
+        {
+            return Err(WriteError::Conflict(input.path));
+        }
+        let mut plan = Setup::plan_board_add(
+            &app.root,
+            &id,
+            &folder,
+            SetupSource::Collection(&source, format),
+        )?;
+        let report = &plan.imports[0];
+        let count = report.columns.values().sum();
+        if count == 0 {
+            return Err(WriteError::Invalid(
+                "no tasks can be imported from the selected source".into(),
+            ));
+        }
+        let preview = serde_json::json!({
+            "id": id, "format": format, "source_version": source_version,
+            "columns": report.columns, "skipped": report.skipped.len(),
+            "problems": report.problems.len(),
+        });
+        if importing {
+            if input.mark_migrated {
+                plan.mark_migrated(&input.path, &source, format, &folder, count)?;
+            }
+            plan.apply(&app.root)?;
+        }
+        Ok(Json(preview))
+    })();
+    written(
+        result,
+        if importing {
+            StatusCode::CREATED
+        } else {
+            StatusCode::OK
+        },
     )
 }
 

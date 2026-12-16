@@ -7,14 +7,15 @@ use std::path::Path;
 use saphyr::{
     LoadableYamlNode, Mapping, MarkedYaml, SafelyIndex, Scalar, Yaml, YamlData, YamlEmitter,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::board::{Config, Status, load_users, resolve_board_path, scalar};
 use crate::settings::{render_string_list, replace_setting, valid_area_name, write_if_unchanged};
 use crate::tasks::{TITLE_MAX, validate_due};
 use crate::{Created, NewTask, TaskFile, WriteError};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
 pub enum ImportFormat {
     Gfm,
     Csv,
@@ -56,7 +57,7 @@ impl Config {
     ) -> Result<ImportReport, WriteError> {
         let text = fs::read_to_string(source)
             .map_err(|error| WriteError::File(format!("{}: {error}", source.display())))?;
-        let (mut report, tasks) = self.preview_import(root, board, &text, format, status)?;
+        let (mut report, tasks) = self.preview_import(root, board, &text, format, status, None)?;
         report.dry_run = dry_run;
         if dry_run || tasks.is_empty() {
             return Ok(report);
@@ -120,6 +121,7 @@ impl Config {
         source: &str,
         format: ImportFormat,
         status: Option<&str>,
+        area: Option<&str>,
     ) -> Result<(ImportReport, Vec<(usize, NewTask)>), WriteError> {
         let board = self.board(board)?;
         if let Some(status) = status {
@@ -172,7 +174,7 @@ impl Config {
             ImportFormat::TodoTxt => source
                 .lines()
                 .enumerate()
-                .filter(|(_, line)| !line.trim().is_empty())
+                .filter(|(_, line)| todo_line(line))
                 .map(|(i, line)| (i + 1, todo_txt(line, &self.priorities, &column)))
                 .collect(),
             ImportFormat::Yaml => yaml(source, |entry| {
@@ -216,7 +218,10 @@ impl Config {
                         .warnings
                         .push(issue(line, "shortened title; full text kept in the body"));
                 }
-                if matches!(format, ImportFormat::Csv | ImportFormat::Yaml)
+                if let Some(area) = area {
+                    task.area = Some(area.into());
+                }
+                if (area.is_some() || matches!(format, ImportFormat::Csv | ImportFormat::Yaml))
                     && let Some(area) = &mut task.area
                 {
                     let normalized = area.trim().to_lowercase();
@@ -314,7 +319,7 @@ impl ImportFormat {
             Self::Yaml => yaml(source, |entry| yaml_task(entry, None, &[], &[], &column)),
             Self::TodoTxt => source
                 .lines()
-                .filter(|line| !line.trim().is_empty())
+                .filter(|line| todo_line(line))
                 .map(|line| (0, todo_txt(line, &[], &column)))
                 .collect(),
         };
@@ -744,6 +749,11 @@ fn push_unique(list: &mut Vec<String>, value: &str) {
     if !list.iter().any(|item| item == value) {
         list.push(value.to_owned());
     }
+}
+
+fn todo_line(line: &str) -> bool {
+    let line = line.trim();
+    !line.is_empty() && !line.starts_with('#')
 }
 
 fn todo_txt(

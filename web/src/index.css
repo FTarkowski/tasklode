@@ -528,6 +528,10 @@ button:disabled {
   color: var(--muted);
 }
 
+.board-picker:not(.repository-picker) {
+  max-inline-size: 30ch;
+}
+
 .repository-picker {
   max-inline-size: 24ch;
 }

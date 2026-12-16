@@ -123,7 +123,7 @@ main() {
             ;;
     esac
     autostart=${TASKLODE_AUTOSTART:-}
-    if [ "$autostart" != 1 ] && [ -t 1 ] && ( : </dev/tty ) 2>/dev/null; then
+    if [ -z "$autostart" ] && [ -t 1 ] && ( : </dev/tty ) 2>/dev/null; then
         printf 'Start Tasklode at login? [y/N] ' >/dev/tty
         if IFS= read -r answer </dev/tty; then
             case "$answer" in [yY]|[yY][eE][sS]) autostart=1 ;; esac

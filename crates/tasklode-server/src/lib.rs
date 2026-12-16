@@ -139,6 +139,7 @@ fn repository_router(access: routing::Access) -> Router {
                 .patch(settings::update_board)
                 .delete(settings::remove_board),
         )
+        .route("/api/settings/board-import", post(settings::import_board))
         .route("/api/statuses", post(add_status))
         .route(
             "/api/statuses/{id}",
@@ -176,19 +177,34 @@ fn config(app: &App) -> Result<Config, Response> {
 #[derive(Serialize)]
 struct BoardList {
     project_name: Option<String>,
-    boards: Vec<BoardDef>,
+    boards: Vec<BoardOption>,
+}
+
+#[derive(Serialize)]
+struct BoardOption {
+    #[serde(flatten)]
+    board: BoardDef,
+    open_count: usize,
 }
 
 async fn boards(Extension(app): Extension<App>) -> Result<Json<BoardList>, Response> {
     let config = config(&app)?;
-    let project_name =
-        tokio::task::spawn_blocking(move || git::project_name(&app.root, config.name))
-            .await
-            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response())?;
-    Ok(Json(BoardList {
-        project_name,
-        boards: config.boards,
-    }))
+    tokio::task::spawn_blocking(move || {
+        let boards = config
+            .boards
+            .iter()
+            .map(|board| BoardOption {
+                open_count: config.open_task_count(&app.root, board),
+                board: board.clone(),
+            })
+            .collect();
+        Json(BoardList {
+            project_name: git::project_name(&app.root, config.name),
+            boards,
+        })
+    })
+    .await
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response())
 }
 
 #[derive(Deserialize)]
@@ -722,7 +738,7 @@ mod tests {
             serde_json::from_str::<serde_json::Value>(&body).unwrap(),
             serde_json::json!({
                 "project_name": "demo",
-                "boards": [{ "id": "main", "path": ".tasklode/boards/main" }]
+                "boards": [{ "id": "main", "path": ".tasklode/boards/main", "open_count": 4 }]
             })
         );
         let (status, body) = get("/api/boards/main", "localhost:4280").await;
@@ -1041,6 +1057,51 @@ mod tests {
                 .unwrap()
                 .contains("Waiting")
         );
+        std::fs::remove_file(first.join(".tasklode/config.yml")).unwrap();
+        std::fs::remove_dir_all(&second).unwrap();
+        let response = send(read("/api/repositories", "tasklode.localhost:4280", None))
+            .await
+            .unwrap();
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let catalog: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(
+            catalog["repos"][0]["warning"],
+            ".tasklode/config.yml is missing or inaccessible"
+        );
+        assert_eq!(
+            catalog["repos"][1]["warning"],
+            "Repository folder is missing or inaccessible"
+        );
+        for (host, repo) in [
+            ("tasklode.localhost:4280", Some("first")),
+            ("second.tasklode.localhost:4280", None),
+        ] {
+            assert_eq!(
+                send(read("/api/boards", host, repo))
+                    .await
+                    .unwrap()
+                    .status(),
+                StatusCode::GONE
+            );
+        }
+        let response = send(read(
+            "/api/repositories",
+            "second.tasklode.localhost:4280",
+            None,
+        ))
+        .await
+        .unwrap();
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let pinned: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(pinned["repos"][0], catalog["repos"][1]);
+        std::fs::write(first.join(".tasklode/config.yml"), before).unwrap();
+        assert_eq!(
+            send(read("/api/boards", "tasklode.localhost:4280", None))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::OK
+        );
         repositories::remove(&list, &second).unwrap();
         assert_eq!(
             send(read(
@@ -1065,6 +1126,62 @@ mod tests {
             .header(header::CONTENT_TYPE, "application/json")
             .body(Body::from(body.to_owned()))
             .unwrap()
+    }
+
+    #[tokio::test]
+    async fn previews_and_imports_a_board_preserving_the_source() {
+        let root =
+            std::env::temp_dir().join(format!("tasklode-board-import-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        Config::init(&root, "main", "TL").unwrap().unwrap();
+        let source = root.join("TODO-www.yml");
+        let original = "# Keep this comment\r\n- title: Check layout\r\n";
+        std::fs::write(&source, original).unwrap();
+        let version = Config::board_settings(&root).unwrap().version;
+        let mut input = serde_json::json!({ "path": "TODO-www.yml", "version": version, "mark_migrated": true });
+        let app = router(root.clone(), 4280, false);
+        let send = |input: &serde_json::Value| {
+            app.clone().oneshot(write(
+                Method::POST,
+                "/api/settings/board-import",
+                &input.to_string(),
+            ))
+        };
+
+        let preview = send(&input).await.unwrap();
+        let status = preview.status();
+        let body = to_bytes(preview.into_body(), usize::MAX).await.unwrap();
+        assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+        let preview: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(preview["id"], "todo-www");
+        assert_eq!(preview["columns"]["todo"], 1);
+        assert!(
+            Config::load(&root)
+                .unwrap()
+                .load_board(&root, "todo-www")
+                .is_none()
+        );
+        assert_eq!(std::fs::read_to_string(&source).unwrap(), original);
+        input["source_version"] = "stale".into();
+        assert_eq!(send(&input).await.unwrap().status(), StatusCode::CONFLICT);
+        input["source_version"] = preview["source_version"].clone();
+        assert_eq!(send(&input).await.unwrap().status(), StatusCode::CREATED);
+        let marked = std::fs::read_to_string(&source).unwrap();
+        assert!(marked.starts_with("# MIGRATED TO TASKLODE"));
+        assert!(marked.ends_with(original));
+        let board = Config::load(&root)
+            .unwrap()
+            .load_board(&root, "todo-www")
+            .unwrap();
+        assert_eq!(board.cards[0].title, "Check layout");
+        tasklode_core::Setup::undo(&root, false).unwrap();
+        assert_eq!(std::fs::read_to_string(&source).unwrap(), original);
+        input["path"] = "../TODO-www.yml".into();
+        assert_eq!(
+            send(&input).await.unwrap().status(),
+            StatusCode::BAD_REQUEST
+        );
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[tokio::test]
@@ -1204,7 +1321,7 @@ mod tests {
         let options: serde_json::Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(
             options["boards"][1],
-            serde_json::json!({"id":"other","path":"new/repointed"})
+            serde_json::json!({"id":"other","path":"new/repointed","open_count":0})
         );
 
         let config = std::fs::read_to_string(&config_path).unwrap();

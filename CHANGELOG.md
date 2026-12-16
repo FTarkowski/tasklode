@@ -4,6 +4,25 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- Show open task counts in the board switcher.
+- Preview and import task lists as new boards from Board settings.
+
+- Select sibling task lists during setup and import them into one board with areas or into separate boards.
+- Append boards with `setup --add` or `board add`, and undo the latest addition independently.
+- Offer to configure existing Tasklode folders in place and to mark imported lists with an undoable migration header.
+- Document unattended installation and setup for agents, including `TASKLODE_INSTALL_DIR` on Windows.
+
+### Changed
+
+- Name wizard boards and folders from their sources and default empty wizard boards to `todo`.
+
+### Fixed
+
+- Skip unavailable repositories in the background service and show their warnings in service status and the web UI.
+- Warn when installing the background service outside a configured repository.
+
 ## [0.0.9] — daily-use fixes: card dates, column widths, setup
 
 ### Added

@@ -22,7 +22,7 @@ const root = createRoot(document.getElementById('root')!)
 
 async function start() {
   const catalog = await getRepositories()
-  if (!catalog || catalog.pinned) {
+  if (!catalog || (catalog.pinned && catalog.repos.length === 0)) {
     root.render(<StrictMode><App /></StrictMode>)
     return
   }
@@ -31,11 +31,19 @@ async function start() {
     return
   }
   const url = new URL(location.href)
-  const repo = selectRepository(catalog.repos, url.searchParams.get('repo'), readLocal(repositoryKey))
-  if (!repo) {
-    root.render(<p className="notice error" role="alert">
-      {t('app.repositoryMissing')} <a href="/">{t('app.openRepositories')}</a>
-    </p>)
+  const explicit = catalog.pinned ?? url.searchParams.get('repo')
+  const repo = selectRepository(catalog.repos, explicit, readLocal(repositoryKey))
+  if (!repo || repo.warning) {
+    const unavailable = repo ? [repo] : catalog.repos.filter(({ warning }) => warning)
+    const hub = catalog.pinned
+      ? location.origin.replace(location.hostname, 'tasklode.localhost')
+      : '/'
+    root.render(<div className="notice error" role="alert">
+      {unavailable.length ? unavailable.map(({ slug, name, warning }) =>
+        <p key={slug}>{t('app.repositoryUnavailable', { name, warning: warning ?? '' })}</p>
+      ) : <p>{t('app.repositoryMissing')}</p>}
+      {(catalog.pinned || explicit !== null) && <a href={hub}>{t('app.openRepositories')}</a>}
+    </div>)
     return
   }
   url.searchParams.set('repo', repo.slug)

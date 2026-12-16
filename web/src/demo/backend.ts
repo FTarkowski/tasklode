@@ -201,7 +201,14 @@ export function createDemoBackend(seed: DemoSeed, storage?: Pick<Storage, 'getIt
   }
 
   function boardRequest(id: string, route: string[], method: string, body: string, actor: string | null) {
-    if (!id) return Response.json({ boards: state.boards, project_name: 'Showcase' })
+    if (!id) return Response.json({
+      boards: state.boards.map((board) => ({
+        ...board,
+        open_count: state.tasks.filter((task) =>
+          task.board === board.id && !task.archived && !state.done.includes(task.status)).length,
+      })),
+      project_name: 'Showcase',
+    })
     const board = state.boards.find((item) => item.id === id)
     if (!board) return error(404, 'Board not found')
     const [resource, item, action] = route
@@ -236,6 +243,7 @@ export function createDemoBackend(seed: DemoSeed, storage?: Pick<Storage, 'getIt
   }
 
   function settingsRequest(resource: string, method: string, body: string) {
+    if (resource === 'board-import') return new Response('File import is unavailable in the demo.', { status: 403 })
     if (resource === 'boards' && method === 'GET') {
       return Response.json({
         version: String(state.revision), read_only: false, default_board: state.defaultBoard,

@@ -62,7 +62,7 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
         no_open,
         command,
     } = cli;
-    if command.is_none() || matches!(command, Some(Command::Setup { .. })) {
+    if command.is_none() || matches!(command, Some(Command::Setup(_))) {
         if actor.is_some() {
             return Err(WriteError::Invalid(
                 "startup and setup do not accept --as".into(),
@@ -83,17 +83,19 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
                 None,
             );
         }
-        let (yes, undo, force) = match command {
-            Some(Command::Setup { yes, undo, force }) => (yes, undo, force),
-            _ => (false, false, false),
+        let options = match command {
+            Some(Command::Setup(options)) => options,
+            _ => args::SetupArgs::default(),
         };
-        if undo {
-            tasklode_core::Setup::undo(&root, force)?;
+        if options.undo {
+            tasklode_core::Setup::undo(&root, options.force)?;
             emit("Setup undone.")?;
             return Ok(ExitCode::SUCCESS);
         }
         let interactive = io::stdin().is_terminal() && io::stdout().is_terminal();
-        if let Some(board) = setup::run(&root, explicit_root, yes, interactive)? {
+        if let Some(board) = setup::run(&root, explicit_root, &options, interactive)?
+            && !options.no_serve
+        {
             return launch(
                 single(root),
                 0,
@@ -284,6 +286,30 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
         people::run(&root, people, json, actor.as_deref())?;
         return Ok(ExitCode::SUCCESS);
     }
+    if let Command::Board(args::BoardCommand::Add {
+        id,
+        folder,
+        import,
+        format,
+    }) = command
+    {
+        if actor.is_some() {
+            return Err(WriteError::Invalid("board add does not accept --as".into()));
+        }
+        setup::add_board(
+            &root,
+            &id,
+            &folder,
+            import.as_deref(),
+            format.as_deref().map(import_format),
+        )?;
+        if json {
+            emit(json!({ "id": id, "folder": folder }))?;
+        } else {
+            emit(output::single_line(&format!("Added board {id}")))?;
+        }
+        return Ok(ExitCode::SUCCESS);
+    }
     if let Command::Config(settings) = command {
         match settings {
             BoardConfig::IdPrefix { prefix } => Config::set_id_prefix(&root, &prefix)?,
@@ -392,13 +418,7 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
             dry_run,
             status,
         } => {
-            let format = match format.as_str() {
-                "gfm" => ImportFormat::Gfm,
-                "csv" => ImportFormat::Csv,
-                "yaml" => ImportFormat::Yaml,
-                "todotxt" => ImportFormat::TodoTxt,
-                _ => unreachable!("clap validates the format"),
-            };
+            let format = import_format(&format);
             return report_import(
                 config.import(&root, board, &file, format, status.as_deref(), dry_run)?,
                 json,
@@ -682,7 +702,8 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
             }
         }
         Command::Init { .. }
-        | Command::Setup { .. }
+        | Command::Setup(_)
+        | Command::Board(_)
         | Command::Adopt { .. }
         | Command::Serve { .. }
         | Command::Service(_)
@@ -696,6 +717,16 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
         }
     }
     Ok(ExitCode::SUCCESS)
+}
+
+fn import_format(format: &str) -> ImportFormat {
+    match format {
+        "gfm" => ImportFormat::Gfm,
+        "csv" => ImportFormat::Csv,
+        "yaml" => ImportFormat::Yaml,
+        "todotxt" => ImportFormat::TodoTxt,
+        _ => unreachable!("clap validates the format"),
+    }
 }
 
 fn edit_task(

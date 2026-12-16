@@ -107,6 +107,10 @@ pub fn run(
                 .canonicalize()?;
             if let Some(repo) = repositories::discover(&current) {
                 repositories::add(&repo_file()?, repo)?;
+            } else {
+                eprintln!(
+                    "Warning: No repository was added. Run `cd your-repo && tasklode service install` or `tasklode service add PATH`."
+                );
             }
             let log = log_path()?;
             fs::create_dir_all(log.parent().expect("log has a parent"))?;
@@ -125,9 +129,16 @@ pub fn run(
                 let running = is_serving(DEFAULT_PORT);
                 let log = log_path()?;
                 if json {
+                    let warnings: Vec<_> = repos
+                        .iter()
+                        .filter_map(|repo| {
+                            repo.warning()
+                                .map(|message| json!({"slug": repo.slug, "message": message}))
+                        })
+                        .collect();
                     emit(
                         json!({ "installed": installed, "running": running, "port": DEFAULT_PORT,
-                        "url": url(DEFAULT_PORT), "log": log, "repositories": repos }),
+                        "url": url(DEFAULT_PORT), "log": log, "repositories": repos, "warnings": warnings }),
                     )?;
                     return Ok(());
                 }
@@ -153,6 +164,9 @@ pub fn run(
                     repo.slug,
                     repo.path.display()
                 )))?;
+                if status && let Some(warning) = repo.warning() {
+                    emit(format!("  Warning: {warning}"))?;
+                }
             }
         }
     }

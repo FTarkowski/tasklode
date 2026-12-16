@@ -15,6 +15,18 @@ pub struct Repository {
     pub path: PathBuf,
 }
 
+impl Repository {
+    pub fn warning(&self) -> Option<&'static str> {
+        if !self.path.is_dir() {
+            Some("Repository folder is missing or inaccessible")
+        } else if !self.path.join(".tasklode/config.yml").is_file() {
+            Some(".tasklode/config.yml is missing or inaccessible")
+        } else {
+            None
+        }
+    }
+}
+
 #[derive(Default, Deserialize, Serialize)]
 struct Registry {
     repositories: Vec<Repository>,

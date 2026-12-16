@@ -95,6 +95,15 @@ pub(super) async fn local_host_only(
             }
             if catalog {
                 if let Some(slug) = pinned {
+                    if let Some(repo) = repos.iter().find(|repo| repo.slug == slug)
+                        && let Some(warning) = repo.warning()
+                    {
+                        return Json(serde_json::json!({
+                            "repos": [{ "slug": slug, "name": slug, "warning": warning }],
+                            "pinned": slug,
+                        }))
+                        .into_response();
+                    }
                     return Json(serde_json::json!({ "repos": [], "pinned": slug }))
                         .into_response();
                 }
@@ -119,12 +128,15 @@ pub(super) async fn local_host_only(
             };
             let repo = match selected {
                 Some(slug) => repos.into_iter().find(|repo| repo.slug == slug),
-                None if reads => repos.into_iter().next(),
+                None if reads => repos.into_iter().find(|repo| repo.warning().is_none()),
                 None => return (StatusCode::BAD_REQUEST, "select a repository").into_response(),
             };
             let Some(repo) = repo else {
                 return (StatusCode::NOT_FOUND, "repository not found").into_response();
             };
+            if let Some(warning) = repo.warning() {
+                return (StatusCode::GONE, warning).into_response();
+            }
             Arc::new(repo.path)
         }
     };
@@ -169,6 +181,9 @@ async fn repository_list(repos: Vec<repositories::Repository>) -> Response {
         repos
             .into_iter()
             .map(|repo| {
+                if let Some(warning) = repo.warning() {
+                    return serde_json::json!({ "slug": repo.slug, "name": repo.slug, "warning": warning });
+                }
                 let config_name = Config::load(&repo.path).ok().and_then(|config| config.name);
                 let name =
                     git::project_name(&repo.path, config_name).unwrap_or_else(|| repo.slug.clone());

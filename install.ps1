@@ -15,6 +15,9 @@
     $folder = 'tasklode-x86_64-pc-windows-msvc'
     $archive = "$folder.zip"
     $installDir = Join-Path $env:LOCALAPPDATA 'Programs\tasklode'
+    if ($env:TASKLODE_INSTALL_DIR) {
+        $installDir = [IO.Path]::GetFullPath($env:TASKLODE_INSTALL_DIR)
+    }
     $destination = Join-Path $installDir 'tasklode.exe'
     $id = [Guid]::NewGuid().ToString('N')
     $temp = Join-Path ([IO.Path]::GetTempPath()) "tasklode-$id"
@@ -87,7 +90,7 @@
         }
         Write-Output "Installed Tasklode $tag in $installDir"
         $autostart = $env:TASKLODE_AUTOSTART -ceq '1'
-        if (-not $autostart -and $Host.Name -eq 'ConsoleHost' -and [Environment]::UserInteractive -and
+        if (-not $env:TASKLODE_AUTOSTART -and $Host.Name -eq 'ConsoleHost' -and [Environment]::UserInteractive -and
             -not [Console]::IsInputRedirected -and -not [Console]::IsOutputRedirected -and
             -not ([Environment]::GetCommandLineArgs() -match '^[-/]noni')) {
             $autostart = (Read-Host 'Start Tasklode at login? [y/N]') -match '^y(es)?$'

@@ -110,9 +110,9 @@ irm https://raw.githubusercontent.com/FTarkowski/tasklode/main/install.ps1 | iex
 cd your-repo && tasklode
 ```
 
-On the first run, choose a task list, a folder of Markdown notes, or an empty board. Tasklode previews the setup and creates task files in a new folder. Your source files stay unchanged. Later runs open the board at `http://tasklode.localhost:4280/`. Use `tasklode --no-open` to print the URL and start the server without launching a browser.
+On the first run, choose task lists, an existing Tasklode folder, a folder of Markdown notes, or an empty board. The wizard previews what it will create and offers to mark imported lists as migrated. Existing Tasklode folders can be used in place. Later runs open the board at `http://tasklode.localhost:4280/`. Use `tasklode --no-open` to print the URL and start the server without launching a browser.
 
-See the [CLI guide](docs/cli.md#first-run) for scripted setup, undo, and importing into an existing board.
+See the [CLI guide](docs/cli.md#first-run) for setup and undo, or the [agent installation guide](docs/agent-install.md) for unattended installation and setup.
 
 ### Run in the background
 
@@ -141,7 +141,7 @@ cargo install --path crates/tasklode-cli
 Run `tasklode service uninstall` first if you enabled start at login.
 
 - **Linux and macOS** — run `rm ~/.local/bin/tasklode`. If you installed with `TASKLODE_INSTALL_DIR`, remove the binary from that directory.
-- **Windows** — remove `%LOCALAPPDATA%\Programs\tasklode` and remove that directory's entry from your user `Path` in Environment Variables.
+- **Windows** — remove `%LOCALAPPDATA%\Programs\tasklode` (or your `TASKLODE_INSTALL_DIR`) and remove that directory's entry from your user `Path` in Environment Variables.
 
 Your board and task files remain in the repository.
 
