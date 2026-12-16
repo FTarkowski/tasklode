@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs::{self, File, OpenOptions};
 use std::io::{ErrorKind, Read, Write};
 use std::path::{Component, Path, PathBuf};
@@ -28,6 +28,7 @@ pub enum SetupSource<'a> {
     Existing,
     Collection(&'a str, ImportFormat),
     AreaCollection(&'a str, ImportFormat, &'a str),
+    FileCollection(&'a str, ImportFormat, &'a Path, Option<&'a str>),
     Notes(&'a Path, &'a HashSet<PathBuf>),
 }
 
@@ -36,6 +37,8 @@ pub struct Setup {
     pub imports: Vec<ImportReport>,
     pub adoptions: Vec<AdoptReport>,
     pub columns: BTreeMap<String, usize>,
+    pub areas: BTreeSet<String>,
+    pub board_counts: Vec<usize>,
     manifest: Manifest,
     manifest_path: PathBuf,
     contents: Vec<String>,
@@ -56,6 +59,7 @@ struct Manifest {
     users_before: Option<String>,
 }
 
+const IMPORTED_FROM: &str = "# imported_from: ";
 const MIGRATED: &str = "MIGRATED TO TASKLODE";
 const MIGRATION_NOTICE: &str = "THIS FILE IS NO LONGER USED; add and change tasks with Tasklode";
 
@@ -238,25 +242,69 @@ impl Setup {
         let mut imports = Vec::new();
         let mut adoptions = Vec::new();
         let mut columns = BTreeMap::new();
+        let mut areas = BTreeSet::new();
+        let mut board_counts = Vec::new();
+        for (board, _, sources) in &planned {
+            if sources
+                .iter()
+                .any(|source| matches!(source, SetupSource::Existing))
+            {
+                let (paths, _) = Config::board_markdown_paths(root, config.board(board)?);
+                areas.extend(paths.into_iter().filter_map(|path| {
+                    let text = fs::read_to_string(path).ok()?;
+                    let file = crate::TaskFile::parse(&text).ok()?;
+                    let yaml = read_mapping(file.frontmatter()).ok()?;
+                    if yaml.get(&yaml_key("type"))?.as_str()? != "task" {
+                        return None;
+                    }
+                    let area = crate::board::scalar(yaml.get(&yaml_key(&config.fields.area))?)?;
+                    (!area.is_empty() && area.trim() == area && !area.chars().any(char::is_control))
+                        .then_some(area)
+                }));
+            }
+        }
+        text = config.import_areas(&config_path, &text, &areas)?;
         let (mut highest, _) = config.task_numbers(root);
         for (board, folder, sources) in &planned {
+            let start = files.len();
             for &entry in *sources {
                 match entry {
                     SetupSource::Empty | SetupSource::Existing => {}
                     SetupSource::Collection(source, format)
-                    | SetupSource::AreaCollection(source, format, _) => {
-                        let area = match entry {
-                            SetupSource::AreaCollection(_, _, area) => Some(area),
-                            _ => None,
+                    | SetupSource::AreaCollection(source, format, _)
+                    | SetupSource::FileCollection(source, format, _, _) => {
+                        let (source_path, area) = match entry {
+                            SetupSource::FileCollection(_, _, path, area) => (Some(path), area),
+                            SetupSource::AreaCollection(_, _, area) => (None, Some(area)),
+                            _ => (None, None),
                         };
                         let (report, tasks) =
                             config.preview_import(root, board, source, format, None, area)?;
                         text = config.import_areas(&config_path, &text, &report.areas)?;
+                        areas.extend(report.areas.iter().cloned());
+                        let provenance = source_path
+                            .map(|path| {
+                                let path = path
+                                    .to_string_lossy()
+                                    .replace(std::path::MAIN_SEPARATOR, "/");
+                                serde_json::to_string(&path)
+                                    .map(|path| format!("{IMPORTED_FROM}{path}\n"))
+                            })
+                            .transpose()
+                            .map_err(|error| WriteError::Invalid(error.to_string()))?;
                         for (_, task) in tasks {
                             highest = next_after(highest)?;
                             let id = format!("{}-{highest}", config.id_prefix);
                             let (title, text) = config.render_imported_task(root, &task, &id)?;
                             let path = folder.join(format!("{id}-{}.md", slug(title, "task")));
+                            let text = if let Some(provenance) = &provenance {
+                                let mut file = crate::TaskFile::parse(&text)
+                                    .map_err(|error| WriteError::Invalid(error.to_string()))?;
+                                file.frontmatter.insert_str(0, provenance);
+                                file.to_text()
+                            } else {
+                                text
+                            };
                             files.push((path, text));
                         }
                         for (column, count) in &report.columns {
@@ -297,6 +345,7 @@ impl Setup {
                     }
                 }
             }
+            board_counts.push(files.len() - start);
         }
         if original.is_none() && !checked_path(root, Path::new(USERS))?.exists() {
             files.push((USERS.into(), "users: []\n".into()));
@@ -348,6 +397,8 @@ impl Setup {
             imports,
             adoptions,
             columns,
+            areas,
+            board_counts,
             manifest,
             manifest_path,
             contents,
@@ -355,14 +406,27 @@ impl Setup {
     }
 
     pub fn is_migrated(source: &str) -> bool {
-        source
-            .trim_start_matches('\u{feff}')
+        migration_header(source).is_some()
+    }
+
+    pub fn migrated_folder(source: &str) -> Option<String> {
+        let (_, folder) = migration_header(source)?.split_once(" | FOLDER: ")?;
+        Some(folder.trim_end_matches(" -->").replace("&#45;&#45;", "--"))
+    }
+
+    pub fn imported_from(text: &str) -> Option<String> {
+        let file = crate::TaskFile::parse(text).ok()?;
+        if let Some(path) = file
+            .frontmatter()
             .lines()
-            .next()
-            .is_some_and(|line| {
-                line.starts_with("# MIGRATED TO TASKLODE:")
-                    || line.starts_with("<!-- MIGRATED TO TASKLODE:")
-            })
+            .find_map(|line| line.strip_prefix(IMPORTED_FROM))
+        {
+            return serde_json::from_str(path).ok();
+        }
+        let yaml = read_mapping(file.frontmatter()).ok()?;
+        yaml.get(&yaml_key("imported_from"))
+            .and_then(Yaml::as_str)
+            .map(str::to_owned)
     }
 
     pub fn mark_migrated(
@@ -585,6 +649,14 @@ impl Setup {
         manifest.validate()?;
         manifest.remove(root, force, &path)
     }
+}
+
+fn migration_header(source: &str) -> Option<&str> {
+    let line = source.trim_start_matches('\u{feff}').lines().next()?;
+    let header = line
+        .strip_prefix("# ")
+        .or_else(|| line.strip_prefix("<!-- "))?;
+    header.strip_prefix(MIGRATED)?.strip_prefix(':')
 }
 
 fn split_bom(text: &str) -> (&str, &str) {

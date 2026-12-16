@@ -486,20 +486,21 @@ impl Config {
             .or_else(|| self.boards.first().map(|board| board.id.as_str()))
     }
 
-    /// Every task file of a board, archived ones included, before duplicate checks.
-    pub(crate) fn read_board(&self, root: &Path, def: &BoardDef) -> (Vec<Card>, Vec<Invalid>) {
-        let mut cards = Vec::new();
+    pub(crate) fn board_markdown_paths(
+        root: &Path,
+        def: &BoardDef,
+    ) -> (Vec<PathBuf>, Vec<Invalid>) {
         let mut invalid = Vec::new();
         let paths = match fs::read_dir(root.join(&def.path)) {
             Ok(entries) => entries,
             // A new board need not have a directory yet.
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return (cards, invalid),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return (Vec::new(), invalid),
             Err(e) => {
                 invalid.push(Invalid {
                     path: def.path.display().to_string(),
                     error: e.to_string(),
                 });
-                return (cards, invalid);
+                return (Vec::new(), invalid);
             }
         };
         let mut paths: Vec<PathBuf> = paths
@@ -530,6 +531,13 @@ impl Config {
             })
             .collect();
         paths.sort();
+        (paths, invalid)
+    }
+
+    /// Every task file of a board, archived ones included, before duplicate checks.
+    pub(crate) fn read_board(&self, root: &Path, def: &BoardDef) -> (Vec<Card>, Vec<Invalid>) {
+        let (paths, mut invalid) = Self::board_markdown_paths(root, def);
+        let mut cards = Vec::new();
         for path in paths {
             let rel = def.path.join(path.file_name().unwrap_or_default());
             let rel = rel
@@ -702,7 +710,19 @@ impl Config {
                 .map(|card| ("", card)),
             &self.done_statuses,
         );
-        (cards.len(), problems, graph.problems(self, &duplicates))
+        let mut checks = graph.problems(self, &duplicates);
+        checks.extend(cards.iter().filter_map(|card| {
+            let area = card
+                .area
+                .as_ref()
+                .filter(|area| !self.areas.contains(area))?;
+            Some(LinkProblem {
+                path: card.path.clone(),
+                error: format!("area {area:?} is not listed in config.yml areas"),
+                warning: true,
+            })
+        }));
+        (cards.len(), problems, checks)
     }
 
     /// Look up a changed file by path, using its frontmatter as the ID source.

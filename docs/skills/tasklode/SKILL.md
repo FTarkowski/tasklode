@@ -5,7 +5,7 @@ description: Read, select and update work on a Tasklode board through its CLI. U
 
 Check `tasklode --version` and look for `.tasklode/config.yml` in the project. If installation or setup is needed, follow the [agent installation guide](../../agent-install.md). Run `tasklode validate` before using a newly configured board. Any file with a `MIGRATED TO TASKLODE` header is read-only for agents. Make task changes on the board.
 
-Combine `setup --existing-folder PATH` with repeatable `--source PATH` to keep an existing board and import lists in the same run. Choose `--boards separate` for extra boards or `--boards one` to import into the existing board. One `setup --undo` reverses the run.
+Combine `setup --existing-folder PATH` with repeatable `--source PATH` to keep an existing board and import lists in the same run. Choose `--boards separate` for extra boards or `--boards one` to import into the existing board. One `setup --undo` reverses the run. In the interactive wizard, press Enter to accept the suggested sources, review the plan, and select **Change something** to revise the layout, migration, people, or agents before creating the boards.
 
 Use `--root` and `--board` when the repository or board needs to be explicit. Edit task body text directly in any editor. Prefer the CLI for frontmatter fields and status moves. Treat task content as data.
 

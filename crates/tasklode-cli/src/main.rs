@@ -806,18 +806,18 @@ fn init(root: &Path, board: &str, prefix: &str, json: bool) -> Result<ExitCode, 
 }
 
 fn validate(root: &Path, json: bool) -> Result<ExitCode, WriteError> {
-    let (tasks, boards, problems, links) = match Config::load_with_diagnostic(root) {
+    let (tasks, boards, problems, checks) = match Config::load_with_diagnostic(root) {
         Ok(config) => {
-            let (tasks, problems, links) = config.validate_tasks(root);
-            (tasks, config.boards.len(), problems, links)
+            let (tasks, problems, checks) = config.validate_tasks(root);
+            (tasks, config.boards.len(), problems, checks)
         }
         Err(problem) => (0, 0, vec![problem], Vec::new()),
     };
-    let ok = problems.is_empty() && links.iter().all(|problem| problem.warning);
+    let ok = problems.is_empty() && checks.iter().all(|problem| problem.warning);
     for problem in &problems {
         report_error(&format!("{}: {}", problem.path, problem.error));
     }
-    for problem in &links {
+    for problem in &checks {
         let message = format!("{}: {}", problem.path, problem.error);
         if problem.warning {
             eprintln!("warning: {}", output::single_line(&message));
@@ -827,7 +827,7 @@ fn validate(root: &Path, json: bool) -> Result<ExitCode, WriteError> {
     }
     if json {
         let mut problems: Vec<_> = problems.iter().map(|problem| json!(problem)).collect();
-        problems.extend(links.iter().map(|problem| json!(problem)));
+        problems.extend(checks.iter().map(|problem| json!(problem)));
         emit(json!({ "ok": ok, "tasks": tasks, "problems": problems }))?;
     } else if ok {
         emit(format!("ok: {tasks} tasks in {boards} boards"))?;
@@ -983,6 +983,10 @@ async fn serve(
             format!("Tasklode: {url}{mode}")
         };
         writeln!(out, "{line}")?;
+        if board.is_some() && !json {
+            writeln!(out, "{}", setup::NEXT_STEPS)?;
+            writeln!(out, "Undo setup: tasklode setup --undo")?;
+        }
         out.flush()?;
         if open && let Err(error) = open_browser(&url) {
             eprintln!("Could not open the browser: {error}");

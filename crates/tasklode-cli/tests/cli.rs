@@ -2055,7 +2055,7 @@ fn run_wizard(repo: &Repo, board: &str, extra: &[&str]) -> String {
         for line in BufReader::new(stdout).lines().map_while(Result::ok) {
             output.push_str(&line);
             output.push('\n');
-            if line.starts_with("Tasklode: http://tasklode.localhost:") {
+            if line.starts_with("Undo setup:") {
                 break;
             }
         }
@@ -2072,6 +2072,8 @@ fn run_wizard(repo: &Repo, board: &str, extra: &[&str]) -> String {
         ),
         "{output}"
     );
+    assert!(output.contains("Next steps: tasklode service install (keep it running after login), tasklode help (all commands)"));
+    assert!(output.contains("Undo setup: tasklode setup --undo"));
     output
 }
 
@@ -2097,13 +2099,13 @@ fn wizard_imports_thirty_yaml_tasks_and_undo_only_removes_generated_files() {
     fs::write(&source, &yaml).unwrap();
     let output = run_wizard(&repo, "todo", &["--no-mark-migrated"]);
     assert!(output.contains("30 entries (YAML)"));
-    assert!(!output.contains("Add people and agents"));
+    assert!(!output.contains("Add yourself?"));
     assert_eq!(
         fs::read_to_string(repo.0.join(".tasklode/users.yml")).unwrap(),
         "users: []\n"
     );
     assert!(output.contains("Create docs") && output.contains("todo-tasklode/ with 30 task files"));
-    assert!(output.contains("23 todo, 7 done, 2 areas"));
+    assert!(output.contains("New tasks by status: 23 todo, 7 done"));
     assert!(output.contains("Areas: garage, garden"));
     if git {
         assert!(output.contains("Git working tree has uncommitted changes"));
@@ -2351,7 +2353,7 @@ fn setup_recognizes_existing_folders_and_keeps_original_task_bytes() {
         let repo = Repo::empty();
         fs::create_dir_all(repo.0.join(folder)).unwrap();
         let path = repo.0.join(folder).join("plan.md");
-        let before = "---\r\ntype: task\r\nid: SEED-42\r\ntitle: Label seeds\r\ntask_status: todo\r\ncreated: 2026-01-01\r\ncustom: yes # keep\r\n---\r\nKeep these bytes.  ";
+        let before = "---\r\ntype: task\r\nid: SEED-42\r\ntitle: Label seeds\r\ntask_status: todo\r\ntask_area: Greenhouse\r\ncreated: 2026-01-01\r\ncustom: yes # keep\r\n---\r\nKeep these bytes.  ";
         fs::write(&path, before).unwrap();
         fs::write(repo.0.join("TODO.yml"), "- title: Plant mint\n").unwrap();
         let mut args = vec!["setup", "--yes", "--no-serve"];
@@ -2360,6 +2362,11 @@ fn setup_recognizes_existing_folders_and_keeps_original_task_bytes() {
         }
         assert!(repo.text(&args).contains("Use the existing folder"));
         assert_eq!(repo.json(&["list"])[0]["id"], "SEED-42");
+        assert_eq!(
+            Config::load(&repo.0).unwrap().areas.first().unwrap(),
+            "Greenhouse"
+        );
+        assert!(repo.text(&["validate"]).starts_with("ok:"));
         assert_eq!(fs::read(&path).unwrap(), before.as_bytes());
         repo.text(&["setup", "--undo"]);
         assert_eq!(fs::read(&path).unwrap(), before.as_bytes());
@@ -2419,6 +2426,7 @@ fn setup_imports_alongside_existing_tasks_in_ignored_nested_repositories() {
         let preview = String::from_utf8(preview.stdout)
             .unwrap()
             .replace('\\', "/");
+        assert!(preview.contains("Suggested: 1, 2, 3"), "{preview}");
         for path in ["Use the existing folder docs/proj/todo", first, second] {
             assert!(preview.contains(path), "{preview}");
         }
@@ -2489,6 +2497,94 @@ fn setup_imports_alongside_existing_tasks_in_ignored_nested_repositories() {
             yaml.as_bytes()
         );
     }
+}
+
+#[test]
+fn setup_discovery_skips_recorded_sources_and_migration_headers() {
+    let repo = Repo::empty();
+    success(
+        Command::new("git")
+            .args(["init", "--quiet"])
+            .current_dir(&repo.0)
+            .output()
+            .unwrap(),
+    );
+    fs::write(repo.0.join(".gitignore"), "/.tasklode/\n").unwrap();
+    let source = "TODO bulbs.md";
+    let original = format!(
+        "- [ ] {}\n  Keep these notes.\n",
+        "Label bulbs carefully ".repeat(12).trim_end()
+    );
+    fs::write(repo.0.join(source), &original).unwrap();
+    let output = repo.text(&[
+        "setup",
+        "--yes",
+        "--no-serve",
+        "--source",
+        source,
+        "--no-mark-migrated",
+    ]);
+    assert!(output.contains(".tasklode/ is ignored by git; board settings will not be shared or backed up. Add !/.tasklode/ to .gitignore."));
+    assert!(output.contains("Undo setup: tasklode setup --undo"));
+    assert!(output.contains("Shortened titles: 1"));
+    assert!(!output.contains("shortened title;"));
+    assert_eq!(fs::read_to_string(repo.0.join(source)).unwrap(), original);
+    let config = Config::load(&repo.0).unwrap();
+    let folder = &config.boards[0].path;
+    let card = fs::read_dir(repo.0.join(folder))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    let before = fs::read_to_string(&card).unwrap();
+    assert_eq!(
+        tasklode_core::Setup::imported_from(&before).as_deref(),
+        Some(source)
+    );
+    repo.text(&["edit", "1", "--title", "Sort bulbs"]);
+    let after = fs::read_to_string(&card).unwrap();
+    assert_eq!(
+        tasklode_core::Setup::imported_from(&after).as_deref(),
+        Some(source)
+    );
+    assert_eq!(
+        tasklode_core::TaskFile::parse(&before).unwrap().body(),
+        tasklode_core::TaskFile::parse(&after).unwrap().body()
+    );
+
+    fs::write(
+        repo.0.join("TODO-seeds.yml"),
+        "# MIGRATED TO TASKLODE: 2026-01-01 | 1 TASKS | FOLDER: seeds\n- title: Count seeds\n",
+    )
+    .unwrap();
+    let preview = repo.run(&["setup", "--add", "--no-serve"]);
+    assert_eq!(preview.status.code(), Some(1));
+    let preview = String::from_utf8(preview.stdout)
+        .unwrap()
+        .replace('\\', "/");
+    assert!(
+        preview.contains(&format!(
+            "Already imported (skipped): {source} -> todo-bulbs"
+        )),
+        "{preview}"
+    );
+    assert!(preview.contains("Already imported (skipped): TODO-seeds.yml -> seeds"));
+    assert!(preview.contains("Suggested: e"));
+    assert!(!preview.contains("entries (Markdown checklist)"));
+}
+
+#[test]
+fn validate_reports_an_unconfigured_area_as_a_warning() {
+    let repo = Repo::empty();
+    repo.text(&["init"]);
+    fs::write(repo.task("TL-1-seeds.md"), "---\ntype: task\nid: TL-1\ntitle: Sort seeds\ntask_status: todo\ntask_area: Greenhouse\ncreated: 2026-01-01\n---\n").unwrap();
+    let result = repo.run(&["validate", "--json"]);
+    assert!(result.status.success());
+    let json: Value = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(json["ok"], true);
+    assert_eq!(json["problems"][0]["warning"], true);
+    assert!(String::from_utf8(result.stderr).unwrap().contains("warning: .tasklode/boards/main/TL-1-seeds.md: area \"Greenhouse\" is not listed in config.yml areas"));
 }
 
 #[test]
@@ -3140,10 +3236,9 @@ fn grouped_help_and_agent_guide_are_available_without_a_repository() {
     ] {
         assert!(help.contains(heading), "{help}");
     }
-    assert!(
-        help.trim_end()
-            .ends_with("More: tasklode help <command> · tasklode help agents")
-    );
+    assert!(help.contains("More: tasklode help <command> · tasklode help agents"));
+    assert!(help.find("Maintenance").unwrap() < help.find("Options:").unwrap());
+    assert!(!help.contains("\n\n\n"), "{help}");
     assert_eq!(repo.text(&["help", "move"]), repo.text(&["move", "--help"]));
     for command in [
         &["list"][..],

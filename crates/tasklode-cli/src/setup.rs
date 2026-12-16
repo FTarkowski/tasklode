@@ -48,7 +48,38 @@ pub fn run(
         .args(["rev-parse", "--is-inside-work-tree"])
         .output()
         .is_ok_and(|out| out.status.success() && out.stdout.starts_with(b"true"));
-    let (mut candidates, notes) = detect(&root, has_git, !existing_config);
+    let configured = if existing_config {
+        Config::load(&root).map_err(WriteError::File)?.boards
+    } else {
+        Vec::new()
+    };
+    let explicit_folder = options
+        .existing_folder
+        .as_deref()
+        .map(|path| source_path(&root, path, true))
+        .transpose()?;
+    let (mut candidates, notes, skipped) = detect(
+        &root,
+        has_git,
+        !existing_config,
+        configured
+            .iter()
+            .map(|board| board.path.as_path())
+            .chain(explicit_folder.as_deref()),
+    );
+    for (path, folder) in &skipped {
+        if path
+            .components()
+            .all(|part| matches!(part, std::path::Component::Normal(_)))
+            && root.join(path).is_file()
+        {
+            emit(format!(
+                "Already imported (skipped): {} -> {}",
+                display(path),
+                single_line(folder)
+            ))?;
+        }
+    }
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
@@ -62,10 +93,18 @@ pub fn run(
     });
     let top = candidates.len().min(5);
     let families: HashSet<_> = candidates[..top].iter().filter_map(family).collect();
+    let existing_default = candidates
+        .first()
+        .filter(|candidate| candidate.existing)
+        .map(|candidate| parent(&candidate.path).to_path_buf());
     let mut index = 0;
     candidates.retain(|candidate| {
         index += 1;
-        index <= top || family(candidate).is_some_and(|key| families.contains(&key))
+        index <= top
+            || family(candidate).is_some_and(|key| families.contains(&key))
+            || existing_default
+                .as_ref()
+                .is_some_and(|folder| sibling(candidate, folder))
     });
     let mut family_groups = BTreeMap::<_, Vec<usize>>::new();
     for (index, candidate) in candidates.iter().enumerate() {
@@ -112,9 +151,29 @@ pub fn run(
             .join(", ");
         emit(format!("  Sibling task lists: {numbers}"))?;
     }
-    let other = candidates.len() + 1;
-    let empty = other + 1;
-    emit(format!("  {other}. Other path\n  {empty}. Empty board"))?;
+    let suggested: Vec<_> = candidates
+        .iter()
+        .enumerate()
+        .filter(|(index, candidate)| {
+            *index == 0
+                || existing_default
+                    .as_ref()
+                    .is_some_and(|folder| sibling(candidate, folder))
+        })
+        .map(|(index, _)| index + 1)
+        .collect();
+    let default = if suggested.is_empty() {
+        "e".into()
+    } else {
+        suggested
+            .iter()
+            .map(usize::to_string)
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    emit(format!(
+        "  o. Other path\n  e. Empty board\nSuggested: {default}"
+    ))?;
 
     if !yes && !interactive {
         emit(format!(
@@ -134,8 +193,7 @@ pub fn run(
         Vec::new()
     } else if options.existing_folder.is_some() || !options.source.is_empty() {
         let mut selected = Vec::new();
-        if let Some(path) = &options.existing_folder {
-            let path = source_path(&root, path, true)?;
+        if let Some(path) = explicit_folder {
             let entries = fs::read_dir(root.join(&path))
                 .map_err(|error| file_error(&path, &error))?
                 .flatten()
@@ -156,47 +214,31 @@ pub fn run(
         }
         selected
     } else {
-        let default = if candidates.is_empty() { empty } else { 1 };
         let answer = if yes {
             String::new()
         } else {
             ask(&format!("Choose sources (comma-separated) [{default}] "))?
         };
-        let choices = if answer.is_empty() {
-            vec![default]
-        } else {
-            answer
-                .split(',')
-                .map(|value| {
-                    value
-                        .trim()
-                        .parse::<usize>()
-                        .ok()
-                        .filter(|n| (1..=empty).contains(n))
-                        .ok_or_else(|| WriteError::Invalid("choose numbers from the list".into()))
-                })
-                .collect::<Result<Vec<_>, _>>()?
-        };
-        match choices.as_slice() {
-            [choice] if *choice == empty => Vec::new(),
-            [choice] if *choice == other => {
+        match answer.to_ascii_lowercase().as_str() {
+            "e" | "empty" => Vec::new(),
+            "o" | "other" => {
                 let input = ask("Repository file or folder ")?;
-                vec![explicit_candidate(
-                    &root,
-                    Path::new(&input),
-                    &notes,
-                    &candidates,
-                )?]
+                let candidate = explicit_candidate(&root, Path::new(&input), &notes, &candidates)?;
+                if skipped.contains_key(&candidate.path) {
+                    return Err(WriteError::Invalid(
+                        "that source was already imported".into(),
+                    ));
+                }
+                vec![candidate]
             }
-            _ if choices.iter().all(|choice| *choice < other) => choices
-                .into_iter()
-                .map(|choice| candidates[choice - 1].clone())
+            "" => suggested
+                .iter()
+                .map(|number| candidates[number - 1].clone())
                 .collect(),
-            _ => {
-                return Err(WriteError::Invalid(
-                    "select Other path or Empty board on its own".into(),
-                ));
-            }
+            _ => numbers(&answer, candidates.len())?
+                .into_iter()
+                .map(|number| candidates[number - 1].clone())
+                .collect(),
         }
     };
     let mut paths = HashSet::new();
@@ -214,19 +256,11 @@ pub fn run(
     if let Some(index) = selected.iter().position(|candidate| candidate.existing) {
         selected[..=index].rotate_right(1);
     }
-    let layout = match options.boards {
+    let mut layout = match options.boards {
         Some(layout) => layout,
-        None if selected.len() > 1 && !yes => match ask("Boards: one or separate [one] ")?
-            .to_ascii_lowercase()
-            .as_str()
-        {
-            "" | "one" => BoardLayout::One,
-            "separate" => BoardLayout::Separate,
-            _ => return Err(WriteError::Invalid("choose one or separate".into())),
-        },
+        None if selected.len() > 1 && !yes => choose_layout(ask, BoardLayout::One)?,
         None => BoardLayout::One,
     };
-    let combined = selected.len() > 1 && matches!(layout, BoardLayout::One);
     if selected.len() > 1
         && selected
             .iter()
@@ -247,92 +281,39 @@ pub fn run(
             }
         })
         .collect::<Result<Vec<_>, _>>()?;
-    let areas: Vec<_> = selected.iter().map(source_area).collect();
-    let entries: Vec<_> = selected
+    let markable = selected
         .iter()
-        .zip(&sources)
-        .zip(&areas)
-        .map(|((candidate, source), area)| match candidate.format {
-            Some(format) if combined => SetupSource::AreaCollection(source, format, area),
-            Some(format) => SetupSource::Collection(source, format),
-            None if candidate.existing => SetupSource::Existing,
-            None => SetupSource::Notes(&candidate.path, &notes[&candidate.path]),
+        .filter(|candidate| {
+            candidate
+                .format
+                .is_some_and(|format| format != ImportFormat::Csv)
         })
+        .count();
+    let mut mark = markable > 0
+        && !options.no_mark_migrated
+        && (yes || options.mark_migrated || choose_migration(ask, markable, true)?);
+    let suggested = if interactive && !yes {
+        Setup::suggested_user_id(
+            &git_config(&root, "user.name"),
+            &git_config(&root, "user.email"),
+        )
+    } else {
+        String::new()
+    };
+    let agents = agent_suggestions(&root);
+    let mut people: Vec<_> = options
+        .person
+        .iter()
+        .map(|id| new_user(id, UserKind::Human))
         .collect();
-    let mut ids = HashSet::new();
-    let mut reserved = HashSet::new();
-    if existing_config {
-        for board in Config::load(&root).map_err(WriteError::File)?.boards {
-            ids.insert(board.id);
-            reserved.insert(board.resolved_path);
-        }
-    }
-    let inputs: Vec<_> = if combined || selected.is_empty() {
-        vec![selected.first()]
-    } else {
-        selected.iter().map(Some).collect()
-    };
-    let mut folders = Vec::new();
-    let mut names = Vec::new();
-    for candidate in inputs {
-        let (parent, name) = destination_name(candidate);
-        let id = (1..)
-            .map(|n| {
-                if n == 1 {
-                    name.clone()
-                } else {
-                    format!("{name}-{n}")
-                }
-            })
-            .find(|id| ids.insert(id.clone()))
-            .expect("board IDs are finite");
-        let folder = match candidate {
-            Some(candidate) if candidate.existing => candidate.path.clone(),
-            _ => destination(&root, &parent, &id, &reserved)?,
-        };
-        reserved.insert(root.join(&folder));
-        folders.push(folder);
-        names.push(id);
-    }
-    let boards: Vec<(&str, &Path, &[SetupSource<'_>])> = if selected.is_empty() {
-        vec![(&names[0], &folders[0], &[SetupSource::Empty])]
-    } else if combined {
-        vec![(&names[0], &folders[0], &entries)]
-    } else {
-        names
-            .iter()
-            .zip(&folders)
-            .zip(&entries)
-            .map(|((id, folder), entry)| {
-                (id.as_str(), folder.as_path(), std::slice::from_ref(entry))
-            })
-            .collect()
-    };
-    let mut plan = Setup::plan_many(&root, &boards)?;
-    let mut imported_areas = std::collections::BTreeSet::new();
-    for report in &plan.imports {
-        import_diagnostics(report)?;
-        imported_areas.extend(report.areas.iter().cloned());
-    }
-    if !imported_areas.is_empty() {
-        emit(single_line(&format!(
-            "Areas: {}",
-            imported_areas
-                .iter()
-                .cloned()
-                .collect::<Vec<_>>()
-                .join(", ")
-        )))?;
-    }
-    for report in &plan.adoptions {
-        let _ = report_adoption(report, false)?;
-    }
-    let count = plan.columns.values().sum::<usize>();
-    let existing = selected.first().filter(|candidate| candidate.existing);
-    if existing.is_none() && !selected.is_empty() && count == 0 {
-        return Err(WriteError::Invalid(
-            "no task files can be created from the selected sources".into(),
-        ));
+    let mut selected_agents: Vec<_> = options
+        .agent
+        .iter()
+        .map(|id| new_user(id, UserKind::Agent))
+        .collect();
+    if options.person.is_empty() && options.agent.is_empty() && interactive && !yes {
+        people = choose_person(ask, &suggested)?.into_iter().collect();
+        selected_agents = choose_agents(ask, &agents, &people)?;
     }
     if has_git
         && git(&root)
@@ -340,108 +321,237 @@ pub fn run(
             .output()
             .is_ok_and(|output| output.status.success() && !output.stdout.is_empty())
     {
-        emit("Warning: the Git working tree has uncommitted changes.")?;
+        emit(
+            "Warning: the Git working tree has uncommitted changes. Setup can be undone with tasklode setup --undo",
+        )?;
     }
-    let mut counts = plan
-        .columns
-        .iter()
-        .rev()
-        .map(|(column, count)| format!("{count} {column}"))
-        .collect::<Vec<_>>();
-    counts.push(format!("{} areas", imported_areas.len()));
-    let undo = setup_command("--undo", &root, explicit_root);
-    if let Some(candidate) = existing {
-        emit(format!(
-            "Use the existing folder {} with {} task files.",
-            display(&candidate.path),
-            candidate.entries
-        ))?;
-    }
-    if combined && existing.is_some() {
-        emit(format!(
-            "Import {count} task files into the existing folder ({}). Undo: {undo}.",
-            counts.join(", ")
-        ))?;
-    } else if existing.is_none() || folders.len() > 1 {
-        emit(single_line(&format!(
-            "Create {}/ with {count} task files ({}). Undo: {undo}.",
-            folders
-                .iter()
-                .skip(usize::from(existing.is_some()))
-                .map(|folder| display(folder))
-                .collect::<Vec<_>>()
-                .join("/, "),
-            counts.join(", "),
-        )))?;
-    } else {
-        emit(format!("Undo: {undo}."))?;
-    }
-    if !yes
-        && !matches!(
-            ask("Continue? [y/N] ")?.to_ascii_lowercase().as_str(),
-            "y" | "yes"
-        )
+    if has_git
+        && git(&root)
+            .args(["check-ignore", "--no-index", "-q", "--", ".tasklode/"])
+            .status()
+            .is_ok_and(|status| status.success())
     {
-        emit("Setup cancelled.")?;
-        return Ok(None);
+        emit(
+            ".tasklode/ is ignored by git; board settings will not be shared or backed up. Add !/.tasklode/ to .gitignore.",
+        )?;
     }
-    let markable = selected.iter().any(|candidate| {
-        candidate
-            .format
-            .is_some_and(|format| format != ImportFormat::Csv)
-    });
-    let mark = markable
-        && !options.no_mark_migrated
-        && (yes
-            || options.mark_migrated
-            || matches!(
-                ask("Mark the source file as migrated? [Y/n] ")?
-                    .to_ascii_lowercase()
-                    .as_str(),
-                "" | "y" | "yes"
-            ));
-    let import_counts = plan
-        .imports
-        .iter()
-        .map(|report| report.columns.values().sum::<usize>())
-        .collect::<Vec<_>>();
-    let imports =
-        selected
+    let areas: Vec<_> = selected.iter().map(source_area).collect();
+    loop {
+        let combined = selected.len() > 1 && matches!(layout, BoardLayout::One);
+        let entries: Vec<_> = selected
             .iter()
             .zip(&sources)
-            .enumerate()
-            .filter_map(|(index, (candidate, source))| {
-                candidate
-                    .format
-                    .map(|format| (index, &candidate.path, source, format))
+            .zip(&areas)
+            .map(|((candidate, source), area)| match candidate.format {
+                Some(format) => SetupSource::FileCollection(
+                    source,
+                    format,
+                    &candidate.path,
+                    combined.then_some(area.as_str()),
+                ),
+                None if candidate.existing => SetupSource::Existing,
+                None => SetupSource::Notes(&candidate.path, &notes[&candidate.path]),
+            })
+            .collect();
+        let mut ids = HashSet::new();
+        let mut reserved = HashSet::new();
+        for board in &configured {
+            ids.insert(board.id.clone());
+            reserved.insert(board.resolved_path.clone());
+        }
+        let inputs: Vec<_> = if combined || selected.is_empty() {
+            vec![selected.first()]
+        } else {
+            selected.iter().map(Some).collect()
+        };
+        let mut folders = Vec::new();
+        let mut names = Vec::new();
+        for candidate in inputs {
+            let (parent, name) = destination_name(candidate);
+            let id = (1..)
+                .map(|n| {
+                    if n == 1 {
+                        name.clone()
+                    } else {
+                        format!("{name}-{n}")
+                    }
+                })
+                .find(|id| ids.insert(id.clone()))
+                .expect("board IDs are finite");
+            let folder = match candidate {
+                Some(candidate) if candidate.existing => candidate.path.clone(),
+                _ => destination(&root, &parent, &id, &reserved)?,
+            };
+            reserved.insert(root.join(&folder));
+            folders.push(folder);
+            names.push(id);
+        }
+        let boards: Vec<(&str, &Path, &[SetupSource<'_>])> = if selected.is_empty() {
+            vec![(&names[0], &folders[0], &[SetupSource::Empty])]
+        } else if combined {
+            vec![(&names[0], &folders[0], &entries)]
+        } else {
+            names
+                .iter()
+                .zip(&folders)
+                .zip(&entries)
+                .map(|((id, folder), entry)| {
+                    (id.as_str(), folder.as_path(), std::slice::from_ref(entry))
+                })
+                .collect()
+        };
+        let mut plan = Setup::plan_many(&root, &boards)?;
+        emit("Setup plan")?;
+        let mut shortened = 0;
+        for report in &mut plan.imports {
+            report.warnings.retain(|issue| {
+                let was_shortened = issue.reason == "shortened title; full text kept in the body";
+                shortened += usize::from(was_shortened);
+                !was_shortened
             });
-    for ((index, path, source, format), count) in imports.zip(import_counts) {
-        if format == ImportFormat::Csv {
-            emit(format!(
-                "{} stays unchanged (CSV has no standard comment syntax).",
-                display(path)
-            ))?;
-        } else if mark {
-            let folder = &folders[if combined { 0 } else { index }];
-            plan.mark_migrated(path, source, format, folder, count)?;
+            import_diagnostics(report)?;
+        }
+        for report in &plan.adoptions {
+            let _ = report_adoption(report, false)?;
+        }
+        let existing = selected.first().filter(|candidate| candidate.existing);
+        if existing.is_none() && !selected.is_empty() && plan.columns.is_empty() {
+            return Err(WriteError::Invalid(
+                "no task files can be created from the selected sources".into(),
+            ));
+        }
+        for (index, (folder, count)) in folders.iter().zip(&plan.board_counts).enumerate() {
+            if let Some(candidate) = existing.filter(|_| index == 0) {
+                emit(format!(
+                    "  Use the existing folder {} ({} existing task files, {count} new)",
+                    display(folder),
+                    candidate.entries
+                ))?;
+            } else {
+                emit(format!(
+                    "  Create {}/ with {count} task files",
+                    display(folder)
+                ))?;
+            }
+        }
+        if !plan.columns.is_empty() {
+            let counts = plan
+                .columns
+                .iter()
+                .rev()
+                .map(|(status, count)| format!("{count} {status}"))
+                .collect::<Vec<_>>();
+            emit(format!("  New tasks by status: {}", list(&counts)))?;
+        }
+        let mut migrations = Vec::new();
+        let imports =
+            selected
+                .iter()
+                .zip(&sources)
+                .enumerate()
+                .filter_map(|(index, (candidate, source))| {
+                    candidate
+                        .format
+                        .map(|format| (index, &candidate.path, source, format))
+                });
+        let import_counts = plan
+            .imports
+            .iter()
+            .map(|report| report.columns.values().sum::<usize>())
+            .collect::<Vec<_>>();
+        for ((index, path, source, format), count) in imports.zip(import_counts) {
+            if format == ImportFormat::Csv {
+                emit(format!(
+                    "  {} stays unchanged (CSV has no standard comment syntax).",
+                    display(path)
+                ))?;
+            } else if mark && count > 0 {
+                let folder = &folders[if combined { 0 } else { index }];
+                plan.mark_migrated(path, source, format, folder, count)?;
+                migrations.push(display(path));
+            }
+        }
+        emit(format!(
+            "  Mark as migrated ({}): {}",
+            source_files(migrations.len()),
+            list(&migrations)
+        ))?;
+        emit(format!(
+            "  People: {}",
+            list(
+                &people
+                    .iter()
+                    .map(|user| user.id.clone())
+                    .collect::<Vec<_>>()
+            )
+        ))?;
+        emit(format!(
+            "  Agents: {}",
+            list(
+                &selected_agents
+                    .iter()
+                    .map(|user| user.id.clone())
+                    .collect::<Vec<_>>()
+            )
+        ))?;
+        emit(format!("  Shortened titles: {shortened}"))?;
+        emit(single_line(&format!(
+            "  Areas: {}",
+            list(&plan.areas.iter().cloned().collect::<Vec<_>>())
+        )))?;
+        let choice = if yes {
+            1
+        } else {
+            choose(
+                ask,
+                "1. Create  2. Change something  3. Cancel",
+                1,
+                &[
+                    &["create", "continue", "y", "yes"],
+                    &["change", "change something"],
+                    &["cancel", "n", "no"],
+                ],
+            )?
+        };
+        match choice {
+            1 => {
+                people.append(&mut selected_agents);
+                let plan = plan.with_users(&root, &people)?;
+                let board = plan.board.clone();
+                plan.apply(&root)?;
+                if options.no_serve {
+                    print_next_steps(&setup_command("--undo", &root, explicit_root))?;
+                }
+                return Ok(Some(board));
+            }
+            2 => {
+                match choose(
+                    ask,
+                    "Change: 1. Boards  2. Migration  3. People  4. Agents  5. Back",
+                    5,
+                    &[
+                        &["boards"],
+                        &["migration"],
+                        &["people"],
+                        &["agents"],
+                        &["back"],
+                    ],
+                )? {
+                    1 if selected.len() > 1 => layout = choose_layout(ask, layout)?,
+                    1 => emit("Board layout requires more than one source.")?,
+                    2 if markable > 0 => mark = choose_migration(ask, markable, mark)?,
+                    2 => emit("There are no source files to mark as migrated.")?,
+                    3 => people = choose_person(ask, &suggested)?.into_iter().collect(),
+                    4 => selected_agents = choose_agents(ask, &agents, &people)?,
+                    _ => {}
+                }
+            }
+            _ => {
+                emit("Setup cancelled.")?;
+                return Ok(None);
+            }
         }
     }
-    let users = if options.person.is_empty() && options.agent.is_empty() && interactive && !yes {
-        let name = git_config(&root, "user.name");
-        let email = git_config(&root, "user.email");
-        choose_users(&Setup::suggested_user_id(&name, &email), ask)?
-    } else {
-        options
-            .person
-            .iter()
-            .map(|id| new_user(id, UserKind::Human))
-            .chain(options.agent.iter().map(|id| new_user(id, UserKind::Agent)))
-            .collect()
-    };
-    plan = plan.with_users(&root, &users)?;
-    let board = plan.board.clone();
-    plan.apply(&root)?;
-    Ok(Some(board))
 }
 
 pub fn add_board(
@@ -488,41 +598,169 @@ fn git_config(root: &Path, key: &str) -> String {
         })
 }
 
-fn choose_users(
-    suggested: &str,
+fn choose(
     mut ask: impl FnMut(&str) -> Result<String, WriteError>,
-) -> Result<Vec<NewUser>, WriteError> {
-    let person = ask(&format!(
-        "Add people and agents: person ID ({suggested}; y to confirm, n for agents only, Enter to skip) "
+    prompt: &str,
+    default: usize,
+    aliases: &[&[&str]],
+) -> Result<usize, WriteError> {
+    let answer = ask(&format!("{prompt} [{default}] "))?.to_ascii_lowercase();
+    if answer.is_empty() {
+        return Ok(default);
+    }
+    answer
+        .parse::<usize>()
+        .ok()
+        .filter(|number| (1..=aliases.len()).contains(number))
+        .or_else(|| {
+            aliases
+                .iter()
+                .position(|words| words.contains(&answer.as_str()))
+                .map(|i| i + 1)
+        })
+        .ok_or_else(|| WriteError::Invalid("choose an option from the list".into()))
+}
+
+fn choose_layout(
+    ask: impl FnMut(&str) -> Result<String, WriteError>,
+    layout: BoardLayout,
+) -> Result<BoardLayout, WriteError> {
+    Ok(
+        match choose(
+            ask,
+            "Boards: 1. one board  2. separate boards",
+            if matches!(layout, BoardLayout::One) {
+                1
+            } else {
+                2
+            },
+            &[&["one", "one board"], &["separate", "separate boards"]],
+        )? {
+            1 => BoardLayout::One,
+            _ => BoardLayout::Separate,
+        },
+    )
+}
+
+fn source_files(count: usize) -> &'static str {
+    if count == 1 {
+        "source file"
+    } else {
+        "source files"
+    }
+}
+
+fn choose_migration(
+    ask: impl FnMut(&str) -> Result<String, WriteError>,
+    count: usize,
+    mark: bool,
+) -> Result<bool, WriteError> {
+    Ok(choose(
+        ask,
+        &format!(
+            "Mark the {} as migrated?  1. Yes  2. No",
+            source_files(count)
+        ),
+        if mark { 1 } else { 2 },
+        &[&["y", "yes"], &["n", "no"]],
+    )? == 1)
+}
+
+fn choose_person(
+    mut ask: impl FnMut(&str) -> Result<String, WriteError>,
+    suggested: &str,
+) -> Result<Option<NewUser>, WriteError> {
+    let answer = ask(&format!(
+        "Add yourself? Suggested ID from git: {suggested}  1. Yes  2. Use another ID  3. Skip [1] "
     ))?;
-    if person.is_empty() {
+    let id = match answer.to_ascii_lowercase().as_str() {
+        "" | "1" | "y" | "yes" => suggested.into(),
+        "2" | "use another id" => ask("Person ID ")?,
+        "3" | "n" | "no" | "skip" => return Ok(None),
+        _ => answer,
+    };
+    Ok(Some(new_user(&id, UserKind::Human)))
+}
+
+fn agent_suggestions(root: &Path) -> Vec<&'static str> {
+    let known = [
+        ("@claude", ".claude", "CLAUDE.md"),
+        ("@codex", ".codex", "AGENTS.md"),
+    ];
+    let detected: Vec<_> = known
+        .iter()
+        .filter(|(_, dir, file)| root.join(dir).is_dir() || root.join(file).is_file())
+        .map(|&(id, _, _)| id)
+        .collect();
+    if detected.is_empty() {
+        known.iter().map(|&(id, _, _)| id).collect()
+    } else {
+        detected
+    }
+}
+
+fn choose_agents(
+    mut ask: impl FnMut(&str) -> Result<String, WriteError>,
+    agents: &[&str],
+    people: &[NewUser],
+) -> Result<Vec<NewUser>, WriteError> {
+    let options = agents
+        .iter()
+        .enumerate()
+        .map(|(index, id)| format!("{}. {id}", index + 1))
+        .collect::<Vec<_>>()
+        .join("  ");
+    let answer = ask(&format!("Agents (comma-separated): {options} [none] "))?;
+    if answer.is_empty() || answer.eq_ignore_ascii_case("none") {
         return Ok(Vec::new());
     }
+    let mut ids: HashSet<_> = people.iter().map(|user| user.id.clone()).collect();
     let mut users = Vec::new();
-    if !person.eq_ignore_ascii_case("n") {
-        let id = if person.eq_ignore_ascii_case("y") {
-            suggested
+    for token in answer
+        .split(',')
+        .map(str::trim)
+        .filter(|token| !token.is_empty())
+    {
+        let id = if token.bytes().all(|byte| byte.is_ascii_digit()) {
+            agents[numbers(token, agents.len())?[0] - 1]
         } else {
-            &person
+            token
         };
-        users.push(new_user(id, UserKind::Human));
-    }
-    loop {
-        let agent = ask("Agent ID (1. @claude, 2. @codex, or custom ID; Enter to finish) ")?;
-        let id = match agent.as_str() {
-            "" => break,
-            "1" => "@claude",
-            "2" => "@codex",
-            id => id,
-        };
-        let agent = new_user(id, UserKind::Agent);
-        if users.iter().any(|entry| entry.id == agent.id) {
-            emit("That ID is already selected.")?;
-        } else {
-            users.push(agent);
+        let user = new_user(id, UserKind::Agent);
+        if ids.insert(user.id.clone()) {
+            users.push(user);
         }
     }
     Ok(users)
+}
+
+fn numbers(answer: &str, max: usize) -> Result<Vec<usize>, WriteError> {
+    answer
+        .split(',')
+        .map(|value| {
+            value
+                .trim()
+                .parse::<usize>()
+                .ok()
+                .filter(|n| (1..=max).contains(n))
+                .ok_or_else(|| WriteError::Invalid("choose numbers from the list".into()))
+        })
+        .collect()
+}
+
+fn list(items: &[String]) -> String {
+    if items.is_empty() {
+        "none".into()
+    } else {
+        single_line(&items.join(", "))
+    }
+}
+
+pub const NEXT_STEPS: &str = "Next steps: tasklode service install (keep it running after login), tasklode help (all commands)";
+
+fn print_next_steps(undo: &str) -> Result<(), WriteError> {
+    emit(NEXT_STEPS)?;
+    emit(format!("Undo setup: {undo}"))
 }
 
 fn new_user(id: &str, kind: UserKind) -> NewUser {
@@ -592,7 +830,13 @@ fn explicit_candidate(
                 WriteError::Invalid("no eligible Markdown notes in that folder".into())
             });
     }
-    collection(root, &path, true).ok_or_else(|| {
+    let candidate = fs::symlink_metadata(root.join(&path))
+        .ok()
+        .filter(|metadata| metadata.is_file())
+        .and_then(|_| fs::read_to_string(root.join(&path)).ok())
+        .filter(|text| !Setup::is_migrated(text))
+        .and_then(|text| collection(&path, &text));
+    candidate.ok_or_else(|| {
         WriteError::Invalid(
             "expected a YAML task list, Markdown checklist, CSV with a title column, or todo.txt"
                 .into(),
@@ -605,6 +849,14 @@ fn stem(path: &Path) -> String {
         .unwrap_or_default()
         .to_string_lossy()
         .to_ascii_lowercase()
+}
+
+fn parent(path: &Path) -> &Path {
+    path.parent().unwrap_or(Path::new(""))
+}
+
+fn sibling(candidate: &Candidate, folder: &Path) -> bool {
+    candidate.format.is_some() && parent(&candidate.path) == folder
 }
 
 fn family(candidate: &Candidate) -> Option<(PathBuf, &'static str)> {
@@ -685,34 +937,79 @@ fn existing_candidate(path: PathBuf, entries: usize) -> Candidate {
     }
 }
 
-fn detect(root: &Path, has_git: bool, find_existing: bool) -> (Vec<Candidate>, Notes) {
+fn detect<'a>(
+    root: &Path,
+    has_git: bool,
+    find_existing: bool,
+    known_folders: impl Iterator<Item = &'a Path>,
+) -> (Vec<Candidate>, Notes, BTreeMap<PathBuf, String>) {
     let mut candidates = Vec::new();
     let mut notes = Notes::new();
     let mut existing = BTreeMap::<PathBuf, usize>::new();
+    let mut skipped = BTreeMap::new();
+    for folder in known_folders {
+        for entry in fs::read_dir(root.join(folder))
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
+            if entry.file_type().is_ok_and(|kind| kind.is_file())
+                && entry.path().extension().is_some_and(|ext| ext == "md")
+                && let Ok(text) = fs::read_to_string(entry.path())
+                && Setup::is_task_file(&text)
+                && let Some(source) = Setup::imported_from(&text)
+            {
+                skipped
+                    .entry(source.into())
+                    .or_insert_with(|| display(folder));
+            }
+        }
+    }
     for path in setup_ignore::files(root, find_existing) {
+        if !collection_name(&path) {
+            continue;
+        }
+        let text = fs::read_to_string(root.join(&path)).ok();
+        if let Some(text) = &text
+            && Setup::is_migrated(text)
+        {
+            skipped.insert(
+                path,
+                Setup::migrated_folder(text).unwrap_or_else(|| "(unknown folder)".into()),
+            );
+            continue;
+        }
         if path.extension().is_some_and(|ext| ext == "md") {
             let parent = path
                 .parent()
                 .filter(|path| !path.as_os_str().is_empty())
                 .unwrap_or(Path::new("."));
-            if let Ok(text) = fs::read_to_string(root.join(&path)) {
-                if Setup::is_migrated(&text) {
-                    continue;
+            if let Some(text) = &text
+                && Setup::is_task_file(text)
+            {
+                if find_existing {
+                    *existing.entry(parent.into()).or_default() += 1;
                 }
-                if Setup::is_task_file(&text) {
-                    if find_existing {
-                        *existing.entry(parent.into()).or_default() += 1;
-                    }
-                    continue;
+                if let Some(source) = Setup::imported_from(text) {
+                    skipped
+                        .entry(source.into())
+                        .or_insert_with(|| display(parent));
                 }
+                continue;
             }
             if !path.starts_with(".tasklode") {
                 notes.entry(parent.into()).or_default().insert(path.clone());
             }
         }
-        if !path.starts_with(".tasklode") {
-            candidates.extend(collection(root, &path, false));
+        if !path.starts_with(".tasklode")
+            && let Some(text) = &text
+        {
+            candidates.extend(collection(&path, text));
         }
+    }
+    candidates.retain(|candidate| !skipped.contains_key(&candidate.path));
+    for paths in notes.values_mut() {
+        paths.retain(|path| !skipped.contains_key(path));
     }
     candidates.extend(
         existing
@@ -748,6 +1045,7 @@ fn detect(root: &Path, has_git: bool, find_existing: bool) -> (Vec<Candidate>, N
         candidate.changed = if has_git && !candidate.existing && score(candidate, 0).0 >= floor {
             git(root)
                 .args([
+                    "--literal-pathspecs",
                     "log",
                     "-1",
                     "--no-show-signature",
@@ -773,37 +1071,28 @@ fn detect(root: &Path, has_git: bool, find_existing: bool) -> (Vec<Candidate>, N
                 .map(|age| age.as_secs())
         });
     }
-    (candidates, notes)
+    (candidates, notes, skipped)
 }
 
-fn collection(root: &Path, path: &Path, explicit: bool) -> Option<Candidate> {
-    let ext = path
-        .extension()
+fn extension(path: &Path) -> String {
+    path.extension()
         .unwrap_or_default()
         .to_string_lossy()
-        .to_ascii_lowercase();
-    let name = path
-        .file_stem()
-        .unwrap_or_default()
-        .to_string_lossy()
-        .to_ascii_lowercase();
-    if !explicit
-        && !matches!(
-            ext.as_str(),
-            "md" | "markdown" | "csv" | "yaml" | "yml" | "txt"
-        )
-        && !KEYWORDS.contains(&name.as_str())
-        && !task_list_name(&name)
-    {
-        return None;
-    }
-    if !fs::symlink_metadata(root.join(path)).ok()?.is_file() {
-        return None;
-    }
-    let text = fs::read_to_string(root.join(path)).ok()?;
-    if Setup::is_migrated(&text) {
-        return None;
-    }
+        .to_ascii_lowercase()
+}
+
+fn collection_name(path: &Path) -> bool {
+    let name = stem(path);
+    matches!(
+        extension(path).as_str(),
+        "md" | "markdown" | "csv" | "yaml" | "yml" | "txt"
+    ) || KEYWORDS.contains(&name.as_str())
+        || task_list_name(&name)
+}
+
+fn collection(path: &Path, text: &str) -> Option<Candidate> {
+    let ext = extension(path);
+    let name = stem(path);
     let todo_syntax = name.starts_with("todo")
         || text.lines().any(|line| {
             let mut words = line.split_whitespace();
@@ -828,7 +1117,7 @@ fn collection(root: &Path, path: &Path, explicit: bool) -> Option<Candidate> {
         _ => &[ImportFormat::Gfm, ImportFormat::Yaml, ImportFormat::Csv],
     };
     formats.iter().find_map(|&format| {
-        let entries = format.entries(&text);
+        let entries = format.entries(text);
         (entries > 0).then(|| Candidate {
             path: path.into(),
             format: Some(format),
@@ -910,12 +1199,7 @@ fn git(root: &Path) -> Command {
         .env_remove("GIT_INDEX_FILE")
         .env("GIT_NO_LAZY_FETCH", "1")
         .stdin(Stdio::null())
-        .args([
-            "--no-optional-locks",
-            "--literal-pathspecs",
-            "-c",
-            "core.fsmonitor=false",
-        ]);
+        .args(["--no-optional-locks", "-c", "core.fsmonitor=false"]);
     git
 }
 
@@ -968,29 +1252,38 @@ mod tests {
     use super::*;
 
     #[test]
-    fn users_step_skips_or_collects_people_and_agents() {
+    fn member_prompts_accept_defaults_numbers_and_legacy_words() {
         let suggested = Setup::suggested_user_id("Łucja Example", "local@example.invalid");
         assert_eq!(suggested, "@lucja-example");
-        assert_eq!(
-            Setup::suggested_user_id("", "Example.Name@example.invalid"),
-            "@example-name"
-        );
-        let mut skip = [""].into_iter();
+        let person = choose_person(|_| Ok(String::new()), &suggested)
+            .unwrap()
+            .unwrap();
+        assert_eq!(person.id, suggested);
         assert!(
-            choose_users(&suggested, |_| Ok(skip.next().unwrap().into()))
+            choose_person(|_| Ok("n".into()), &suggested)
+                .unwrap()
+                .is_none()
+        );
+        let mut answers = ["2", "Editor_1"].into_iter();
+        let custom = choose_person(|_| Ok(answers.next().unwrap().into()), &suggested)
+            .unwrap()
+            .unwrap();
+        assert_eq!(custom.id, "@editor_1");
+        let agents =
+            choose_agents(|_| Ok("2,1,2".into()), &["@claude", "@codex"], &[person]).unwrap();
+        assert_eq!(
+            agents
+                .iter()
+                .map(|user| user.id.as_str())
+                .collect::<Vec<_>>(),
+            ["@codex", "@claude"]
+        );
+        assert!(
+            choose_agents(|_| Ok(String::new()), &["@claude"], &[])
                 .unwrap()
                 .is_empty()
         );
-
-        for (person, id) in [("y", "@lucja-example"), ("Editor_1", "@editor_1")] {
-            let mut answers = [person, "1", "2", "night-shift", ""].into_iter();
-            let users = choose_users(&suggested, |_| Ok(answers.next().unwrap().into())).unwrap();
-            let ids: Vec<_> = users.iter().map(|user| user.id.as_str()).collect();
-            assert_eq!(ids, [id, "@claude", "@codex", "@night-shift"]);
-            assert_eq!(users[0].kind, UserKind::Human);
-            assert!(users[1..].iter().all(|user| user.kind == UserKind::Agent));
-            assert!(users.iter().all(|user| user.email.is_none()));
-        }
+        assert!(choose_agents(|_| Ok("2".into()), &["@claude"], &[]).is_err());
     }
 
     #[test]

@@ -34,7 +34,7 @@ pub const AGENT_HELP: &str = include_str!("agents.txt");
     name = "tasklode",
     version,
     about = "Task boards stored as Markdown files in git",
-    help_template = "{about}\n\n{usage-heading} {usage}\n\n{options}\n\n{after-help}\n",
+    help_template = "{about}\n\n{usage-heading} {usage}{after-help}\n\nOptions:\n{options}",
     after_help = GROUPED_HELP
 )]
 pub struct Cli {
