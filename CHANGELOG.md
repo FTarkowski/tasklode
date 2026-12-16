@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.0.9] — daily-use fixes: card dates, column widths, setup
+
 ### Added
 
 - Offer an optional people and agents step in setup and show registration commands for unknown CLI authors.
@@ -20,13 +22,14 @@ All notable changes to this project are documented here. The format follows [Kee
 ### Fixed
 
 - Give columns default colors when setup creates a new board configuration.
-- Show focus outlines during keyboard navigation and remove the outline left after dragging a Board column resize handle.
+- Show focus outlines only during keyboard navigation, not after clicks, dragging a column edge or pressing Super, Shift or shortcuts.
 - Scope Ctrl+A and Cmd+A to the clicked Markdown body or Notes preview in the task editor.
 
 ## [0.0.8] — duplicate ID repair, browser demo, benchmark
 
 ### Added
 - Try Tasklode in a browser demo that saves changes on your device.
+- Add the Tasklode logo as the web UI favicon.
 - Add reproducible benchmarks: estimated tokens, real agent sessions and Git merges, comparing a single TODO.md with Tasklode.
 
 ### Fixed
@@ -125,7 +128,8 @@ All notable changes to this project are documented here. The format follows [Kee
 - CLI for people and agents: `list`, `show`, `new`, `move`, `edit`, `note`, `next`, `archive`, `restore`, `validate`, `user`, `priority`, `serve`; `--json`, `--fields`, `--as`.
 - Agent workflow guide and a reusable skill.
 
-[Unreleased]: https://github.com/FTarkowski/tasklode/compare/v0.0.8...HEAD
+[Unreleased]: https://github.com/FTarkowski/tasklode/compare/v0.0.9...HEAD
+[0.0.9]: https://github.com/FTarkowski/tasklode/compare/v0.0.8...v0.0.9
 [0.0.8]: https://github.com/FTarkowski/tasklode/compare/v0.0.7...v0.0.8
 [0.0.7]: https://github.com/FTarkowski/tasklode/compare/v0.0.6...v0.0.7
 [0.0.6]: https://github.com/FTarkowski/tasklode/compare/v0.0.5...v0.0.6
