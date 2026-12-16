@@ -205,7 +205,7 @@ impl Status {
             || self.name.eq_ignore_ascii_case("in progress")
     }
 
-    fn is_review(&self) -> bool {
+    pub(crate) fn is_review(&self) -> bool {
         self.review
             || self.id.eq_ignore_ascii_case("review")
             || self.name.eq_ignore_ascii_case("review")
@@ -925,7 +925,12 @@ pub fn validate_actor(root: &Path, id: &str) -> Result<(), crate::WriteError> {
             problem.path, problem.error
         )));
     }
-    validate_assignee(&users, id)
+    match validate_assignee(&users, id) {
+        Err(_) if crate::users::valid_id(id).is_ok() => Err(crate::WriteError::Invalid(format!(
+            "unknown user `{id}`; run `tasklode user add {id} --kind agent` for an agent or `tasklode user add {id} --kind human` for a person"
+        ))),
+        result => result,
+    }
 }
 
 /// `.tasklode/users.yml`; a missing file means no users.

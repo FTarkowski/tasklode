@@ -112,6 +112,12 @@ pub fn list_users(root: &Path) -> Result<Vec<UserUsage>, WriteError> {
 }
 
 pub fn add_user(root: &Path, user: &NewUser) -> Result<(), WriteError> {
+    let (text, users) = read_users(root)?;
+    let member = validated_new_user(&users, user)?;
+    append_users(root, text.as_deref(), users, vec![member])
+}
+
+fn validated_new_user(users: &[User], user: &NewUser) -> Result<User, WriteError> {
     valid_id(&user.id)?;
     let name = user.name.as_deref().map(valid_name).transpose()?;
     let email = user.email.as_deref().map(valid_email).transpose()?;
@@ -125,29 +131,52 @@ pub fn add_user(root: &Path, user: &NewUser) -> Result<(), WriteError> {
         .as_deref()
         .map(|name| valid_username("gitlab", name))
         .transpose()?;
-    let (text, users) = read_users(root)?;
-    available_email(&users, email)?;
-    available(&users, &user.id)?;
-    let member = User {
+    available_email(users, email)?;
+    available(users, &user.id)?;
+    Ok(User {
         id: user.id.clone(),
         name: name.map(str::to_owned),
         email: email.map(str::to_owned),
         kind: user.kind.text().into(),
         github: github.map(str::to_owned),
         gitlab: gitlab.map(str::to_owned),
-    };
-    append_users(root, text.as_deref(), users, vec![member])
+    })
 }
 
 fn append_users(
     root: &Path,
     text: Option<&str>,
-    mut users: Vec<User>,
+    users: Vec<User>,
     added: Vec<User>,
 ) -> Result<(), WriteError> {
     if added.is_empty() {
         return Ok(());
     }
+    let path = root.join(USERS);
+    let updated = render_added_users(&path, text, users, added)?;
+    write_settings_file(&path, text, &updated)
+}
+
+pub(crate) fn plan_new_users(
+    root: &Path,
+    selected: &[NewUser],
+) -> Result<(Option<String>, String), WriteError> {
+    let (text, mut users) = read_users(root)?;
+    let count = users.len();
+    for user in selected {
+        users.push(validated_new_user(&users, user)?);
+    }
+    let added = users.split_off(count);
+    let updated = render_added_users(&root.join(USERS), text.as_deref(), users, added)?;
+    Ok((text, updated))
+}
+
+fn render_added_users(
+    path: &Path,
+    text: Option<&str>,
+    mut users: Vec<User>,
+    added: Vec<User>,
+) -> Result<String, WriteError> {
     let entries: Vec<_> = added
         .iter()
         .map(|user| {
@@ -166,17 +195,16 @@ fn append_users(
             entry
         })
         .collect();
-    let path = root.join(USERS);
     let updated = edit_users(
-        &path,
+        path,
         text.unwrap_or(""),
         users.len(),
         None,
         UserEdit::Add(&entries),
     )?;
     users.extend(added);
-    check_users(&path, &updated, &users)?;
-    write_settings_file(&path, text, &updated)
+    check_users(path, &updated, &users)?;
+    Ok(updated)
 }
 
 pub fn plan_user_import(root: &Path) -> Result<Vec<UserImportCandidate>, WriteError> {

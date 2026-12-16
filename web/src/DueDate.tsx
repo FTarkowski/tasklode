@@ -1,17 +1,12 @@
-import { t, locale } from './i18n/index.ts'
+import { formatDate } from './cardDisplay.ts'
+import type { DateFormat } from './cardDisplay.ts'
+import { t } from './i18n/index.ts'
 
-const dueDateFormat = new Intl.DateTimeFormat(locale, {
-  month: 'short',
-  day: 'numeric',
-  timeZone: 'UTC',
-})
-
-export default function DueDate({ due, today }: { due: string; today: string }) {
+export default function DueDate({ due, today, format }: { due: string; today: string; format?: DateFormat }) {
   const overdue = due < today
-  const date = new Date(`${due}T00:00:00Z`)
-  const label = Number.isFinite(date.getTime()) ? dueDateFormat.format(date) : due
+  const label = formatDate(due, format)
   return (
-    <span className={overdue ? 'overdue' : undefined}>
+    <span className={overdue ? 'due-date overdue' : 'due-date'}>
       <time dateTime={due} title={due}>
         {overdue ? t('date.overdue', { date: label }) : label}
       </time>

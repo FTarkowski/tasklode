@@ -1,36 +1,19 @@
 /// <reference types="node" />
 
-import { readdirSync, readFileSync } from 'node:fs'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 
-const src = new URL('./', import.meta.url)
-const css = readFileSync(new URL('index.css', src), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
-const selectors = new Set(
-  [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+const css = readFileSync(new URL('index.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+const hiddenOutlineSelectors = new Set(
+  rules
     .filter(([, , declarations]) => /(?:^|;)\s*outline:\s*none\s*(?:;|$)/.test(declarations))
     .flatMap(([, selector]) => selector.split(',').map((part) => part.trim())),
 )
 
-let count = 0
-for (const name of readdirSync(src).filter((file) => file.endsWith('.tsx'))) {
-  const source = readFileSync(new URL(name, src), 'utf8')
-  // shortcut: direct JSX attributes in source files; use a JSX parser if these move into spreads or expressions.
-  for (const tag of source.split(/(?=<\/?[a-zA-Z][\w.-]*(?:\s|\/?>))/)) {
-    const tabindex = /\stabIndex\s*=\s*\{\s*-1\s*\}/.exec(tag)
-    if (!tabindex) continue
-    const after = tag.slice(tabindex.index + tabindex[0].length).split(/(?<!=)>/)[0]
-    const attributes = tag.slice(0, tabindex.index) + after
-    // Menu items and listbox options are keyboard destinations with visible focus.
-    if (/\srole=["'](?:menuitem|option)["']/.test(attributes)) continue
-    const classes = /\sclassName=["']([^"']+)["']/.exec(attributes)?.[1].split(/\s+/).filter(Boolean)
-    if (classes?.includes('editor-error') && /\srole=["']alert["']/.test(attributes)) continue
-    if (!classes?.length) throw new Error(`${name}: tabIndex={-1} needs a className with a focus rule`)
-    for (const nameOfClass of classes) {
-      if (!selectors.has(`.${nameOfClass}:focus`)) {
-        throw new Error(`${name}: .${nameOfClass}:focus must set outline: none`)
-      }
-      count++
-    }
-  }
-}
-if (!count) throw new Error('No focus rules checked')
-console.log(`${count} focus rules checked`)
+assert.ok(hiddenOutlineSelectors.has(':focus:not(:focus-visible)'))
+assert.ok(hiddenOutlineSelectors.has(':root[data-pointer-focus] :focus'))
+assert.ok(rules.some(([, selector, declarations]) =>
+  selector.trim() === ':focus-visible' && /outline:\s*2px solid/.test(declarations),
+))
+console.log('Global focus outline rules checked')

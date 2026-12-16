@@ -4,6 +4,25 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- Offer an optional people and agents step in setup and show registration commands for unknown CLI authors.
+- Set explicit queue and handoff defaults during setup when the board has a review column.
+- Show creation dates on Board cards and offer Short, Day/month, and Month/day date formats for creation and due dates.
+- Fit Board columns to the screen, set a shared width, or reset widths from Board View options.
+- Resize Board columns with the pointer or keyboard and remember widths per board.
+
+### Changed
+
+- Preserve unmapped YAML and CSV import values in a Markdown comment visible in the raw editor.
+- Update agent guidance to use the board’s agreed priorities and allow direct editing of task body text.
+
+### Fixed
+
+- Give columns default colors when setup creates a new board configuration.
+- Show focus outlines during keyboard navigation and remove the outline left after dragging a Board column resize handle.
+- Scope Ctrl+A and Cmd+A to the clicked Markdown body or Notes preview in the task editor.
+
 ## [0.0.8] — duplicate ID repair, browser demo, benchmark
 
 ### Added

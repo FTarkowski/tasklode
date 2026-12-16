@@ -105,6 +105,8 @@ Link edits use the line editor and version-checked writes. Insertion checks both
 
 ## 4. Body sections
 
+CSV and YAML imports, including setup, append non-empty unmapped fields in a single HTML comment at the end of the body. For example, `<!-- imported: checkbox: true -->`. Multiple fields use one line each. Mapped values are stored in their destination fields or body sections. The raw editor shows the comment and the Markdown preview hides it.
+
 The MVP card panel can replace the whole Markdown body when the user explicitly saves a body edit. Field edits leave the body untouched. Section-specific operations use the headings below:
 
 | Heading | Who writes | Rule |

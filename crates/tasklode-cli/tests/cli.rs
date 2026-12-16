@@ -1338,6 +1338,9 @@ fn attributes_task_writes_and_notes_without_reformatting_the_file() {
     fs::write(&path, &initial).unwrap();
     let declined = repo.run(&["--as", "@unknown", "edit", "2", "--title", "Changed"]);
     assert_eq!(declined.status.code(), Some(1));
+    let error = String::from_utf8(declined.stderr).unwrap();
+    assert!(error.contains("tasklode user add @unknown --kind agent"));
+    assert!(error.contains("tasklode user add @unknown --kind human"));
     assert_eq!(fs::read_to_string(&path).unwrap(), initial);
 
     let task = repo.json(&[
@@ -1770,7 +1773,10 @@ fn import_csv_maps_quoted_rows_and_reports_unknown_columns_and_row_errors() {
     let task = repo.json(&["show", "1"]);
     assert_eq!(task["title"], "Answer, please");
     assert_eq!(task["tags"], json!(["docs", "help"]));
-    assert_eq!(task["body"], "First \"quote\"\r\nsecond");
+    assert_eq!(
+        task["body"],
+        "First \"quote\"\r\nsecond\n\n<!-- imported: external: ignored -->"
+    );
     assert_eq!(task["priority"], "high");
     assert_eq!(task["due"], "2026-01-03");
     assert_eq!(fs::read(&file).unwrap(), src.as_bytes());
@@ -1815,6 +1821,11 @@ fn import_yaml_accepts_lists_and_aliases_and_keeps_unmapped_values() {
   description: Check the seedlings.
   link: docs/seedlings.md
   extra: {tray: 2, rows: [a, b]}
+  checkbox: true
+  empty: null
+  title_alias: ""
+  summary: Duplicate title
+  marker: "text --> tail"
 - summary: Assemble the trellis
   status: in-progress
   project: garden
@@ -1836,7 +1847,7 @@ fn import_yaml_accepts_lists_and_aliases_and_keeps_unmapped_values() {
     assert_eq!(out.status.code(), Some(1));
     let report: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(report["areas"], json!(["garden"]));
-    assert_eq!(report["problems"][0]["line"], 15);
+    assert_eq!(report["problems"][0]["line"], 20);
     assert_eq!(fs::read(&config).unwrap(), before);
     assert!(repo.json(&["list"]).as_array().unwrap().is_empty());
 
@@ -1850,8 +1861,14 @@ fn import_yaml_accepts_lists_and_aliases_and_keeps_unmapped_values() {
     assert_eq!(first["due"], "2026-03-01");
     let body = first["body"].as_str().unwrap();
     assert!(body.starts_with("Check the seedlings.\n\nDocs: docs/seedlings.md"));
-    assert!(body.contains("    extra:"));
+    assert!(body.contains("<!-- imported:\nextra:"));
     assert!(body.contains("tray: 2"));
+    assert!(body.contains("\ncheckbox: true\nmarker:"));
+    assert!(body.contains("text --&gt; tail"));
+    assert!(body.ends_with("\n-->"));
+    for key in ["summary:", "state:", "priority:", "empty:", "title_alias:"] {
+        assert!(!body.contains(key), "{body}");
+    }
     assert_eq!(repo.json(&["show", "2"])["status"], "in-progress");
     assert!(
         fs::read_to_string(&config)
@@ -2042,6 +2059,11 @@ fn wizard_imports_thirty_yaml_tasks_and_undo_only_removes_generated_files() {
     fs::write(&source, &yaml).unwrap();
     let output = run_wizard(&repo, "main");
     assert!(output.contains("30 entries (YAML)"));
+    assert!(!output.contains("Add people and agents"));
+    assert_eq!(
+        fs::read_to_string(repo.0.join(".tasklode/users.yml")).unwrap(),
+        "users: []\n"
+    );
     assert!(output.contains("Create docs") && output.contains("todo-tasklode/ with 30 task files"));
     assert!(output.contains("23 todo, 7 done, 2 areas"));
     assert!(output.contains("Areas: garage, garden"));

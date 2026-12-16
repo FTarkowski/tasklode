@@ -6,13 +6,14 @@ use std::path::{Component, Path, PathBuf};
 use saphyr::Yaml;
 use serde::{Deserialize, Serialize};
 
-use crate::board_settings::{board_entry, replace_node};
+use crate::board_settings::{board_entry, replace_node, replace_queue_setting};
 use crate::edit::{read_mapping, yaml_key};
 use crate::fingerprint::version;
 use crate::init::{initial_config, resolve_new_board_folder};
 use crate::settings::{settings_error, write_settings_bytes, write_settings_file};
 use crate::tasks::{next_after, slug};
-use crate::{AdoptReport, Config, ImportFormat, ImportReport, WriteError};
+use crate::users::plan_new_users;
+use crate::{AdoptReport, COLORS, Config, ImportFormat, ImportReport, NewUser, WriteError};
 
 const META: &str = ".tasklode";
 const CONFIG: &str = ".tasklode/config.yml";
@@ -42,6 +43,8 @@ struct Manifest {
     folders: Vec<PathBuf>,
     files: Vec<WrittenFile>,
     config_before: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    users_before: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -109,6 +112,44 @@ impl Setup {
             ("main".into(), initial_config(root, name, "TL")?)
         };
         let mut config = Config::parse(root, &text).map_err(WriteError::Invalid)?;
+
+        if original.is_none() {
+            let ids = config.statuses.iter().map(|status| status.id.as_str());
+            text = replace_node(&config_path, &text, "statuses", colored_statuses(ids))?;
+        }
+
+        if let Some(review) = config.statuses.iter().find(|status| status.is_review()) {
+            if config.agent_queue.columns.is_none() {
+                let columns = config
+                    .statuses
+                    .iter()
+                    .filter(|status| {
+                        matches!(
+                            status.id.as_str(),
+                            "todo" | "backlog" | "open" | "pending" | "queue"
+                        ) && !status.is_review()
+                            && !config.done_statuses.contains(&status.id)
+                    })
+                    .map(|status| yaml_key(&status.id))
+                    .collect();
+                text = replace_queue_setting(
+                    &config_path,
+                    &text,
+                    "next",
+                    "columns",
+                    Some(Yaml::Sequence(columns)),
+                )?;
+            }
+            if config.agent_queue.status.is_none() {
+                text = replace_queue_setting(
+                    &config_path,
+                    &text,
+                    "handoff",
+                    "status",
+                    Some(yaml_key(&review.id)),
+                )?;
+            }
+        }
 
         let mut files = Vec::new();
         let mut import = None;
@@ -195,6 +236,7 @@ impl Setup {
             folders,
             files,
             config_before: original,
+            users_before: None,
         };
         manifest.validate()?;
         Ok(Self {
@@ -207,6 +249,40 @@ impl Setup {
         })
     }
 
+    pub fn with_users(mut self, root: &Path, users: &[NewUser]) -> Result<Self, WriteError> {
+        if users.is_empty() {
+            return Ok(self);
+        }
+        let path = Path::new(USERS);
+        checked_path(root, path)?;
+        let (before, text) = plan_new_users(root, users)?;
+        self.manifest.users_before = before;
+        let file = WrittenFile {
+            path: path.into(),
+            version: version(text.as_bytes()),
+        };
+        if let Some(index) = self
+            .manifest
+            .files
+            .iter()
+            .position(|file| file.path == path)
+        {
+            self.manifest.files[index] = file;
+            self.contents[index] = text;
+        } else {
+            // Publish the configuration after the registry.
+            let index = self.manifest.files.len() - 1;
+            self.manifest.files.insert(index, file);
+            self.contents.insert(index, text);
+        }
+        Ok(self)
+    }
+
+    pub fn suggested_user_id(name: &str, email: &str) -> String {
+        let local = email.split_once('@').map_or("", |(local, _)| local);
+        format!("@{}", slug(name, &slug(local, "member")))
+    }
+
     pub fn apply(self, root: &Path) -> Result<(), WriteError> {
         let manifest_path = checked_path(root, Path::new(MANIFEST))?;
         let json = serde_json::to_string_pretty(&self.manifest)
@@ -216,6 +292,7 @@ impl Setup {
             folders: Vec::new(),
             files: Vec::new(),
             config_before: self.manifest.config_before.clone(),
+            users_before: self.manifest.users_before.clone(),
         };
         let metadata = root.join(META);
         if self
@@ -261,11 +338,7 @@ impl Setup {
                 if file.path == Path::new(CONFIG) {
                     check_new_ids(root, content, &self.manifest.board_folder)?;
                 }
-                let before = self
-                    .manifest
-                    .config_before
-                    .as_deref()
-                    .filter(|_| file.path == Path::new(CONFIG));
+                let before = applied.before(&file.path);
                 write_settings_file(&path, before, content)?;
                 applied.files.push(file);
             }
@@ -300,6 +373,31 @@ impl Setup {
     }
 }
 
+fn colored_statuses<'a>(ids: impl Iterator<Item = &'a str>) -> Yaml<'a> {
+    let mut palette = COLORS
+        .into_iter()
+        .filter(|color| !matches!(*color, "gray" | "yellow" | "purple" | "green"))
+        .cycle();
+    Yaml::Sequence(
+        ids.map(|id| {
+            let color = match id {
+                "todo" | "backlog" => "gray",
+                "in-progress" | "doing" => "yellow",
+                "review" => "purple",
+                "done" => "green",
+                _ => palette.next().expect("the palette has custom colors"),
+            };
+            Yaml::Mapping(
+                [("id", id), ("color", color)]
+                    .into_iter()
+                    .map(|(key, value)| (yaml_key(key), yaml_key(value)))
+                    .collect(),
+            )
+        })
+        .collect(),
+    )
+}
+
 fn check_new_ids(root: &Path, config: &str, folder: &Path) -> Result<(), WriteError> {
     let config = Config::parse(root, config).map_err(WriteError::Invalid)?;
     let (_, ids) = config.task_numbers(root);
@@ -318,6 +416,16 @@ fn check_new_ids(root: &Path, config: &str, folder: &Path) -> Result<(), WriteEr
 }
 
 impl Manifest {
+    fn before(&self, path: &Path) -> Option<&str> {
+        if path == Path::new(CONFIG) {
+            self.config_before.as_deref()
+        } else if path == Path::new(USERS) {
+            self.users_before.as_deref()
+        } else {
+            None
+        }
+    }
+
     fn validate(&self) -> Result<(), WriteError> {
         let mut seen = HashSet::new();
         if !safe_relative(&self.board_folder)
@@ -349,11 +457,7 @@ impl Manifest {
         for file in self.files.iter().rev() {
             let path = checked_path(root, &file.path)?;
             let current = read_optional(&path)?;
-            let before = self
-                .config_before
-                .as_deref()
-                .filter(|_| file.path == Path::new(CONFIG))
-                .map(str::as_bytes);
+            let before = self.before(&file.path).map(str::as_bytes);
             if current.as_deref() == before {
                 continue;
             }
@@ -462,6 +566,110 @@ fn remove_empty_folder(path: &Path) -> Result<(), WriteError> {
 mod tests {
     use super::*;
     use crate::{NewTask, tempdir::Dir};
+
+    #[test]
+    fn setup_colors_new_statuses() {
+        let root = Dir::new();
+        Setup::plan(&root.0, Path::new("tasks"), SetupSource::Empty)
+            .unwrap()
+            .apply(&root.0)
+            .unwrap();
+        let config = Config::load(&root.0).unwrap();
+        let colors: Vec<_> = config.statuses.iter().map(|s| s.color.as_deref()).collect();
+        assert_eq!(
+            colors,
+            [Some("gray"), Some("yellow"), Some("purple"), Some("green")]
+        );
+
+        let Yaml::Sequence(custom) =
+            colored_statuses(["backlog", "doing", "waiting", "testing"].into_iter())
+        else {
+            panic!("expected statuses");
+        };
+        let colors: Vec<_> = custom.iter().map(|s| s["color"].as_str()).collect();
+        assert_eq!(
+            colors,
+            [Some("gray"), Some("yellow"), Some("blue"), Some("orange")]
+        );
+    }
+
+    #[test]
+    fn setup_writes_queue_defaults_when_review_exists() {
+        for statuses in [
+            None,
+            Some("[backlog, todo, done]"),
+            Some("[backlog, todo, review, done]"),
+        ] {
+            let root = Dir::new();
+            if let Some(statuses) = statuses {
+                Config::init(&root.0, "existing", "TL").unwrap();
+                let path = root.0.join(CONFIG);
+                let before = fs::read_to_string(&path).unwrap();
+                fs::write(
+                    &path,
+                    before.replace("[todo, in-progress, review, done]", statuses),
+                )
+                .unwrap();
+            }
+            Setup::plan(&root.0, Path::new("tasks"), SetupSource::Empty)
+                .unwrap()
+                .apply(&root.0)
+                .unwrap();
+            let config = Config::load(&root.0).unwrap();
+            let expected = match statuses {
+                None => Some(vec!["todo".into()]),
+                Some(statuses) if statuses.contains("review") => {
+                    Some(vec!["backlog".into(), "todo".into()])
+                }
+                _ => None,
+            };
+            assert_eq!(
+                config.agent_queue.status.as_deref(),
+                expected.as_ref().map(|_| "review")
+            );
+            assert_eq!(config.agent_queue.columns, expected);
+        }
+    }
+
+    #[test]
+    fn setup_users_round_trip_with_undo() {
+        for existing in [false, true] {
+            let root = Dir::new();
+            let registry = root.0.join(USERS);
+            let before = "# Local registry\r\nusers:\r\n  - id: '@owner'\r\n    kind: human\r\n";
+            if existing {
+                Config::init(&root.0, "existing", "TL").unwrap();
+                fs::write(&registry, before).unwrap();
+            }
+            let user = NewUser {
+                id: "@helper".into(),
+                name: None,
+                email: None,
+                kind: crate::UserKind::Agent,
+                github: None,
+                gitlab: None,
+            };
+            Setup::plan(&root.0, Path::new("tasks"), SetupSource::Empty)
+                .unwrap()
+                .with_users(&root.0, &[user])
+                .unwrap()
+                .apply(&root.0)
+                .unwrap();
+            let (users, error) = crate::load_users(&root.0);
+            assert!(error.is_none());
+            assert_eq!(users.last().unwrap().id, "@helper");
+            assert_eq!(users.last().unwrap().kind, "agent");
+            if existing {
+                assert!(fs::read_to_string(&registry).unwrap().starts_with(before));
+            }
+            Setup::undo(&root.0, false).unwrap();
+            if existing {
+                assert_eq!(fs::read_to_string(&registry).unwrap(), before);
+            } else {
+                assert!(!registry.exists());
+            }
+        }
+    }
 
     #[test]
     fn rolls_back_if_an_existing_board_claims_a_planned_id() {

@@ -1,3 +1,4 @@
+import type { RefObject } from 'react'
 import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { DragDropProvider, DragOverlay, useDroppable } from '@dnd-kit/react'
 import { useSortable } from '@dnd-kit/react/sortable'
@@ -8,10 +9,12 @@ import ActionMenu from './ActionMenu.tsx'
 import BoardSortSelect from './BoardSortSelect.tsx'
 import { parseBoardSort, sortBoardCards } from './boardSort.ts'
 import type { BoardSort } from './boardSort.ts'
-import { displayTaskId, formatUpdated, localDate } from './cardDisplay.ts'
+import { displayTaskId, formatDate, formatUpdated, localDate } from './cardDisplay.ts'
+import type { DateFormat } from './cardDisplay.ts'
 import { dropSlot, resolveCardMove } from './cardMove.ts'
 import { cardUrl, opensCard } from './cardPanel.ts'
 import ColumnEditor from './ColumnEditor.tsx'
+import { clampBoardColumnWidth, defaultBoardColumnWidth, maxColumnWidth, minBoardColumnWidth } from './columnWidths.ts'
 import DueDate from './DueDate.tsx'
 import EditorDialog from './EditorDialog.tsx'
 import { createCardFilter } from './filter.ts'
@@ -50,13 +53,15 @@ function ActivityLabel({ activity }: { activity: CardActivity }) {
 
 type CardPresentation = ReturnType<typeof splitCardFields> & {
   idDisplay?: TaskIdDisplay
+  dateFormat?: DateFormat
   membersForAvatars?: ReadonlyMap<string, BoardUser>
 }
 
 function CardContent({ card, column, today, presentation, activity }: {
   card: Card; column?: Column; today: string; presentation: CardPresentation; activity?: CardActivity
 }) {
-  const { heading, details, idDisplay } = presentation
+  const { heading, details, idDisplay, dateFormat } = presentation
+  const createdLabel = card.created && t('date.created', { date: card.created })
   const status = column?.name ?? card.status
   const priority = card.priority && <PriorityMark priority={card.priority} live announce />
   const trailingPriority = heading.at(-1) === 'priority'
@@ -73,7 +78,7 @@ function CardContent({ card, column, today, presentation, activity }: {
         mark: presentation.membersForAvatars && <AssigneeNames ids={card.assignees} members={presentation.membersForAvatars} />,
       }
       case 'tags': return { text: card.tags.join(', ') }
-      case 'due': return { text: card.due, mark: card.due && <DueDate due={card.due} today={today} /> }
+      case 'due': return { text: card.due, mark: card.due && <DueDate due={card.due} today={today} format={dateFormat} /> }
       case 'updated': return { text: card.updated, mark: card.updated && (
         <time dateTime={card.updated} title={card.updated}>{formatUpdated(card.updated)}</time>
       ) }
@@ -116,6 +121,9 @@ function CardContent({ card, column, today, presentation, activity }: {
         )}
         {activity && <ActivityLabel key={card.version} activity={activity} />}
       </div>
+      {card.created && <time className="card-created" dateTime={card.created} title={createdLabel} aria-label={createdLabel}>
+        {formatDate(card.created, dateFormat)}
+      </time>}
     </>
   )
 }
@@ -248,7 +256,7 @@ function TaskCard({ boardId, locked, manual, columns, columnCards, onMove, onArc
 
 function BoardColumn({
   board, column, index, cards, visibleCards, today, presentation, highlightedId, activity, currentUser, selectedId, locked, dragDisabled, previewId, dropIndex, sortedDropTarget,
-  instructionsId, sortOverride, boardSort, onSortChange, onSaved, onHide, onMove, onCopy, onPaste, onActivateCard, removalFocus, activeLinks, onShowLinks,
+  width = defaultBoardColumnWidth, onResize, onResizeStart, instructionsId, sortOverride, boardSort, onSortChange, onSaved, onHide, onMove, onCopy, onPaste, onActivateCard, removalFocus, activeLinks, onShowLinks,
 }: {
   board: Board
   column: Column
@@ -268,6 +276,9 @@ function BoardColumn({
   previewId?: string
   dropIndex?: number
   sortedDropTarget: boolean
+  width?: number
+  onResize?: (width: number) => void
+  onResizeStart?: () => void
   sortOverride: BoardSort | null
   boardSort: BoardSort
   onSortChange?: (sort: BoardSort | null) => void
@@ -283,6 +294,13 @@ function BoardColumn({
   const [openDialog, setDialog] = useState<{ kind: 'edit' | 'task' | 'archive' | 'delete'; trigger: HTMLButtonElement }>()
   const [sortDialog, setSortDialog] = useState<{ trigger: HTMLButtonElement; value: BoardSort | null }>()
   const sort = sortOverride ?? boardSort
+  const [previewWidth, setPreviewWidth] = useState<number>()
+  const resizeDrag = useRef<{ pointer: number; x: number; width: number; onStart?: () => void } | null>(null)
+  const shownWidth = previewWidth ?? width
+  function resize(next: number) {
+    const clamped = clampBoardColumnWidth(next)
+    if (clamped !== width) onResize?.(clamped)
+  }
   const [moving, setMoving] = useState(false)
   const [moveError, setMoveError] = useState<string>()
   const moveTrigger = useRef<HTMLButtonElement>(null)
@@ -320,7 +338,7 @@ function BoardColumn({
   }
 
   return (
-    <section className="column" data-column-id={column.id} tabIndex={-1} aria-label={name}>
+    <section className="column" style={{ flexBasis: shownWidth }} data-column-id={column.id} tabIndex={-1} aria-label={name}>
       <header className="column-heading">
         <div className="column-title">
           <h2><StatusMark name={name} color={column.color} /></h2>
@@ -429,6 +447,59 @@ function BoardColumn({
           </li>
         )}
       </ul>
+      {(onResize || previewWidth !== undefined) && <span
+        className="board-resize"
+        role="separator"
+        tabIndex={0}
+        aria-label={t('board.resize', { name })}
+        aria-description={t('board.resizeHelp')}
+        title={t('board.resizeHelp')}
+        aria-orientation="vertical"
+        aria-valuemin={minBoardColumnWidth}
+        aria-valuemax={maxColumnWidth}
+        aria-valuenow={shownWidth}
+        aria-valuetext={t('table.width', { width: shownWidth })}
+        onClick={(event) => event.stopPropagation()}
+        onPointerDown={(event) => {
+          if (!onResize || event.button !== 0 || resizeDrag.current) return
+          event.preventDefault()
+          resizeDrag.current = { pointer: event.pointerId, x: event.clientX, width, onStart: onResizeStart }
+          setPreviewWidth(width)
+          event.currentTarget.setPointerCapture(event.pointerId)
+        }}
+        onPointerMove={(event) => {
+          const start = resizeDrag.current
+          if (start?.pointer !== event.pointerId) return
+          if (event.clientX !== start.x) {
+            start.onStart?.()
+            start.onStart = undefined
+          }
+          setPreviewWidth(clampBoardColumnWidth(start.width + event.clientX - start.x))
+        }}
+        onPointerUp={(event) => {
+          const start = resizeDrag.current
+          if (start?.pointer !== event.pointerId) return
+          resizeDrag.current = null
+          setPreviewWidth(undefined)
+          resize(start.width + event.clientX - start.x)
+        }}
+        onLostPointerCapture={(event) => {
+          if (resizeDrag.current?.pointer !== event.pointerId) return
+          resizeDrag.current = null
+          setPreviewWidth(undefined)
+        }}
+        onDoubleClick={() => resize(defaultBoardColumnWidth)}
+        onKeyDown={(event) => {
+          if (resizeDrag.current) return
+          if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+            event.preventDefault()
+            resize(width + (event.key === 'ArrowLeft' ? -8 : 8))
+          } else if (event.key === 'Enter') {
+            event.preventDefault()
+            resize(defaultBoardColumnWidth)
+          }
+        }}
+      />}
       {sortDialog && (
         <EditorDialog trigger={sortDialog.trigger} title={t('board.sort.forColumn', { name })}
           submitLabel={t('common.save')} pendingLabel={t('common.saving')} submitDisabled={!onSortChange}
@@ -478,9 +549,9 @@ function BoardColumn({
 }
 
 export default function BoardView({
-  board, query, hidden, cardFields, boardSort, columnSorts, onColumnSortChange, idDisplay, cardOpen, shortcutsEnabled, activityDisplay = 'highlight_and_label', membersForAvatars,
+  board, query, hidden, cardFields, boardSort, columnSorts, onColumnSortChange, idDisplay, dateFormat, cardOpen, shortcutsEnabled, activityDisplay = 'highlight_and_label', membersForAvatars,
   highlightedId, activity, currentUser, locked, dragDisabled, onDragChange, onSaved, onHide, onMove, onOpenCard, removalFocus,
-  revealedId, linkArrowSeconds,
+  revealedId, linkArrowSeconds, boardRef, columnWidths, fitWidth, onResize, onResizeStart,
 }: {
   board: Board
   query: string
@@ -488,8 +559,14 @@ export default function BoardView({
   cardFields: CardField[]
   boardSort: BoardSort
   columnSorts?: Record<string, BoardSort | null>
+  boardRef: RefObject<HTMLDivElement | null>
+  columnWidths?: Record<string, number>
+  fitWidth?: number
+  onResizeStart?: () => void
+  onResize?: (column: string, width: number) => void
   onColumnSortChange?: (column: string, sort: BoardSort | null) => void
   idDisplay?: TaskIdDisplay
+  dateFormat?: DateFormat
   cardOpen?: CardOpen
   shortcutsEnabled: boolean
   activityDisplay?: ActivityDisplay
@@ -516,7 +593,7 @@ export default function BoardView({
   const [copiedId, setCopiedId] = useState<string>()
   const [boardMessage, setBoardMessage] = useState<{ text: string; error?: boolean }>()
   const pasting = useRef(false)
-  const presentation = { ...splitCardFields(cardFields), idDisplay, membersForAvatars }
+  const presentation = { ...splitCardFields(cardFields), idDisplay, dateFormat, membersForAvatars }
 
   useEffect(() => {
     if (!boardMessage) return
@@ -615,7 +692,8 @@ export default function BoardView({
     setLinkSelection({ id })
   }
 
-  const { boardRef, preview, announcement, dragHandlers, updateAfterScroll, canOpenCard, resetPointerDrag } = useBoardDrag({
+  const { preview, announcement, dragHandlers, updateAfterScroll, canOpenCard, resetPointerDrag } = useBoardDrag({
+    boardRef,
     cards: board.cards,
     disabled,
     onDragChange,
@@ -716,6 +794,9 @@ export default function BoardView({
               key={column.id}
               board={board}
               column={column}
+              width={fitWidth ?? (columnWidths && Object.hasOwn(columnWidths, column.id) ? columnWidths[column.id] : undefined)}
+              onResizeStart={onResizeStart}
+              onResize={onResize && ((width) => onResize(column.id, width))}
               index={index}
               cards={cardsByStatus.get(column.id) ?? []}
               visibleCards={visibleCards.get(column.id) ?? []}

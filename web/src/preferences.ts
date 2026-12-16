@@ -1,17 +1,21 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { getMe, getPreferences, repositorySlug, savePreferences, setTaskActor } from './api.ts'
 import type { Identity, Preferences } from './api.ts'
+import { parseDateFormat } from './cardDisplay.ts'
 import { parseBoardSort } from './boardSort.ts'
-import { readColumnWidths } from './columnWidths.ts'
+import { readBoardColumnWidths, readColumnWidths } from './columnWidths.ts'
 import { t } from './i18n/index.ts'
 import { tableFields } from './tableSort.ts'
 import { allCardFields, readFieldList } from './viewFields.ts'
 
 const browserKey = 'tasklode-browser-member'
+const boardFitColumnsKey = 'tasklode-board-fit-columns'
+const boardColumnWidthsKey = 'tasklode-board-column-widths'
 const columnWidthsKey = 'tasklode-column-widths'
 const homeBoardKey = 'tasklode-home-board'
 const cardFieldsKey = 'tasklode-card-fields'
 const tableColumnOrderKey = 'tasklode-table-column-order'
+const dateFormatKey = 'tasklode-date-format'
 const taskIdDisplayKey = 'tasklode-task-id-display'
 const cardOpenKey = 'tasklode-card-open'
 const shortcutsEnabledKey = 'tasklode-shortcuts-enabled'
@@ -71,6 +75,16 @@ function readLocalBoardSorts(): Pick<Preferences, 'board_sort' | 'board_column_s
   }
 }
 
+function readLocalBoardFitColumns(): Record<string, boolean> {
+  try {
+    const data: unknown = JSON.parse(readLocal(boardFitColumnsKey) ?? '{}')
+    if (!data || typeof data !== 'object' || Array.isArray(data)) return {}
+    return Object.fromEntries(Object.entries(data).filter(([, value]) => typeof value === 'boolean'))
+  } catch {
+    return {}
+  }
+}
+
 function localAppearance(): Preferences {
   const mode = readLocal('tasklode-mode')
   const activityDisplay = readLocal(activityDisplayKey)
@@ -91,8 +105,11 @@ function localAppearance(): Preferences {
     edit_locked: readLocal('tasklode-edit-locked') === 'true',
     home_board: readLocal(homeBoardKey),
     column_widths: readColumnWidths(readLocal(columnWidthsKey)),
+    board_column_widths: readBoardColumnWidths(readLocal(boardColumnWidthsKey)),
+    board_fit_columns: readLocalBoardFitColumns(),
     card_fields: readFieldList(readLocal(cardFieldsKey), allCardFields),
     table_column_order: readFieldList(readLocal(tableColumnOrderKey), tableFields),
+    date_format: parseDateFormat(readLocal(dateFormatKey)) ?? 'short',
     task_id_display: readLocal(taskIdDisplayKey) === 'full' ? 'full' : 'short',
   }
 }
@@ -103,6 +120,15 @@ export function mergePreferences(previous: Preferences, patch: Preferences): Pre
   if (patch.hidden_columns) result.hidden_columns = { ...previous.hidden_columns, ...patch.hidden_columns }
   if (patch.hidden_fields) result.hidden_fields = { ...previous.hidden_fields, ...patch.hidden_fields }
   if (patch.column_widths) result.column_widths = { ...previous.column_widths, ...patch.column_widths }
+  if (patch.board_fit_columns) result.board_fit_columns = { ...previous.board_fit_columns, ...patch.board_fit_columns }
+  if (patch.board_column_widths) {
+    result.board_column_widths = {
+      ...previous.board_column_widths,
+      ...Object.fromEntries(Object.entries(patch.board_column_widths).map(([board, widths]) =>
+        [board, { ...previous.board_column_widths?.[board], ...widths }],
+      )),
+    }
+  }
   if (patch.table_sort) result.table_sort = { ...previous.table_sort, ...patch.table_sort }
   if (patch.board_sort) result.board_sort = { ...previous.board_sort, ...patch.board_sort }
   if (patch.board_column_sort) {
@@ -224,8 +250,16 @@ export function usePreferences(refresh: number, fingerprint: string | undefined,
         const { board_sort, board_column_sort } = mergePreferences(readLocalBoardSorts(), patch)
         saveLocal(boardSortKey, JSON.stringify({ board_sort, board_column_sort }))
       }
+      if (patch.board_fit_columns) {
+        saveLocal(boardFitColumnsKey, JSON.stringify({ ...readLocalBoardFitColumns(), ...patch.board_fit_columns }))
+      }
+      if (patch.board_column_widths) {
+        const previous = { board_column_widths: readBoardColumnWidths(readLocal(boardColumnWidthsKey)) }
+        saveLocal(boardColumnWidthsKey, JSON.stringify(mergePreferences(previous, patch).board_column_widths))
+      }
       if (patch.card_fields) saveLocal(cardFieldsKey, JSON.stringify(patch.card_fields))
       if (patch.table_column_order) saveLocal(tableColumnOrderKey, JSON.stringify(patch.table_column_order))
+      if (patch.date_format) saveLocal(dateFormatKey, patch.date_format)
       if (patch.task_id_display) saveLocal(taskIdDisplayKey, patch.task_id_display)
       if (patch.card_open) saveLocal(cardOpenKey, patch.card_open)
       if (patch.shortcuts_enabled !== undefined) saveLocal(shortcutsEnabledKey, String(patch.shortcuts_enabled))

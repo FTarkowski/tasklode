@@ -189,7 +189,7 @@ h1, h2, h3 {
   color: var(--muted);
 }
 
-.filter-bar:focus-within {
+:where(:root:not([data-pointer-focus])) .filter-bar:has(input:focus-visible) {
   border-color: var(--accent);
   outline: 1px solid var(--accent);
 }
@@ -273,6 +273,28 @@ h1, h2, h3 {
 
 .view-options input {
   accent-color: var(--accent);
+}
+
+.view-options .view-widths {
+  gap: 6px;
+  margin-block: 8px;
+  padding-block: 8px;
+  border-block: 1px solid var(--border);
+}
+
+.view-fit-columns {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.view-column-width {
+  display: grid;
+  gap: 4px;
+}
+
+.view-widths button {
+  justify-self: start;
 }
 
 .view-sort {
@@ -526,6 +548,11 @@ button:disabled {
   inset-block-start: 6px;
   inset-inline-end: 4px;
   pointer-events: none;
+}
+
+:focus:not(:focus-visible),
+:root[data-pointer-focus] :focus {
+  outline: none;
 }
 
 :focus-visible {
@@ -833,13 +860,35 @@ button:disabled {
 }
 
 .column {
+  position: relative;
   display: flex;
-  flex: 0 0 320px;
+  flex: none;
   flex-direction: column;
   min-inline-size: 0;
   border: 1px solid var(--border);
   border-radius: 6px;
   background: var(--board-column);
+}
+
+.board-resize {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: -7px;
+  inline-size: 10px;
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+}
+
+.board-resize:is(:hover, :active, :focus-visible)::after {
+  position: absolute;
+  inset: 4px auto 4px 1px;
+  border-inline-end: 2px solid var(--accent);
+  content: '';
+}
+
+.board-resize:focus-visible {
+  outline-offset: -2px;
 }
 
 .column-heading {
@@ -1027,7 +1076,7 @@ button.danger-action {
   --metadata-line: calc(12px * 1.5);
   position: relative;
   display: grid;
-  grid-template-rows: var(--metadata-line) 2lh var(--metadata-line);
+  grid-template-rows: var(--metadata-line) 2lh var(--metadata-line) auto;
   grid-template-columns: minmax(0, 1fr);
   flex: none;
   gap: 2px;
@@ -1076,6 +1125,15 @@ button.danger-action {
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   overflow: hidden;
+  color: var(--text);
+}
+
+.card-created {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.card-details .due-date:not(.overdue), .card-heading .due-date:not(.overdue) {
   color: var(--text);
 }
 
@@ -1441,7 +1499,7 @@ button.danger-action {
   background: color-mix(in srgb, var(--column), var(--accent) 10%);
 }
 
-.color-options input:focus-visible + .color-option {
+:where(:root:not([data-pointer-focus])) .color-options input:focus-visible + .color-option {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
@@ -2043,12 +2101,6 @@ button:enabled:focus-visible, select:focus-visible {
 .card:focus-visible {
   outline-width: 1px;
   outline-offset: -1px;
-}
-
-/* Containers focused by a click or by code (not reachable with Tab) get no ring. */
-/* Keep in sync: every container given tabIndex={-1} (focused by click or code, never by Tab) belongs here. */
-.columns:focus, .column:focus, .cards:focus, .git-popover:focus {
-  outline: none;
 }
 
 .card.highlighted-card {

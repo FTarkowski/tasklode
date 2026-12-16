@@ -1,7 +1,7 @@
 /// <reference types="node" />
 
 import assert from 'node:assert/strict'
-import type { Board, CreatedTask, TaskDetails } from './api.ts'
+import type { Board, CreatedTask, Preferences, TaskDetails } from './api.ts'
 import { createDemoBackend } from './demo/backend.ts'
 import { demoSeed } from './demoSeed.ts'
 
@@ -61,5 +61,22 @@ assert.notEqual((await waiting).fingerprint, fingerprint)
 assert.ok((await read<TaskDetails[]>(`${boardPath}/archived`)).some(({ id }) => id === created.id))
 await write(`${taskPath}/restore`, 'POST', {})
 assert.equal((await read<TaskDetails[]>(`${boardPath}/archived`)).length, 0)
+
+const preferencesPath = '/api/me/preferences?user=%40anna'
+await write(preferencesPath, 'PUT', { date_format: 'numeric' })
+request = createDemoBackend(seed, storage)
+assert.equal((await read<Preferences>(preferencesPath)).date_format, 'dmy')
+for (const date_format of ['dmy', 'mdy']) {
+  await write(preferencesPath, 'PUT', { date_format })
+  assert.equal((await read<Preferences>(preferencesPath)).date_format, date_format)
+}
+await write(preferencesPath, 'PUT', { board_column_widths: { main: { todo: 450, done: 360 } }, board_fit_columns: { main: true, other: true } })
+await write(preferencesPath, 'PUT', { board_column_widths: { main: { todo: 520 } }, board_fit_columns: { main: false } })
+
+request = createDemoBackend(seed, storage)
+const preferences = await read<Preferences>(preferencesPath)
+assert.equal(preferences.date_format, 'mdy')
+assert.deepEqual(preferences.board_fit_columns, { main: false, other: true })
+assert.deepEqual(preferences.board_column_widths, { main: { todo: 520, done: 360 } })
 
 console.log('Demo backend check passed')

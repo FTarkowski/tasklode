@@ -4,6 +4,7 @@ import type { Board, BoardSummary, CardMove, LinkTask, Preferences, Renumbered, 
 import ActionMenu from './ActionMenu.tsx'
 import ArchiveDialog from './ArchiveDialog.tsx'
 import BoardView from './BoardView.tsx'
+import { defaultBoardColumnWidth, fitBoardColumnWidth, maxColumnWidth, minBoardColumnWidth } from './columnWidths.ts'
 import CardPanel from './CardPanel.tsx'
 import PeopleManager from './PeopleManager.tsx'
 import BoardSettings from './BoardSettings.tsx'
@@ -442,6 +443,56 @@ export default function App({ repositories, repository }: { repositories?: Repos
   const hiddenFields = prefs.hidden_fields?.[preferenceView] ?? (personal ? [] : localList(viewFieldsKey))
   const boardSort = board ? parseBoardSort(prefs.board_sort?.[board.id]) ?? 'manual' : 'manual'
   const columnSorts = board ? prefs.board_column_sort?.[board.id] : undefined
+  const boardRef = useRef<HTMLDivElement>(null)
+  const [fittedWidth, setFittedWidth] = useState(defaultBoardColumnWidth)
+  const boardHidden = revealed ? hidden.filter((status) => status !== revealedStatus) : hidden
+  const visibleColumns = board?.columns.filter((column) => !boardHidden.includes(column.id)) ?? []
+  const visibleColumnCount = visibleColumns.length
+  const fitColumns = board !== undefined && prefs.board_fit_columns?.[board.id] === true
+  const boardWidths = board && prefs.board_column_widths?.[board.id]
+  const firstColumn = visibleColumns[0] ?? board?.columns[0]
+  const firstColumnWidth = firstColumn && boardWidths && Object.hasOwn(boardWidths, firstColumn.id)
+    ? boardWidths[firstColumn.id] : defaultBoardColumnWidth
+
+  useLayoutEffect(() => {
+    const container = boardRef.current
+    if (!container || !fitColumns || view !== 'board') return
+
+    function measure(element: HTMLDivElement) {
+      const style = getComputedStyle(element)
+      const gap = parseFloat(style.columnGap)
+      // Leave room for the "Add column" button so fitted columns do not cause a scrollbar.
+      const addColumn = element.querySelector<HTMLElement>('.add-column')
+      const reserved = addColumn ? addColumn.offsetWidth + gap : 0
+      const width = element.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - reserved
+      setFittedWidth(fitBoardColumnWidth(width, visibleColumnCount, gap, minBoardColumnWidth, maxColumnWidth))
+    }
+
+    measure(container)
+    const observer = new ResizeObserver(() => measure(container))
+    observer.observe(container)
+    return () => observer.disconnect()
+  }, [boardContentKey, fitColumns, view, visibleColumnCount])
+
+  function changeBoardWidths(width: number) {
+    if (!board) return
+    const columns = new Set([...Object.keys(boardWidths ?? {}), ...board.columns.map(({ id }) => id)])
+    profile.change({
+      board_fit_columns: { [board.id]: false },
+      board_column_widths: { [board.id]: Object.fromEntries([...columns].map((id) => [id, width])) },
+    })
+  }
+
+  function resizeBoardColumn(column?: string, width?: number) {
+    if (!board) return
+    const widths = fitColumns ? Object.fromEntries(visibleColumns.map(({ id }) => [id, fittedWidth])) : {}
+    if (column !== undefined && width !== undefined) widths[column] = width
+    profile.change({
+      ...(fitColumns && { board_fit_columns: { [board.id]: false } }),
+      board_column_widths: { [board.id]: widths },
+    })
+  }
+
   const cardFields = resolveCardFields(prefs.card_fields, hiddenFields)
   const tableOrder = resolveTableColumns(prefs.table_column_order)
 
@@ -669,6 +720,9 @@ export default function App({ repositories, repository }: { repositories?: Repos
           )}
         {board && <ViewOptions view={view} cardFields={cardFields} tableOrder={tableOrder}
           hiddenFields={hiddenFields} idDisplay={prefs.task_id_display} sort={sort} boardSort={boardSort}
+          fitColumns={fitColumns} columnWidth={fitColumns ? fittedWidth : firstColumnWidth}
+          onFitColumnsChange={(fit) => profile.change({ board_fit_columns: { [board.id]: fit } })}
+          onColumnWidthChange={changeBoardWidths}
           onBoardSortChange={(sort) => profile.change({ board_sort: { [board.id]: sort } })}
           disabled={preferencesDisabled} error={profile.error} onRetry={profile.retry}
           onChange={profile.change} onToggleTableField={toggleTableField} onSortChange={setSortOverride} />}
@@ -692,13 +746,19 @@ export default function App({ repositories, repository }: { repositories?: Repos
                 dragDisabled={pendingMove !== null}
                 onDragChange={(active) => { dragging.current = active }}
                 query={query}
-                hidden={revealed ? hidden.filter((status) => status !== revealedStatus) : hidden}
+                hidden={boardHidden}
                 revealedId={revealed?.id}
                 cardFields={cardFields}
                 boardSort={boardSort}
                 columnSorts={columnSorts}
+                boardRef={boardRef}
+                columnWidths={boardWidths}
+                fitWidth={fitColumns ? fittedWidth : undefined}
+                onResizeStart={!preferencesDisabled && fitColumns ? () => resizeBoardColumn() : undefined}
+                onResize={preferencesDisabled ? undefined : resizeBoardColumn}
                 onColumnSortChange={preferencesDisabled ? undefined : (column, sort) =>
                   profile.change({ board_column_sort: { [board.id]: { [column]: sort } } })}
+                dateFormat={prefs.date_format}
                 idDisplay={prefs.task_id_display}
                 cardOpen={prefs.card_open}
                 shortcutsEnabled={shortcutsEnabled}
@@ -729,6 +789,7 @@ export default function App({ repositories, repository }: { repositories?: Repos
                 fields={visibleTableColumns(tableOrder, hiddenFields)}
                 idDisplay={prefs.task_id_display}
                 cardOpen={prefs.card_open}
+                dateFormat={prefs.date_format}
                 columnWidths={prefs.column_widths}
                 membersForAvatars={membersForAvatars}
                 highlightedId={highlightedId}
