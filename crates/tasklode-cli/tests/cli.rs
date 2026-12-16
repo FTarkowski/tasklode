@@ -2003,7 +2003,8 @@ fn bare_setup_without_a_terminal_lists_only_the_top_five_and_writes_nothing() {
     let out = repo.run(&["--no-open"]);
     assert_eq!(out.status.code(), Some(1));
     let text = String::from_utf8(out.stdout).unwrap();
-    assert_eq!(text.matches("entries (YAML)").count(), 5);
+    assert_eq!(text.matches("1 entry (YAML)").count(), 4);
+    assert_eq!(text.matches("20 entries (YAML)").count(), 1);
     assert!(text.contains("tasks-wanted-draft.yml"));
     for hidden in [
         "private.yml",
@@ -2065,26 +2066,34 @@ fn run_wizard(repo: &Repo, board: &str, extra: &[&str]) -> String {
     let _ = child.kill();
     let _ = child.wait();
     let output = result.expect("setup should print the board URL");
+    let ending: Vec<_> = output.lines().rev().take(5).collect();
+    assert_eq!(
+        ending[..4],
+        [
+            "Undo setup: tasklode setup --undo",
+            "  tasklode help              all commands",
+            "  tasklode service install   keep it running after login",
+            "Next steps:",
+        ]
+    );
     assert!(
-        output.lines().any(
-            |line| line.starts_with("Tasklode: http://tasklode.localhost:")
-                && line.ends_with(&format!("?board={board}"))
-        ),
+        ending[4].starts_with("Board: http://tasklode.localhost:")
+            && ending[4].ends_with(&format!("?board={board}")),
         "{output}"
     );
-    assert!(output.contains("Next steps: tasklode service install (keep it running after login), tasklode help (all commands)"));
-    assert!(output.contains("Undo setup: tasklode setup --undo"));
     output
 }
 
 #[test]
 fn wizard_imports_thirty_yaml_tasks_and_undo_only_removes_generated_files() {
     let repo = Repo::empty();
-    let git = Command::new("git")
-        .args(["init", "--quiet"])
-        .current_dir(&repo.0)
-        .output()
-        .is_ok_and(|out| out.status.success());
+    success(
+        Command::new("git")
+            .args(["init", "--quiet"])
+            .current_dir(&repo.0)
+            .output()
+            .unwrap(),
+    );
     fs::create_dir_all(repo.0.join("docs/todo")).unwrap();
     fs::write(repo.0.join("docs/todo/keep.txt"), "Keep this folder.").unwrap();
     let source = repo.0.join("docs/TODO.yml");
@@ -2107,8 +2116,14 @@ fn wizard_imports_thirty_yaml_tasks_and_undo_only_removes_generated_files() {
     assert!(output.contains("Create docs") && output.contains("todo-tasklode/ with 30 task files"));
     assert!(output.contains("New tasks by status: 23 todo, 7 done"));
     assert!(output.contains("Areas: garage, garden"));
-    if git {
-        assert!(output.contains("Git working tree has uncommitted changes"));
+    assert!(!output.contains("Git working tree has uncommitted changes"));
+    for label in [
+        "People:",
+        "Agents:",
+        "Shortened titles:",
+        "Mark as migrated",
+    ] {
+        assert!(!output.contains(label), "{output}");
     }
     assert_eq!(fs::read(&source).unwrap(), yaml.as_bytes());
     assert_eq!(repo.text(&["validate"]).trim(), "ok: 30 tasks in 1 boards");
@@ -2427,6 +2442,10 @@ fn setup_imports_alongside_existing_tasks_in_ignored_nested_repositories() {
             .unwrap()
             .replace('\\', "/");
         assert!(preview.contains("Suggested: 1, 2, 3"), "{preview}");
+        assert!(
+            preview.contains("docs/proj/todo (1 task file)"),
+            "{preview}"
+        );
         for path in ["Use the existing folder docs/proj/todo", first, second] {
             assert!(preview.contains(path), "{preview}");
         }
@@ -2500,6 +2519,26 @@ fn setup_imports_alongside_existing_tasks_in_ignored_nested_repositories() {
 }
 
 #[test]
+fn setup_suggests_all_siblings_with_the_base_list_first() {
+    let repo = Repo::empty();
+    fs::create_dir(repo.0.join("docs")).unwrap();
+    fs::write(repo.0.join("docs/TODO.yml"), "- title: Label seed tray\n").unwrap();
+    fs::write(
+        repo.0.join("docs/TODO-www.yml"),
+        "- title: Check garden map\n- title: Update watering guide\n",
+    )
+    .unwrap();
+    let output = repo.text(&["setup", "--yes", "--no-serve"]);
+    let output = output.replace('\\', "/");
+    assert!(output.contains("Suggested: 2, 1\n"), "{output}");
+    assert!(output.contains("docs/TODO.yml — 1 entry (YAML)"));
+    assert!(output.contains("docs/TODO-www.yml — 2 entries (YAML)"));
+    assert!(output.contains("Mark as migrated (source files): docs/TODO.yml, docs/TODO-www.yml"));
+    assert_eq!(repo.text(&["validate"]).trim(), "ok: 3 tasks in 1 boards");
+    assert_eq!(Config::load(&repo.0).unwrap().boards[0].id, "todo");
+}
+
+#[test]
 fn setup_discovery_skips_recorded_sources_and_migration_headers() {
     let repo = Repo::empty();
     success(
@@ -2527,6 +2566,8 @@ fn setup_discovery_skips_recorded_sources_and_migration_headers() {
     assert!(output.contains(".tasklode/ is ignored by git; board settings will not be shared or backed up. Add !/.tasklode/ to .gitignore."));
     assert!(output.contains("Undo setup: tasklode setup --undo"));
     assert!(output.contains("Shortened titles: 1"));
+    assert!(output.contains("with 1 task file\n"));
+    assert!(!output.contains("Areas:"));
     assert!(!output.contains("shortened title;"));
     assert_eq!(fs::read_to_string(repo.0.join(source)).unwrap(), original);
     let config = Config::load(&repo.0).unwrap();
