@@ -4,7 +4,9 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::path::Path;
 
-use saphyr::{LoadableYamlNode, Mapping, MarkedYaml, SafelyIndex, Yaml, YamlData, YamlEmitter};
+use saphyr::{
+    LoadableYamlNode, Mapping, MarkedYaml, SafelyIndex, Scalar, Yaml, YamlData, YamlEmitter,
+};
 use serde::Serialize;
 
 use crate::board::{Config, Status, load_users, resolve_board_path, scalar};
@@ -398,15 +400,17 @@ fn yaml_task(
         let value = value.trim().to_lowercase();
         (priorities.is_empty() || priorities.contains(&value)).then_some(value)
     });
-    let mut area = take_text(
-        &mut fields,
-        &["area", "category", "project", "labels"],
-        |value| {
-            valid_area_name(&value.trim().to_lowercase())
-                .is_ok()
-                .then_some(value)
-        },
-    );
+    let mut area = take_text(&mut fields, &["area", "category", "project"], |value| {
+        valid_area_name(&value.trim().to_lowercase())
+            .is_ok()
+            .then_some(value)
+    });
+    let label_area = take_text(&mut fields, &["labels"], |value| {
+        valid_area_name(&value.trim().to_lowercase())
+            .is_ok()
+            .then_some(value)
+    });
+    area = area.or(label_area);
     let due = take_text(&mut fields, &["due", "deadline"], |value| {
         let value = value.trim();
         validate_due(value).is_ok().then(|| value.to_owned())
@@ -429,25 +433,29 @@ fn yaml_task(
         if area.is_none() {
             area = tags.first().cloned();
         }
-        // Keep the original label list in the YAML block as well.
+        if !tags.is_empty() {
+            fields.remove(&crate::edit::yaml_key("labels"));
+        }
     }
     if let Some(docs) = docs {
         append_body(&mut body, &format!("Docs: {docs}"));
     }
-    if !fields.is_empty() {
+    let mut extra = Vec::new();
+    for (key, value) in fields {
+        if matches!(value, Yaml::Value(Scalar::Null))
+            || value.as_vec().is_some_and(Vec::is_empty)
+            || value.as_mapping().is_some_and(Mapping::is_empty)
+            || value.as_str().is_some_and(|text| text.trim().is_empty())
+        {
+            continue;
+        }
         let mut yaml = String::new();
         YamlEmitter::new(&mut yaml)
-            .dump(&Yaml::Mapping(fields))
+            .dump(&Yaml::Mapping([(key, value)].into_iter().collect()))
             .map_err(|_| "could not preserve unmapped YAML fields")?;
-        let yaml = yaml.strip_prefix("---\n").unwrap_or(&yaml);
-        append_body(&mut body, "Imported fields:");
-        body.push_str("\n\n");
-        for line in yaml.lines() {
-            body.push_str("    ");
-            body.push_str(line);
-            body.push('\n');
-        }
+        extra.push(yaml.strip_prefix("---\n").unwrap_or(&yaml).to_owned());
     }
+    append_imported(&mut body, &extra);
     Ok(NewTask {
         title,
         status,
@@ -465,16 +473,41 @@ fn take_text(
     keys: &[&'static str],
     parse: impl Fn(String) -> Option<String>,
 ) -> Option<String> {
-    keys.iter().find_map(|key| {
+    let value = keys.iter().find_map(|key| {
         let key = crate::edit::yaml_key(key);
         let value = fields.get(&key).and_then(scalar)?;
         if value.trim().is_empty() {
             return None;
         }
-        let value = parse(value)?;
-        fields.remove(&key);
-        Some(value)
-    })
+        parse(value)
+    });
+    if value.is_some() {
+        for key in keys {
+            fields.remove(&crate::edit::yaml_key(key));
+        }
+    }
+    value
+}
+
+fn append_imported(body: &mut String, fields: &[String]) {
+    let (separator, end) = match fields.len() {
+        0 => return,
+        1 => (" ", " "),
+        _ => ("\n", "\n"),
+    };
+    let fields = fields
+        .iter()
+        .map(|field| {
+            field
+                .replace('\\', "\\\\")
+                .replace('\r', "\\r")
+                .replace('\n', "\\n")
+                .replace("-->", "--&gt;")
+                .replace("--!>", "--!&gt;")
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    append_body(body, &format!("<!-- imported:{separator}{fields}{end}-->"));
 }
 
 fn append_body(body: &mut String, text: &str) {
@@ -798,6 +831,7 @@ fn csv(source: &str, unknown: &mut Vec<String>) -> Vec<Item> {
                         ));
                     }
                     let mut task = NewTask::default();
+                    let mut extra = Vec::new();
                     for (key, value) in header.iter().zip(row) {
                         let trimmed = value.trim();
                         if trimmed.is_empty() {
@@ -820,8 +854,11 @@ fn csv(source: &str, unknown: &mut Vec<String>) -> Vec<Item> {
                             "due" => task.due = Some(trimmed.into()),
                             "area" => task.area = Some(trimmed.into()),
                             "body" => task.body = Some(value),
-                            _ => {}
+                            _ => extra.push(format!("{key}: {value}")),
                         }
+                    }
+                    if !extra.is_empty() {
+                        append_imported(task.body.get_or_insert_with(String::new), &extra);
                     }
                     Ok(task)
                 }),
@@ -906,6 +943,36 @@ fn csv_records(source: &str) -> Vec<(usize, Result<Vec<String>, String>)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn setup_collection_keeps_unmapped_values_in_the_task_body() {
+        for (format, source) in [
+            (
+                ImportFormat::Yaml,
+                "- title: Plant mint\n  body: Use a pot.\n  checkbox: true\n",
+            ),
+            (
+                ImportFormat::Csv,
+                "title,body,checkbox,empty\nPlant mint,Use a pot.,true,\n",
+            ),
+        ] {
+            let root = crate::tempdir::Dir::new();
+            crate::Setup::plan(
+                &root.0,
+                Path::new("tasks"),
+                crate::SetupSource::Collection(source, format),
+            )
+            .unwrap()
+            .apply(&root.0)
+            .unwrap();
+            let text = fs::read_to_string(root.0.join("tasks/TL-1-plant-mint.md")).unwrap();
+            let task = TaskFile::parse(&text).unwrap();
+            assert_eq!(
+                task.body(),
+                "Use a pot.\n\n<!-- imported: checkbox: true -->"
+            );
+        }
+    }
 
     #[test]
     fn gfm_recognizes_unordered_and_ordered_checklists() {

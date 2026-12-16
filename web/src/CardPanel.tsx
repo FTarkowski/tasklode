@@ -18,7 +18,7 @@ import { CloseIcon, MoreIcon } from './icons.tsx'
 import { t } from './i18n/index.ts'
 
 function PlainMarkdown({ children }: { children?: string | null }) {
-  return <div className="markdown-plain">{children}</div>
+  return <div className="markdown-plain">{children?.replace(/<!--[\s\S]*?(?:-->|$)/g, '')}</div>
 }
 
 // shortcut: a failed chunk leaves the preview as plain text until the page reloads, add a retry if needed.
