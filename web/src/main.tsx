@@ -10,8 +10,12 @@ import { t } from './i18n/index.ts'
 const documentRoot = document.documentElement
 // Browsers can match :focus-visible on text fields even after a pointer press.
 window.addEventListener('pointerdown', () => documentRoot.setAttribute('data-pointer-focus', ''), { capture: true })
+// Only navigation keys switch to keyboard focus rings; Super, Shift or shortcuts must not.
+const navigationKeys = new Set(['Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown'])
 window.addEventListener('keydown', (event) => {
-  if (!event.altKey && !event.ctrlKey && !event.metaKey) documentRoot.removeAttribute('data-pointer-focus')
+  if (navigationKeys.has(event.key) && !event.altKey && !event.ctrlKey && !event.metaKey) {
+    documentRoot.removeAttribute('data-pointer-focus')
+  }
 }, { capture: true })
 
 const root = createRoot(document.getElementById('root')!)
