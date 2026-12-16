@@ -26,7 +26,7 @@ The board should feel like a calm, dense tool, not a dashboard.
 
 Cards reserve two lines for the title and one line for optional details, so cards have equal height. Longer titles and details are truncated with the full text available on hover.
 
-The bottom of each card shows its creation date in small, muted text. **Settings → Appearance → Date format** offers **Short** by default (for example, `Dec 16`) and **Numeric** using the UI locale (for example, `12/16` in English). It applies to creation dates on cards and due dates on Board and Table.
+The bottom of each card shows its creation date in small, muted text. **Settings → Appearance → Date format** offers **Short** by default (for example, `Dec 16`) plus **Day/month (16.12)** and **Month/day (12/16)**, both independent of browser locale. A saved `numeric` preference is read as day/month. It applies to creation dates on cards and due dates on Board and Table.
 
 ### Visual standard
 

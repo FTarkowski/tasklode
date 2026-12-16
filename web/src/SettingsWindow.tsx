@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import { changePerson, getAbout } from './api.ts'
 import type { BoardSummary, BoardUser, Preferences } from './api.ts'
 import type { usePreferences } from './preferences.ts'
+import { parseDateFormat } from './cardDisplay.ts'
 import { CloseIcon } from './icons.tsx'
 import { MemberForm } from './PeopleManager.tsx'
 import SettingsForm from './SettingsForm.tsx'
@@ -121,9 +122,10 @@ export function AppearanceSettings({ prefs, disabled, onChange }: {
       </label>
       <label className="settings-option">{t('settings.dateFormat')}
         <select value={prefs.date_format ?? 'short'} onChange={(event) =>
-          onChange({ date_format: event.target.value === 'numeric' ? 'numeric' : 'short' })}>
+          onChange({ date_format: parseDateFormat(event.target.value) ?? 'short' })}>
           <option value="short">{t('settings.dateFormatShort')}</option>
-          <option value="numeric">{t('settings.dateFormatNumeric')}</option>
+          <option value="dmy">{t('settings.dateFormatDayMonth')}</option>
+          <option value="mdy">{t('settings.dateFormatMonthDay')}</option>
         </select>
       </label>
       <label className="settings-option">{t('settings.language')}

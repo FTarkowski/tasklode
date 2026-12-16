@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { getMe, getPreferences, repositorySlug, savePreferences, setTaskActor } from './api.ts'
 import type { Identity, Preferences } from './api.ts'
+import { parseDateFormat } from './cardDisplay.ts'
 import { parseBoardSort } from './boardSort.ts'
 import { readBoardColumnWidths, readColumnWidths } from './columnWidths.ts'
 import { t } from './i18n/index.ts'
@@ -96,7 +97,7 @@ function localAppearance(): Preferences {
     board_column_widths: readBoardColumnWidths(readLocal(boardColumnWidthsKey)),
     card_fields: readFieldList(readLocal(cardFieldsKey), allCardFields),
     table_column_order: readFieldList(readLocal(tableColumnOrderKey), tableFields),
-    date_format: readLocal(dateFormatKey) === 'numeric' ? 'numeric' : 'short',
+    date_format: parseDateFormat(readLocal(dateFormatKey)) ?? 'short',
     task_id_display: readLocal(taskIdDisplayKey) === 'full' ? 'full' : 'short',
   }
 }

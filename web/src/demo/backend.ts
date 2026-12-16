@@ -3,6 +3,7 @@ import type {
   LinkChange, NewTask, Preferences, TaskDetails, TaskPatch,
 } from '../api.ts'
 import { sectionRange } from '../handoff.ts'
+import { parseDateFormat } from '../cardDisplay.ts'
 import { mergePreferences } from '../preferences.ts'
 
 type DemoTask = Omit<TaskDetails, 'notes'> & {
@@ -410,7 +411,7 @@ export function createDemoBackend(seed: DemoSeed, storage?: Pick<Storage, 'getIt
           const key = searchParams.get('user') ?? user?.id
           if (!key || !state.users.some((item) => item.id === key)) return error(404, 'Member not found')
           const preferences = state.preferences[key] ?? {}
-          if (method === 'GET') return Response.json(preferences)
+          if (method === 'GET') return Response.json({ ...preferences, date_format: parseDateFormat(preferences.date_format) })
           state.preferences[key] = mergePreferences(preferences, JSON.parse(input))
           return empty()
         }

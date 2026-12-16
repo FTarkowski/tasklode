@@ -289,7 +289,7 @@ impl Preferences {
         allowed(
             "date_format",
             self.date_format.as_deref(),
-            &["short", "numeric"],
+            &["short", "dmy", "mdy"],
         )?;
         allowed(
             "card_open",
@@ -453,7 +453,10 @@ impl Preferences {
             card_fields: list("card_fields")?,
             table_column_order: list("table_column_order")?,
             task_id_display: string("task_id_display")?,
-            date_format: string("date_format")?,
+            date_format: string("date_format")?.map(|format| match format.as_str() {
+                "numeric" => "dmy".into(),
+                _ => format,
+            }),
             board_column_widths: parse_map(get("board_column_widths"), |columns| {
                 parse_map(Some(columns), |value| match value {
                     Yaml::Value(Scalar::Integer(width)) => u16::try_from(*width).ok(),
@@ -835,17 +838,31 @@ mod tests {
         let root = crate::tempdir::Dir::new();
         let path = preference_path(&root.0, "@sample").unwrap();
         fs::create_dir_all(path.parent().unwrap()).unwrap();
-        let initial = "# Personal\r\nunknown: keep\r\ndate_format: short # dates\r\n";
+        let initial = "# Personal\r\nunknown: keep\r\ndate_format: numeric # dates\r\n";
         fs::write(&path, initial).unwrap();
 
-        let patch: Preferences = serde_json::from_str(r#"{"date_format":"numeric"}"#).unwrap();
-        let saved = patch.save(&root.0, "@sample").unwrap();
-        assert_eq!(Preferences::load(&root.0, "@sample").unwrap(), saved);
-        assert_eq!(saved.date_format.as_deref(), Some("numeric"));
         assert_eq!(
-            fs::read_to_string(&path).unwrap(),
-            initial.replace("short", "numeric")
+            Preferences::load(&root.0, "@sample")
+                .unwrap()
+                .date_format
+                .as_deref(),
+            Some("dmy")
         );
+        assert_eq!(fs::read_to_string(&path).unwrap(), initial);
+
+        for format in ["mdy", "dmy", "short"] {
+            let patch = Preferences {
+                date_format: Some(format.into()),
+                ..Preferences::default()
+            };
+            let saved = patch.save(&root.0, "@sample").unwrap();
+            assert_eq!(Preferences::load(&root.0, "@sample").unwrap(), saved);
+            assert_eq!(saved.date_format.as_deref(), Some(format));
+            assert_eq!(
+                fs::read_to_string(&path).unwrap(),
+                initial.replace("numeric", format)
+            );
+        }
         assert!(Preferences::parse("date_format: long").is_err());
     }
 

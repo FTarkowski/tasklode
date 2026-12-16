@@ -3,13 +3,12 @@ import type { BoardColumn } from './api.ts'
 import type { TaskIdDisplay } from './viewFields.ts'
 import { t, locale } from './i18n/index.ts'
 
-export type DateFormat = 'short' | 'numeric'
+export type DateFormat = 'short' | 'dmy' | 'mdy'
 
-const numericDateFormat = new Intl.DateTimeFormat(locale, {
-  month: 'numeric',
-  day: 'numeric',
-  timeZone: 'UTC',
-})
+export function parseDateFormat(value: unknown): DateFormat | undefined {
+  if (value === 'numeric') return 'dmy'
+  if (value === 'short' || value === 'dmy' || value === 'mdy') return value
+}
 
 const shortDateFormat = new Intl.DateTimeFormat(locale, {
   month: 'short',
@@ -20,7 +19,13 @@ const shortDateFormat = new Intl.DateTimeFormat(locale, {
 export function formatDate(value: string, format: DateFormat = 'short'): string {
   const timestamp = Date.parse(`${value}T00:00:00Z`)
   if (!Number.isFinite(timestamp)) return value
-  return (format === 'numeric' ? numericDateFormat : shortDateFormat).format(timestamp)
+  if (format === 'short') return shortDateFormat.format(timestamp)
+
+  const date = new Date(timestamp)
+  const day = date.getUTCDate()
+  const month = date.getUTCMonth() + 1
+  if (format === 'mdy') return `${month}/${day}`
+  return `${String(day).padStart(2, '0')}.${String(month).padStart(2, '0')}`
 }
 
 export function taskNumber(id: string): string {
