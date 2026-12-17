@@ -1,4 +1,5 @@
-# macOS runners are often unavailable for a while. Keeping them in a separate
+# macOS runners are often unavailable for a while; Intel runners are queued far
+# less often than macos-latest (arm64), as seen in the release workflow. Keeping them in a separate
 # workflow means a cancelled job does not mark the main CI badge as failing.
 name: macOS
 
@@ -12,7 +13,7 @@ permissions:
 
 jobs:
   rust:
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v7
         with:
