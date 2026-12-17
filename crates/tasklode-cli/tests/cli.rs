@@ -749,7 +749,7 @@ fn moves_a_card_and_preserves_every_other_byte() {
         repo.text(&["move", "2", "--status", "todo", "--top"]),
         "TL-2 [main] \"Login form\": status in-progress -> todo\n"
     );
-    let after = fs::read_to_string(repo.task(TL2)).unwrap();
+    let after = without_status_since(&fs::read_to_string(repo.task(TL2)).unwrap());
     let (_, tail) = after.split_once("\nrank: ").unwrap();
     let rank = tail.lines().next().unwrap();
     let updated = after
@@ -1732,7 +1732,13 @@ fn attributed_move_rolls_back_rank_repairs_if_its_write_is_blocked() {
         let new = fs::read_to_string(path).unwrap();
         let card = tasklode_core::TaskFile::parse(&new).unwrap();
         let old = tasklode_core::TaskFile::parse(&old).unwrap();
-        let edit_keys = ["rank:", "updated:", "updated_by:", "task_status:"];
+        let edit_keys = [
+            "rank:",
+            "updated:",
+            "updated_by:",
+            "task_status:",
+            "status_since:",
+        ];
         let unedited = |text: &str| {
             text.lines()
                 .filter(|line| !edit_keys.iter().any(|key| line.starts_with(key)))
@@ -1795,7 +1801,7 @@ fn mapped_tasks_keep_their_keys_and_other_bytes() {
         "--add-tag",
         "tested",
     ]);
-    let changed = fs::read_to_string(&path).unwrap();
+    let changed = without_status_since(&fs::read_to_string(&path).unwrap());
     let timestamp = changed
         .lines()
         .find(|line| line.starts_with("updated: "))
@@ -2823,7 +2829,7 @@ fn claim_uses_the_configured_progress_column_and_refuses_a_second_claim() {
     assert_eq!(claimed["status"], "work");
     assert_eq!(claimed["assignees"], json!(["@sam", "@jo"]));
     assert_eq!(claimed["updated_by"], "@jo");
-    let after = fs::read_to_string(&path).unwrap();
+    let after = without_status_since(&fs::read_to_string(&path).unwrap());
     let updated = after
         .split("\r\n")
         .find(|line| line.starts_with("updated: "))
@@ -2840,7 +2846,10 @@ fn claim_uses_the_configured_progress_column_and_refuses_a_second_claim() {
     let second = repo.run(&["claim", "1", "--as", "@sam"]);
     assert_eq!(second.status.code(), Some(3));
     assert!(String::from_utf8_lossy(&second.stderr).contains("choose another task"));
-    assert_eq!(fs::read_to_string(path).unwrap(), after);
+    assert_eq!(
+        without_status_since(&fs::read_to_string(path).unwrap()),
+        after
+    );
 }
 
 #[test]
@@ -2932,7 +2941,7 @@ fn handoff_adds_then_replaces_only_its_section_and_moves_in_one_write() {
     assert_eq!(second["status"], "review");
     let written = fs::read_to_string(&path).unwrap();
     assert!(
-        written.starts_with(
+        without_status_since(&written).starts_with(
             &front
                 .replace("task_status: in-progress", "task_status: review")
                 .replace("\r\n---\r\n", "\r\nupdated: \"")
@@ -2953,7 +2962,14 @@ fn link_task(id: u32, status: &str, extra: &str) -> String {
 
 fn without_update(text: &str) -> String {
     text.split_inclusive('\n')
-        .filter(|line| !line.starts_with("updated: "))
+        .filter(|line| !line.starts_with("updated: ") && !line.starts_with("status_since: "))
+        .collect()
+}
+
+/// Drop the column-entry time that every status change writes.
+fn without_status_since(text: &str) -> String {
+    text.split_inclusive('\n')
+        .filter(|line| !line.starts_with("status_since: "))
         .collect()
 }
 

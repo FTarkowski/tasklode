@@ -135,6 +135,7 @@ impl FieldMapping {
             "rank",
             "updated",
             "updated_by",
+            "status_since",
             "archived",
             "related",
             "blocked_by",
@@ -207,6 +208,9 @@ pub struct Status {
     pub in_progress: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub review: bool,
+    /// Archive tasks this many days after they entered the column; off when unset.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub auto_archive_days: Option<u32>,
 }
 
 impl Status {
@@ -336,6 +340,9 @@ pub struct Card {
     pub updated: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub updated_by: Option<String>,
+    /// When the task entered its current column; written on every status change.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub status_since: Option<String>,
     /// Content hash of the complete task file.
     pub version: String,
     #[serde(skip)]
@@ -1012,6 +1019,7 @@ impl Config {
             created,
             updated: text_of(doc, "updated"),
             updated_by: text_of(doc, "updated_by"),
+            status_since: text_of(doc, "status_since"),
             version: version(text.as_bytes()),
             archived: text_of(doc, "archived").as_deref() == Some("true"),
         })
@@ -1196,26 +1204,28 @@ pub(crate) fn parse_users(text: &str) -> Result<Vec<User>, String> {
 }
 
 fn status(v: &Yaml) -> Result<Status, String> {
-    let (id, name, color, description, limit) = if v.is_mapping() {
+    let (id, name, color, description, limit, auto_archive_days) = if v.is_mapping() {
         let id = text_of(v, "id").ok_or("each status mapping needs `id`")?;
-        let limit = match text_of(v, "limit") {
-            None => None,
-            Some(l) => Some(
-                l.parse::<u32>()
-                    .ok()
-                    .filter(|&n| n > 0)
-                    .ok_or(format!("status `{id}`: `limit` must be a positive number"))?,
-            ),
+        let positive = |key: &str| match text_of(v, key) {
+            None => Ok(None),
+            Some(n) => n
+                .parse::<u32>()
+                .ok()
+                .filter(|&n| n > 0)
+                .map(Some)
+                .ok_or(format!("status `{id}`: `{key}` must be a positive number")),
         };
+        let limit = positive("limit")?;
+        let auto_archive_days = positive("auto_archive_days")?;
         let (name, color, description) = (
             text_of(v, "name"),
             text_of(v, "color"),
             text_of(v, "description"),
         );
-        (id, name, color, description, limit)
+        (id, name, color, description, limit, auto_archive_days)
     } else {
         let id = scalar(v).ok_or("a status must be text or a mapping")?;
-        (id, None, None, None, None)
+        (id, None, None, None, None, None)
     };
     if let Some(c) = color.as_deref().filter(|c| !valid_color(c)) {
         return Err(format!("status `{id}`: unknown color `{c}`"));
@@ -1235,6 +1245,7 @@ fn status(v: &Yaml) -> Result<Status, String> {
         limit,
         in_progress,
         review,
+        auto_archive_days,
     })
 }
 

@@ -9,6 +9,8 @@ use tokio::sync::Mutex;
 use crate::routing::Repositories;
 
 pub(super) const INTERVAL: Duration = Duration::from_millis(500);
+/// Auto-archive deadlines are whole days; a minute keeps the check cheap and timely.
+const AUTO_ARCHIVE_INTERVAL: Duration = Duration::from_secs(60);
 
 #[derive(Default)]
 pub(super) struct Repairs(Mutex<HashMap<PathBuf, Scan>>);
@@ -17,6 +19,7 @@ pub(super) struct Repairs(Mutex<HashMap<PathBuf, Scan>>);
 struct Scan {
     fingerprint: String,
     notice: Option<(Instant, Vec<Renumbered>)>,
+    auto_archived_at: Option<Instant>,
 }
 
 impl Repairs {
@@ -30,7 +33,8 @@ impl Repairs {
         let mut scans = self.0.lock().await;
         let scan = scans.entry(root.to_path_buf()).or_default();
         let mut current = fingerprint.clone();
-        if scan.fingerprint != fingerprint {
+        let changed = scan.fingerprint != fingerprint;
+        if changed {
             let guard = writer.clone().lock_owned().await;
             let path = root.to_path_buf();
             let (after, result) = tokio::task::spawn_blocking(move || {
@@ -63,6 +67,34 @@ impl Repairs {
                 scan.fingerprint = fingerprint;
             }
             if let Some(after) = after {
+                current = after;
+            }
+        }
+        let archive_due = scan
+            .auto_archived_at
+            .is_none_or(|at| at.elapsed() >= AUTO_ARCHIVE_INTERVAL)
+            || changed;
+        if archive_due {
+            let guard = writer.clone().lock_owned().await;
+            let path = root.to_path_buf();
+            let after = tokio::task::spawn_blocking(move || {
+                let _guard = guard;
+                let result = Config::load(&path)
+                    .ok()
+                    .map(|config| config.auto_archive(&path));
+                match result {
+                    Some(Ok(archived)) if !archived.is_empty() => Some(board_fingerprint(&path)),
+                    Some(Err(error)) => {
+                        eprintln!("{}: could not auto-archive tasks: {error}", path.display());
+                        None
+                    }
+                    _ => None,
+                }
+            })
+            .await?;
+            scan.auto_archived_at = Some(Instant::now());
+            if let Some(after) = after {
+                scan.fingerprint.clone_from(&after);
                 current = after;
             }
         }

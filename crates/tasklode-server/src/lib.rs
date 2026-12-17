@@ -1528,6 +1528,52 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn auto_archives_overdue_tasks_on_board_load_but_not_read_only() {
+        let dir = std::env::temp_dir().join(format!(
+            "tasklode-server-auto-archive-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join(".tasklode/b")).unwrap();
+        std::fs::write(
+            dir.join(".tasklode/config.yml"),
+            "statuses:\n  - todo\n  - id: done\n    auto_archive_days: 7\nboards: [{ id: main, path: .tasklode/b }]\n",
+        )
+        .unwrap();
+        let old = "---\ntype: task\nid: TL-1\ntitle: Old\ntask_status: done\ncreated: 2020-01-01\nstatus_since: \"2020-01-02T00:00:00Z\"\n---\n\nBody\n";
+        let path = dir.join(".tasklode/b/TL-1-old.md");
+        std::fs::write(&path, old).unwrap();
+        let fresh = dir.join(".tasklode/b/TL-2-fresh.md");
+        std::fs::write(
+            &fresh,
+            old.replace("TL-1", "TL-2")
+                .replace("2020-01-02", "2999-01-01"),
+        )
+        .unwrap();
+        let request = |path| write(Method::GET, path, "");
+
+        router(dir.clone(), 4280, true)
+            .oneshot(request("/api/boards/main"))
+            .await
+            .unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), old);
+
+        let response = router(dir.clone(), 4280, false)
+            .oneshot(request("/api/changes"))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("archived: true"), "{text}");
+        assert!(
+            !std::fs::read_to_string(&fresh)
+                .unwrap()
+                .contains("archived")
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
     async fn archives_a_single_task_and_wakes_the_long_poll() {
         let dir =
             std::env::temp_dir().join(format!("tasklode-server-archive-{}", std::process::id()));
@@ -1633,6 +1679,14 @@ mod tests {
         assert_ne!(restored["version"], cards[0]["version"]);
         restored["updated"] = cards[0]["updated"].clone();
         restored["version"] = cards[0]["version"].clone();
+        // Restoring starts a new stay in the column for auto-archive.
+        assert!(
+            restored
+                .as_object_mut()
+                .unwrap()
+                .remove("status_since")
+                .is_some()
+        );
         assert_eq!(restored, cards[0]);
         std::fs::remove_dir_all(dir).unwrap();
     }

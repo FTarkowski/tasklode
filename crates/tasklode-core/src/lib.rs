@@ -3,6 +3,7 @@
 use std::fmt;
 
 mod adopt;
+mod auto_archive;
 mod board;
 mod board_settings;
 mod edit;
@@ -21,6 +22,7 @@ mod tasks;
 mod users;
 
 pub use adopt::{AdoptReport, Adoption};
+pub use auto_archive::AutoArchived;
 pub use board::{
     AgentQueue, Board, BoardDef, BoardOptions, COLORS, Card, Config, FieldMapping, Invalid,
     PriorityAppearance, Status, User, load_users, validate_actor,

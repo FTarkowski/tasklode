@@ -93,15 +93,21 @@ export default function ColumnEditor({
     if (limit !== null && (!Number.isSafeInteger(limit) || limit < 1)) {
       throw new Error(t('column.invalidLimit'))
     }
+    const daysInput = String(data.get('auto_archive_days'))
+    const days = daysInput === '' ? null : Number(daysInput)
+    if (days !== null && (!Number.isSafeInteger(days) || days < 1)) {
+      throw new Error(t('column.invalidAutoArchive'))
+    }
 
     if (!column) {
-      await createStatus(board, { id: customId ?? slug(name), name: name.trim(), color, description: description.trim() || null, limit })
+      await createStatus(board, { id: customId ?? slug(name), name: name.trim(), color, description: description.trim() || null, limit, auto_archive_days: days })
     } else {
       const patch: StatusPatch = {}
       if (name !== column.name) patch.name = name
       if (color !== column.color) patch.color = color
       if (description !== (column.description ?? '')) patch.description = description.trim() ? description : null
       if (limit !== column.limit) patch.limit = limit
+      if (days !== (column.auto_archive_days ?? null)) patch.auto_archive_days = days
 
       if (Object.keys(patch).length === 0) return
       await updateStatus(board, column.id, patch)
@@ -138,6 +144,9 @@ export default function ColumnEditor({
       <ColorOptions color={color} onChange={setColor} />
       <Field label={t('column.limit')}>
         {(controlId) => <input id={controlId} name="limit" type="number" min={1} step={1} placeholder={t('column.noLimit')} defaultValue={column?.limit ?? ''} />}
+      </Field>
+      <Field label={t('column.autoArchive')}>
+        {(controlId) => <input id={controlId} name="auto_archive_days" type="number" min={1} step={1} placeholder={t('column.autoArchiveOff')} defaultValue={column?.auto_archive_days ?? ''} title={t('column.autoArchiveHint')} />}
       </Field>
       <Field label={t('field.description')}>
         {(controlId) => <textarea id={controlId} name="description" rows={3} defaultValue={column?.description ?? ''} />}

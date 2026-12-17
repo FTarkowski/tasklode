@@ -114,6 +114,7 @@ export default function BoardSettings({ board, disabled, onSaved }: {
                 {column.description && <p>{column.description}</p>}
               </div>
               {column.limit !== null && <span className="settings-meta">{t('settings.limitValue', { limit: column.limit })}</span>}
+              {column.auto_archive_days && <span className="settings-meta">{t('settings.autoArchiveValue', { days: column.auto_archive_days })}</span>}
               {!disabled && <ActionMenu className="icon-button" label={t('column.menu.forColumn', { name: column.name })}
                 groups={[{ actions: [
                   { label: t('column.menu.edit'), disabled: busy, run: (trigger) => setColumnAction({ column, trigger }) },

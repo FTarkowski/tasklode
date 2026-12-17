@@ -33,6 +33,13 @@ impl Repo {
     }
 }
 
+/// Drop the column-entry time that every status change and restore writes.
+fn without_status_since(text: &str) -> String {
+    text.split_inclusive('\n')
+        .filter(|line| !line.starts_with("status_since: "))
+        .collect()
+}
+
 impl Drop for Repo {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.0);
@@ -398,7 +405,7 @@ fn restores_only_the_requested_task_and_preserves_its_bytes() {
     let updated = restored.updated.as_deref().unwrap();
     assert!(updated.contains('T') && updated.ends_with('Z'));
     assert_eq!(
-        fs::read_to_string(&path).unwrap(),
+        without_status_since(&fs::read_to_string(&path).unwrap()),
         original
             .replace("archived: true\r\n", "")
             .replace("2026-12-10T00:00:00+01:00", &format!("\"{updated}\""))
@@ -532,7 +539,7 @@ fn moves_cards_between_and_within_columns() {
     // Only task_status and rank change and updated is added; the rest is untouched.
     let without_updated: String = after
         .split_inclusive('\n')
-        .filter(|l| !l.starts_with("updated: "))
+        .filter(|l| !l.starts_with("updated: ") && !l.starts_with("status_since: "))
         .collect();
     let rank = after.lines().find(|l| l.starts_with("rank: ")).unwrap();
     let expected = before
@@ -665,7 +672,10 @@ fn edits_only_the_requested_task_fields_and_updated() {
             cleared.card.updated.as_deref().unwrap(),
             added.card.updated.as_deref().unwrap(),
         );
-    assert_eq!(fs::read_to_string(&path).unwrap(), after_add);
+    assert_eq!(
+        without_status_since(&fs::read_to_string(&path).unwrap()),
+        after_add
+    );
 }
 
 #[test]

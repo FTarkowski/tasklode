@@ -64,7 +64,7 @@ By default, when an existing Board card's file version changes between loads of 
 
 Each column header has two icon buttons:
 
-- **⋯ Actions**, grouped as *Column* (edit details: name, color, description, limit; hide from view; delete when empty), *Items* (archive all) and *Position* (move left, move right). Hidden columns are personal and appear under an "N hidden" button.
+- **⋯ Actions**, grouped as *Column* (edit details: name, color, description, limit, auto-archive after a number of days; hide from view; delete when empty), *Items* (archive all) and *Position* (move left, move right). Hidden columns are personal and appear under an "N hidden" button.
 - **+ Add task** opens the new-task dialog for that column; the task becomes a new Markdown file.
 
 All headers reserve one line for the description, so their cards start at the same height. **Add task** also appears below the last card on hover or keyboard focus and stays visible on touch. It opens the same form as the header button. Click outside a column or task dialog to cancel it.

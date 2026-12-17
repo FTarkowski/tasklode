@@ -117,6 +117,7 @@ export interface BoardColumn {
   color: (typeof statusColors)[number] | `#${string}` | null
   description: string | null
   limit: number | null
+  auto_archive_days?: number
   review?: boolean
 }
 
@@ -125,6 +126,7 @@ export interface StatusPatch {
   color?: string | null
   description?: string | null
   limit?: number | null
+  auto_archive_days?: number | null
 }
 
 export interface NewStatus extends StatusPatch {

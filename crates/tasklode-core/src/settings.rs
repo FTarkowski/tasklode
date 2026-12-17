@@ -24,6 +24,8 @@ pub struct StatusPatch {
     pub description: Option<Option<String>>,
     #[serde(default, deserialize_with = "present")]
     pub limit: Option<Option<u32>>,
+    #[serde(default, deserialize_with = "present")]
+    pub auto_archive_days: Option<Option<u32>>,
 }
 
 /// A column to add at the end of the board.
@@ -279,6 +281,7 @@ impl Config {
                 limit: None,
                 in_progress: false,
                 review: false,
+                auto_archive_days: None,
             };
             apply_patch(&mut status, &new.settings)?;
             options.statuses.push(status);
@@ -523,6 +526,12 @@ fn apply_patch(status: &mut Status, patch: &StatusPatch) -> Result<(), WriteErro
         }
         status.limit = limit;
     }
+    if let Some(days) = patch.auto_archive_days {
+        if days == Some(0) {
+            return invalid("auto-archive days must be a positive number");
+        }
+        status.auto_archive_days = days;
+    }
     Ok(())
 }
 
@@ -534,6 +543,7 @@ fn render_statuses(statuses: &[Status]) -> String {
             && s.color.is_none()
             && s.description.is_none()
             && s.limit.is_none()
+            && s.auto_archive_days.is_none()
             && !s.in_progress
             && !s.review
         {
@@ -557,6 +567,9 @@ fn render_statuses(statuses: &[Status]) -> String {
         }
         if let Some(limit) = s.limit {
             out += &format!("\n    limit: {limit}");
+        }
+        if let Some(days) = s.auto_archive_days {
+            out += &format!("\n    auto_archive_days: {days}");
         }
     }
     out

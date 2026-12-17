@@ -427,9 +427,12 @@ impl Config {
         patch: &TaskPatch,
     ) -> Result<TaskDetails, WriteError> {
         let options = self.board_options(board)?;
-        self.update_task(root, board, id, &patch.version, |file, _| {
+        self.update_task(root, board, id, &patch.version, |file, snapshot| {
             if let Some(fields) = &patch.fields {
                 self.edit_task_fields(root, options, file, fields)?;
+                if let Some(status) = &fields.status {
+                    stamp_status_change(file, &snapshot.status, status)?;
+                }
             }
             if let Some(body) = &patch.body
                 && body != file.body()
@@ -494,6 +497,7 @@ impl Config {
                     value: &quote(&status.id),
                 },
             )?;
+            stamp_status_change(file, &snapshot.status, &status.id)?;
             apply_list(file, &self.fields.assignees, &assignees)
         })
         .map_err(|error| match error {
@@ -530,7 +534,7 @@ impl Config {
                     WriteError::Refused("no next column for handoff; specify --status".into())
                 })?,
         };
-        self.update_task(root, board, &card.id, &card.version, |file, _| {
+        self.update_task(root, board, &card.id, &card.version, |file, snapshot| {
             file.replace_handoff(entries)?;
             apply(
                 file,
@@ -538,7 +542,8 @@ impl Config {
                     key: &self.fields.status,
                     value: &quote(status),
                 },
-            )
+            )?;
+            stamp_status_change(file, &snapshot.status, status)
         })
         .map_err(|error| match error {
             WriteError::NotFound(_) => WriteError::Conflict(root.join(&card.path)),
@@ -797,7 +802,11 @@ impl Config {
         self.change_archive_state(root, &card)
     }
 
-    fn change_archive_state(&self, root: &Path, card: &Card) -> Result<String, WriteError> {
+    pub(crate) fn change_archive_state(
+        &self,
+        root: &Path,
+        card: &Card,
+    ) -> Result<String, WriteError> {
         let conflict = || WriteError::Conflict(root.join(&card.path));
         let text = read_task_file(root, card).map_err(|e| match e {
             WriteError::NotFound(_) => conflict(),
@@ -822,7 +831,19 @@ impl Config {
             }
         };
         apply(&mut file, edit).map_err(|e| WriteError::Invalid(format!("{}: {e}", card.path)))?;
-        stamp_update(&mut file, &now(), self.actor.as_deref())
+        let timestamp = now();
+        if current.archived {
+            // A restored task starts a new stay in its column.
+            apply(
+                &mut file,
+                Edit::Set {
+                    key: "status_since",
+                    value: &quote(&timestamp),
+                },
+            )
+            .map_err(|e| WriteError::Invalid(format!("{}: {e}", card.path)))?;
+        }
+        stamp_update(&mut file, &timestamp, self.actor.as_deref())
             .map_err(|e| WriteError::Invalid(format!("{}: {e}", card.path)))?;
         let updated = self
             .card_from_file(card.path.clone(), &file)
@@ -915,6 +936,7 @@ impl Config {
         let mut fields = vec![("rank", quote(&new_rank))];
         if card.status != status {
             fields.push((self.fields.status.as_str(), quote(status)));
+            fields.push(("status_since", quote(&timestamp)));
         }
         let fields: Vec<(&str, &str)> = fields.iter().map(|(k, v)| (*k, v.as_str())).collect();
         changes.push(self.move_change(root, card, &fields, Some(&timestamp))?);
@@ -1052,6 +1074,20 @@ pub(crate) fn next_after(number: u64) -> Result<u64, WriteError> {
     number.checked_add(1).ok_or_else(|| {
         WriteError::Refused("task number is too large to allocate another ID".into())
     })
+}
+
+/// Record when a task entered its column; auto-archive counts from this time.
+fn stamp_status_change(file: &mut TaskFile, from: &str, to: &str) -> Result<(), WriteError> {
+    if from == to {
+        return Ok(());
+    }
+    apply(
+        file,
+        Edit::Set {
+            key: "status_since",
+            value: &quote(&now()),
+        },
+    )
 }
 
 pub(crate) fn stamp_update(

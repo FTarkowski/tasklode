@@ -76,7 +76,8 @@ Command output, test results, links to commits — required by some rules before
 | `next_steps` | no | yes | ordered list of task IDs suggested after this task |
 | `archived` | no | yes | `true` hides the task from the board; the file stays where it is |
 | `created`, `updated` | yes / no | yes | ISO date / ISO datetime |
-| `updated_by` | no | with `--as` or during collision repair | member ID or `system` for automatic collision repair |
+| `updated_by` | no | with `--as` or during collision repair | member ID or `system` for automatic collision repair and auto-archive |
+| `status_since` | no | yes, on every column change and restore | ISO datetime when the task entered its current column; auto-archive counts from it, falling back to `updated`, then `created` |
 | anything else | no | **never** | preserved byte-for-byte |
 
 ### Task IDs
@@ -145,7 +146,8 @@ statuses:                      # columns, in board order
   - blocked
   - id: review
     review: true               # show handoff badges in this column
-  - done
+  - id: done
+    auto_archive_days: 7       # archive tasks 7 days after they entered this column
   - cancelled
 done_statuses: [done, cancelled]
 respect_blocked_by: true       # skip tasks with unfinished prerequisites in next
@@ -243,6 +245,8 @@ Set `default_board` to the ID of the board the CLI should use for `list`, `next`
 Use **Settings → Board → Boards → Change folder** to update a board's `path`. Tasklode starts reading the new folder and creates it if needed. The old folder and its files stay on disk.
 
 Area names are stored as text. Renaming or deleting an area in **Settings → Board** updates its assignments on every board, including archived tasks. Editing the configuration file directly changes the list. Existing assignments keep their stored name until changed or cleared.
+
+`auto_archive_days` is off by default and can be set on any column, including board-specific columns. A task in that column is archived once the given number of calendar days has passed since `status_since`. Counting uses dates in the file, not a running timer: if Tasklode was not running on the deadline, a writable server archives the task on its next check (at startup, after file changes, and every minute). Archived tasks keep their file and column; restoring one returns it to the same column and starts a new count. Read-only servers and the CLI never archive automatically.
 
 Status ids are what task files store, so renaming a column (`name`) never touches a task file. Palette colors: `gray`, `blue`, `green`, `yellow`, `orange`, `red`, `pink`, `purple`; each UI theme has its own shade of them. Changing a column in the UI rewrites only the `statuses` key of `config.yml` (comments inside that list block the edit).
 
