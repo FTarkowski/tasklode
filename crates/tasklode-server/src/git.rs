@@ -432,6 +432,9 @@ pub(super) fn commit(root: &Path, target: &Target, message: &str) -> Result<(), 
     if scope.folders.is_empty() {
         return Err(nothing());
     }
+    // Status already left out other boards' folders; Git 2.55 stages nothing when a literal
+    // exclusion is combined with literal file paths.
+    scope.excluded.clear();
     scoped_git(repository, &["add"], &scope)?;
     if scoped_git(repository, &diff, &scope)?.is_empty() {
         return Err(nothing());
@@ -771,50 +774,14 @@ created: 2000-01-01
         let code = response.status();
         let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
         let state = |args: &[&str]| String::from_utf8_lossy(&run(&inner, args)).into_owned();
-        let probe = |args: &[&str]| {
-            let output = git(&inner, args).unwrap();
-            format!(
-                "{:?} -> {} {}{}",
-                args,
-                output.status,
-                String::from_utf8_lossy(&output.stdout),
-                String::from_utf8_lossy(&output.stderr)
-            )
-        };
-        let probes = if code == StatusCode::NO_CONTENT {
-            String::new()
-        } else {
-            [
-                probe(&[
-                    "status",
-                    "--porcelain=v2",
-                    "-z",
-                    "--untracked-files=all",
-                    "--",
-                    ":(top,literal)todo/",
-                    MANIFEST_EXCLUSION,
-                ]),
-                probe(&[
-                    "add",
-                    "--",
-                    ":(top,literal)todo/adopted.md",
-                    MANIFEST_EXCLUSION,
-                ]),
-                probe(&["diff", "--cached", "--name-only"]),
-                probe(&["add", "--", "todo/adopted.md"]),
-                probe(&["diff", "--cached", "--name-only"]),
-            ]
-            .join("\n")
-        };
         assert_eq!(
             code,
             StatusCode::NO_CONTENT,
-            "{}\nstatus:\n{}\nstaged:\n{}\nversion: {}\nprobes:\n{}",
+            "{}\nstatus:\n{}\nstaged:\n{}\nversion: {}",
             String::from_utf8_lossy(&body),
             state(&["status", "--porcelain", "--untracked-files=all"]),
             state(&["diff", "--cached", "--name-only"]),
             state(&["version"]),
-            probes,
         );
         assert_ne!(run(&inner, &["rev-parse", "HEAD"]), inner_head);
         assert_eq!(
