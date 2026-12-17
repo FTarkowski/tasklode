@@ -24,6 +24,16 @@ pub fn single_line(text: &str) -> String {
         .collect()
 }
 
+pub fn task_json(board: &str, mut task: Value) -> Value {
+    task["board"] = json!(board);
+    task
+}
+
+pub fn task_message(board: &str, id: &str, title: &str, message: &str) -> String {
+    let title = truncate(&single_line(title), 60);
+    single_line(&format!("{id} [{board}] {}: {message}", json!(title)))
+}
+
 pub fn table(cards: &[Card]) -> String {
     let mut rows = vec![
         vec!["ID", "STATUS", "PRIORITY", "ASSIGNEES", "TITLE"]
@@ -64,7 +74,7 @@ pub fn parse_fields(value: &str, details: bool) -> Result<Vec<&str>, WriteError>
         "updated_by",
         "version",
     ];
-    let detail = ["created", "body", "notes"];
+    let detail = ["board", "created", "body", "notes"];
     let mut fields = Vec::new();
     for field in value.split(',').map(str::trim) {
         if !(card.contains(&field) || details && detail.contains(&field)) {
@@ -159,6 +169,7 @@ fn render_table(rows: Vec<Vec<String>>, title: Option<usize>) -> String {
 }
 
 pub fn show(
+    board: &str,
     task: &TaskDetails,
     json: bool,
     fields: Option<&[&str]>,
@@ -175,7 +186,7 @@ pub fn show(
         };
     }
     if let Some(fields) = fields {
-        let selected = project(&json!(task), fields);
+        let selected = project(&task_json(board, json!(task)), fields);
         return if json {
             emit(selected)
         } else {
@@ -196,9 +207,9 @@ pub fn show(
         };
     }
     if json {
-        emit(json!(task))
+        emit(task_json(board, json!(task)))
     } else {
-        emit(details(task))
+        emit(details(board, task))
     }
 }
 
@@ -251,10 +262,11 @@ fn terminal_width() -> usize {
         .unwrap_or(80)
 }
 
-pub fn details(task: &TaskDetails) -> String {
+fn details(board: &str, task: &TaskDetails) -> String {
     let card = &task.card;
     let fields = [
         ("ID", card.id.as_str()),
+        ("Board", board),
         ("Path", &card.path),
         ("Title", &card.title),
         ("Status", &card.status),
@@ -287,7 +299,7 @@ pub fn details(task: &TaskDetails) -> String {
     text
 }
 
-pub fn edit_summary(current: &TaskDetails, updated: &TaskDetails) -> String {
+pub fn edit_summary(board: &str, current: &TaskDetails, updated: &TaskDetails) -> String {
     let (a, b) = (&current.card, &updated.card);
     let fields = [
         (a.title != b.title, "title"),
@@ -303,17 +315,14 @@ pub fn edit_summary(current: &TaskDetails, updated: &TaskDetails) -> String {
         .into_iter()
         .filter_map(|(changed, name)| changed.then_some(name))
         .collect();
-    let id = single_line(&b.id);
-    if changed.is_empty() {
-        let message = if current.card.version == updated.card.version {
-            "no changes"
-        } else {
-            "updated task file"
-        };
-        format!("{id}: {message}")
+    let message = if !changed.is_empty() {
+        format!("updated {}", changed.join(", "))
+    } else if a.version == b.version {
+        "no changes".into()
     } else {
-        format!("{id}: updated {}", changed.join(", "))
-    }
+        "updated task file".into()
+    };
+    task_message(board, &b.id, &b.title, &message)
 }
 
 fn list(values: &[String]) -> String {

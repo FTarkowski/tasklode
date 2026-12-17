@@ -38,7 +38,9 @@ impl Repo {
 
     fn command(&self, args: &[&str]) -> Command {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_tasklode"));
-        cmd.current_dir(&self.0).args(args);
+        cmd.current_dir(&self.0)
+            .env_remove("TASKLODE_BOARD")
+            .args(args);
         cmd
     }
 
@@ -722,6 +724,8 @@ fn creates_a_task_from_stdin_and_lists_it() {
         .unwrap();
     let created: Value = serde_json::from_str(&success(child.wait_with_output().unwrap())).unwrap();
     assert_eq!(created["id"], "TL-7");
+    assert_eq!(created["board"], "main");
+    assert_eq!(created["title"], title);
     let path = created["path"].as_str().unwrap();
     let show = repo.json(&["show", "TL-7"]);
     assert_eq!(show["body"], body);
@@ -743,7 +747,7 @@ fn moves_a_card_and_preserves_every_other_byte() {
     let before = fs::read_to_string(repo.task(TL2)).unwrap();
     assert_eq!(
         repo.text(&["move", "2", "--status", "todo", "--top"]),
-        "TL-2: status in-progress -> todo\n"
+        "TL-2 [main] \"Login form\": status in-progress -> todo\n"
     );
     let after = fs::read_to_string(repo.task(TL2)).unwrap();
     let (_, tail) = after.split_once("\nrank: ").unwrap();
@@ -769,7 +773,7 @@ fn moves_a_card_and_preserves_every_other_byte() {
     );
     assert_eq!(
         repo.json(&["move", "tl-2", "--status", "todo", "--before", "#5"]),
-        json!({"id": "TL-2", "status": "todo", "previous_status": "todo"})
+        json!({"id": "TL-2", "status": "todo", "previous_status": "todo", "board": "main", "title": "Login form"})
     );
     assert_eq!(
         ids(&repo.json(&["list", "--status", "todo"])),
@@ -804,6 +808,8 @@ fn edits_tags_priority_and_body_without_reformatting_the_file() {
         "--body-file",
         "body.md",
     ]);
+    assert_eq!(edited["board"], "main");
+    assert_eq!(edited["title"], "Search is slow above 5000 items");
     assert_eq!(edited["priority"], Value::Null);
     assert_eq!(edited["tags"], json!(["ui", "tested"]));
     assert_eq!(edited["body"], body);
@@ -818,12 +824,15 @@ fn edits_tags_priority_and_body_without_reformatting_the_file() {
     );
     assert_eq!(
         repo.text(&["edit", "TL-4", "--no-assignees", "--no-due"]),
-        "TL-4: updated assignees, due\n"
+        "TL-4 [main] \"Search is slow above 5000 items\": updated assignees, due\n"
     );
-    assert_eq!(repo.text(&["edit", "TL-4"]), "TL-4: no changes\n");
+    assert_eq!(
+        repo.text(&["edit", "TL-4"]),
+        "TL-4 [main] \"Search is slow above 5000 items\": no changes\n"
+    );
     assert_eq!(
         repo.text(&["edit", "TL-4", "--add-tag", " ui "]),
-        "TL-4: no changes\n"
+        "TL-4 [main] \"Search is slow above 5000 items\": no changes\n"
     );
 }
 
@@ -833,7 +842,7 @@ fn archives_without_moving_or_reformatting_the_file() {
     let original = fs::read_to_string(repo.task(TL2)).unwrap();
     assert_eq!(
         repo.json(&["archive", "#2"]),
-        json!({"id": "TL-2", "archived": true})
+        json!({"id": "TL-2", "archived": true, "board": "main", "title": "Login form"})
     );
     let after = fs::read_to_string(repo.task(TL2)).unwrap();
     let updated = after
@@ -854,16 +863,22 @@ fn archives_without_moving_or_reformatting_the_file() {
 #[test]
 fn restores_a_task_to_its_original_status() {
     let repo = Repo::demo();
-    assert_eq!(repo.text(&["archive", "TL-3"]), "TL-3: archived\n");
+    assert_eq!(
+        repo.text(&["archive", "TL-3"]),
+        "TL-3 [main] \"Password reset by email\": archived\n"
+    );
     assert_eq!(ids(&repo.json(&["list", "--archived"])), ["TL-3"]);
-    assert_eq!(repo.text(&["restore", "3"]), "TL-3: restored to todo\n");
+    assert_eq!(
+        repo.text(&["restore", "3"]),
+        "TL-3 [main] \"Password reset by email\": restored to todo\n"
+    );
     assert!(ids(&repo.json(&["list", "--archived"])).is_empty());
     assert_eq!(repo.json(&["show", "TL-3"])["status"], "todo");
     assert_eq!(repo.run(&["restore", "TL-3"]).status.code(), Some(1));
     repo.text(&["archive", "TL-3"]);
     assert_eq!(
         repo.json(&["restore", "tl-3"]),
-        json!({"id": "TL-3", "status": "todo", "archived": false})
+        json!({"id": "TL-3", "status": "todo", "archived": false, "board": "main", "title": "Password reset by email"})
     );
 }
 
@@ -1343,7 +1358,7 @@ fn creates_and_edits_area_assignments_through_the_cli() {
 
     assert_eq!(
         repo.text(&["edit", "1", "--area", "Website"]),
-        "TL-1: updated area\n"
+        "TL-1 [main] \"Example\": updated area\n"
     );
     let edited = repo.json(&["show", "1"]);
     assert_eq!(edited["area"], "Website");
@@ -1481,6 +1496,8 @@ fn attributes_task_writes_and_notes_without_reformatting_the_file() {
     let old_body = task["body"].as_str().unwrap();
     let new_body = format!("{}- {} @anna: Note\r\n", old_body, &note_at[..10]);
     assert_eq!(note["body"], new_body);
+    assert_eq!(note["board"], "main");
+    assert_eq!(note["title"], "Edited login form");
     let after_note = before_note
         .strip_suffix(old_body)
         .unwrap()
@@ -3224,6 +3241,116 @@ fn task_id_commands_find_tasks_outside_the_default_board() {
 }
 
 #[test]
+fn working_board_defaults_and_refuses_a_predicted_id_on_another_board() {
+    let repo = board_repo();
+    let guarded = |args: &[&str]| {
+        repo.command(args)
+            .env("TASKLODE_BOARD", "seeds")
+            .output()
+            .unwrap()
+    };
+
+    let predicted = "TL-1";
+    let other = repo.json(&["new", "--title", "Water plants", "--board", "main"]);
+    assert_eq!(other["id"], predicted);
+    let path = repo.0.join(other["path"].as_str().unwrap());
+    let before = fs::read(&path).unwrap();
+
+    let created: Value = serde_json::from_str(&success(guarded(&[
+        "new",
+        "--title",
+        "Sort seeds",
+        "--status",
+        "done",
+        "--json",
+    ])))
+    .unwrap();
+    let id = created["id"].as_str().unwrap();
+    assert_ne!(id, predicted);
+    assert_eq!(created["board"], "seeds");
+    assert_eq!(created["title"], "Sort seeds");
+
+    let listed: Value = serde_json::from_str(&success(guarded(&["list", "--json"]))).unwrap();
+    assert_eq!(ids(&listed), [id]);
+    assert_eq!(listed[0]["status"], "done");
+
+    for args in [
+        &["move", predicted, "--status", "done"][..],
+        &["show", predicted],
+    ] {
+        let out = guarded(args);
+        assert_eq!(out.status.code(), Some(1));
+        assert!(out.stdout.is_empty());
+        let error = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            error.contains("`seeds`") && error.contains("--board main"),
+            "{error}"
+        );
+    }
+    assert_eq!(fs::read(path).unwrap(), before);
+    assert_eq!(
+        success(guarded(&[
+            "move", predicted, "--status", "done", "--board", "main"
+        ])),
+        "TL-1 [main] \"Water plants\": status todo -> done\n"
+    );
+    let shown: Value = serde_json::from_str(&success(guarded(&[
+        "show",
+        predicted,
+        "--board",
+        "main",
+        "--fields",
+        "board,title,status",
+        "--json",
+    ])))
+    .unwrap();
+    assert_eq!(
+        shown,
+        json!({"board": "main", "title": "Water plants", "status": "done"})
+    );
+}
+
+#[test]
+fn new_confirmation_shortens_long_unicode_titles() {
+    let repo = board_repo();
+    let title = "Ć".repeat(80);
+    let created = repo.text(&["new", "--board", "seeds", "--title", &title]);
+    assert!(created.starts_with(&format!("TL-1 [seeds] \"{}…\": created ", "Ć".repeat(59))));
+    assert_eq!(repo.json(&["show", "TL-1"])["title"], title);
+}
+
+#[test]
+fn working_board_guards_both_tasks_edited_by_link_insertion() {
+    let repo = board_repo();
+    let middle = repo.0.join(".tasklode/boards/seeds/middle.md");
+    let successor = repo.task("successor.md");
+    let middle_text = link_task(2, "todo", "");
+    let successor_text = link_task(3, "todo", "blocked_by: [TL-1]\r\n");
+    fs::write(repo.task("first.md"), link_task(1, "done", "")).unwrap();
+    fs::write(&middle, &middle_text).unwrap();
+    fs::write(&successor, &successor_text).unwrap();
+    let args = ["link", "TL-2", "--after", "TL-1", "--before", "TL-3"];
+    let refused = repo
+        .command(&args)
+        .env("TASKLODE_BOARD", "seeds")
+        .output()
+        .unwrap();
+    assert_eq!(refused.status.code(), Some(1));
+    let error = String::from_utf8_lossy(&refused.stderr);
+    assert!(
+        error.contains("`TL-3`") && error.contains("`main`"),
+        "{error}"
+    );
+    assert_eq!(fs::read_to_string(middle).unwrap(), middle_text);
+    assert_eq!(fs::read_to_string(successor).unwrap(), successor_text);
+
+    let result = repo.json(&args);
+    assert_eq!(result["board"], "seeds");
+    assert_eq!(result["blocked_by"], json!(["TL-1"]));
+    assert_eq!(repo.json(&["show", "TL-3"])["blocked_by"], json!(["TL-2"]));
+}
+
+#[test]
 fn duplicate_task_id_errors_name_boards_and_leave_files_untouched() {
     let repo = board_repo();
     let main = repo.task("TL-1-main.md");
@@ -3264,6 +3391,8 @@ fn links_find_owners_and_validate_targets_across_boards() {
 
     let linked = repo.json(&["link", "TL-1", "--blocked-by", "TL-2"]);
     assert_eq!(linked["blocked_by"], json!(["TL-2"]));
+    assert_eq!(linked["board"], "seeds");
+    assert_eq!(linked["title"], "Sort seeds");
     let cycle = repo.run(&["link", "TL-2", "--blocked-by", "TL-1"]);
     assert!(!cycle.status.success());
     assert!(String::from_utf8_lossy(&cycle.stderr).contains("would create a cycle"));
@@ -3280,7 +3409,10 @@ fn links_find_owners_and_validate_targets_across_boards() {
         assert!(error.contains(expected), "{error}");
     }
     fs::remove_file(repo.0.join("docs/nursery/TL-2-plant.md")).unwrap();
-    repo.text(&["unlink", "TL-1", "--blocked-by", "TL-2"]);
+    assert_eq!(
+        repo.text(&["unlink", "TL-1", "--blocked-by", "TL-2"]),
+        "TL-1 [seeds] \"Sort seeds\": links removed\n"
+    );
     assert_eq!(
         without_update(&fs::read_to_string(seeds).unwrap()),
         BOARD_TASK.replace("\n---\n\n", "\nblocked_by: []\n---\n\n")

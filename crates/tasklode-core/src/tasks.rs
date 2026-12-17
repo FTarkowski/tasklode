@@ -394,8 +394,9 @@ impl Config {
             }
         } else if let Some(board) = board.filter(|_| !matches.is_empty()) {
             let elsewhere = task_boards(matches.iter().map(|(found, _)| *found));
+            let found = matches[0].0;
             return Err(WriteError::NotFound(format!(
-                "no task `{input}` on board `{board}`; found on {elsewhere}"
+                "no task `{input}` on board `{board}`; found on {elsewhere}. Select its board explicitly with `--board {found}`."
             )));
         }
         Err(WriteError::NotFound(format!("no task `{input}`")))

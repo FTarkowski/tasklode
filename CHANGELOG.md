@@ -6,9 +6,13 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 
+- Set `TASKLODE_BOARD` to keep CLI task lookups and creation on the working board, with an explicit `--board` override.
+
 - Customize areas, columns, priorities, and the agent queue per board, with repository defaults for settings a board inherits.
 
 ### Changed
+
+- Include the board and title in CLI task write confirmations and document how agents should verify task IDs before writing.
 
 - Show the repository folder name by default and let users set a project name in Board settings or from the CLI.
 

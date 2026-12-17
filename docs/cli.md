@@ -7,12 +7,14 @@ Run `tasklode` from your repository root to open the board or start the setup wi
 | Option | Default and behavior |
 |---|---|
 | `--root <dir>` | Walk up from the current directory and use the first directory containing `.tasklode/`. `init`, `setup`, and bare `tasklode` default to the current directory. |
-| `--board <id>` | Restrict task selection to this board. With no flag, [task ID commands](#task-id-arguments) search all boards. `new`, `import`, `list`, and `next` use `default_board` from `config.yml` or the first listed board if that setting is absent or points to a missing board. With `init`, pass a folder instead. `adopt` selects its board by the folder argument. `validate` and `serve` use all boards. |
+| `--board <id>` | Select a board explicitly, overriding `TASKLODE_BOARD`. With `init`, pass a folder instead. `adopt` selects its board by the folder argument. `validate` and `serve` use all boards. |
 | `--no-open` | Skip launching a browser with bare `tasklode`, `setup`, or `serve --all`. |
 | `--json` | Print one JSON value to stdout. Diagnostics go to stderr. |
 | `--as @user` | Attribute a writing command to an ID from `users.yml`. When a task changes, the CLI records `updated_by` alongside `updated`. It also uses the ID as the note author. |
 
 Global options may appear before or after a command.
+
+Set `TASKLODE_BOARD` to a board ID to scope task ID lookups and select the board for `new`, `import`, `list`, and `next` (including `next --claim`). With neither the variable nor `--board`, task ID commands search all boards. The other commands use `default_board` from `config.yml` or the first listed board if the configured default is missing.
 
 ## Help and version
 
@@ -23,9 +25,9 @@ Global options may appear before or after a command.
 
 ## Task ID arguments
 
-Use `show`, `edit`, `move`, `note`, `archive`, `restore`, `claim`, `handoff`, `link`, and `unlink` with a task ID from any configured board. If you pass `--board` and the task is elsewhere, the error names its board. Duplicate IDs are rejected, with the boards listed and a hint to run `tasklode renumber`.
+Use `show`, `edit`, `move`, `note`, `archive`, `restore`, `claim`, `handoff`, `link`, and `unlink` with a task ID from any configured board. If the task is outside the board selected by `TASKLODE_BOARD` or `--board`, the error names its board and shows which explicit `--board` flag to pass. Duplicate IDs are rejected, with the boards listed and a hint to run `tasklode renumber`.
 
-These commands accept `3`, `'#3'`, or the full ID `TL-3` with a case-insensitive prefix. Quote `'#3'` in the shell. Unknown IDs and ambiguous short IDs give `error: no task` with the supplied argument. Output uses the full ID stored in the file. The `move --before` task must be on the same board as the task being moved. Link targets in `--blocked-by`, `--next`, `--after`, and `--before` use exact full IDs and can refer to tasks on other boards, including when `--board` selects the link owner’s board.
+These commands accept `3`, `'#3'`, or the full ID `TL-3` with a case-insensitive prefix. Quote `'#3'` in the shell. Unknown IDs and ambiguous short IDs give `error: no task` with the supplied argument. Output uses the full ID stored in the file. The `move --before` task must be on the same board as the task being moved. Link targets in `--blocked-by`, `--next`, `--after`, and `--before` use exact full IDs and can refer to tasks on other boards, including when `--board` selects the link owner’s board. With `TASKLODE_BOARD` set, an insertion with `--after` and `--before` requires both edited tasks (the inserted task and its successor) to be on the selected board. Unset the variable to insert across boards.
 
 The [personal display and interaction preferences](task-format.md#8-preferencesidyml) apply to the web views. CLI input and output use the ID forms above.
 
@@ -222,17 +224,19 @@ Command errors are printed as one line on stderr beginning with `error: `. Impor
 
 ## JSON output
 
+Task writes by ID and `new` identify the task by ID, board and title. Text output shortens long titles to 60 characters, while JSON includes the full title.
+
 | Command | Value |
 |---|---|
 | `init` | `{ "board": string, "created": [string], "next": [string] }` with the board folder, created repository-relative paths, and suggested commands |
 | `adopt` | `{ "dry_run": boolean, "changes": [{ "path": string, "added": [[key, value]] }], "skipped": [{ "path": string, "error": string }], "problems": [{ "path": string, "error": string }] }`. Each added field is a pair of strings. Paths are relative to the repository. |
 | `list` | Array of cards in the same shape as `GET /api/boards/{id}`'s `cards` array |
-| `show`, `next`, `edit`, `note` | Task details in the same shape as `GET /api/boards/{board}/tasks/{id}` |
-| `claim`, `handoff`, `link`, `unlink` | Updated task details, as with `show` |
-| `new` | `{ "id": string, "path": string }` |
-| `move` | `{ "id": string, "status": string, "previous_status": string }` |
-| `archive` | `{ "id": string, "archived": true }` |
-| `restore` | `{ "id": string, "status": string, "archived": false }` |
+| `show`, `next` | Task details in the same shape as `GET /api/boards/{board}/tasks/{id}`, plus the `board` ID |
+| `edit`, `note`, `claim`, `handoff`, `link`, `unlink` | Updated task details, including `board` and `title`, as with `show` |
+| `new` | `{ "id": string, "path": string, "board": string, "title": string }` |
+| `move` | `{ "id": string, "status": string, "previous_status": string, "board": string, "title": string }` |
+| `archive` | `{ "id": string, "archived": true, "board": string, "title": string }` |
+| `restore` | `{ "id": string, "status": string, "archived": false, "board": string, "title": string }` |
 | `user list` | Array of members with `id`, `kind`, nullable `name`, optional `email`, `github`, and `gitlab`, and `task_count` |
 | `user add\|edit\|rename\|remove` | `{ "id": string }` with the resulting ID for a rename |
 | `user import --from-git` | `{ "imported": [id, ...] }`. With `--dry-run`, an array of proposed members with `noreply` and `keep_email` flags. |
@@ -250,7 +254,7 @@ A card has string fields `id`, `path`, `title`, `status` and `version`, string a
 
 When a `## Notes` section is present, task details include `notes` with `start`, `content_start`, and `end` offsets into `body` in UTF-16 code units.
 
-With `--fields`, JSON objects contain only the named keys. `list`, `show`, and `next` accept `id,title,status,path,area,priority,assignees,tags,due,rank,updated,updated_by,version`. `show` and `next` also accept `created,body,notes`. Selected fields with no value are `null`. `show --body-only --json` returns the body as a JSON string.
+With `--fields`, JSON objects contain only the named keys. `list`, `show`, and `next` accept `id,title,status,path,area,priority,assignees,tags,due,rank,updated,updated_by,version`. `show` and `next` also accept `board,created,body,notes`. Selected fields with no value are `null`. `show --body-only --json` returns the body as a JSON string.
 
 ## Agent workflow
 

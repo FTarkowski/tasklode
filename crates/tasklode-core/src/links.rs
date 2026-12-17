@@ -296,12 +296,18 @@ impl Config {
         id: &str,
         after: &str,
         before: &str,
+        restrict_to_board: bool,
     ) -> Result<(), WriteError> {
         let cards = self.link_cards(root, board)?;
         let graph = self.link_graph(root, &cards, [id, after, before])?;
         let (owner_board, middle) = graph.task(id)?;
         graph.task(after)?;
-        let (_, successor) = graph.task(before)?;
+        let (successor_board, successor) = graph.task(before)?;
+        if restrict_to_board && successor_board != board {
+            return Err(WriteError::Invalid(format!(
+                "insertion would edit `{before}` on board `{successor_board}`; unset TASKLODE_BOARD to insert across boards"
+            )));
+        }
         if owner_board != board
             || middle.archived
             || successor.archived
