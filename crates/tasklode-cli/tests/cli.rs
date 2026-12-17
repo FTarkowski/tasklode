@@ -3263,6 +3263,120 @@ fn board_default_reorders_and_list_counts_only_open_tasks() {
     );
 }
 
+fn status_command(settings: &Repo, args: &[&str]) -> Command {
+    let mut command = settings.command(args);
+    command
+        .env("HOME", &settings.0)
+        .env("XDG_CONFIG_HOME", &settings.0)
+        .env("XDG_STATE_HOME", &settings.0)
+        .env("APPDATA", &settings.0)
+        .env("LOCALAPPDATA", &settings.0);
+    command
+}
+
+#[test]
+fn status_shows_board_counts_and_registered_addresses() {
+    let settings = Repo::empty();
+    let repo = board_repo();
+    repo.text(&["board", "remove", "nursery"]);
+    fs::write(repo.task("TL-1-sort-seeds.md"), BOARD_TASK).unwrap();
+    fs::write(
+        repo.0.join(".tasklode/boards/seeds/TL-2-plant.md"),
+        BOARD_TASK.replace("TL-1", "TL-2").replace("todo", "done"),
+    )
+    .unwrap();
+
+    success(
+        status_command(&settings, &["service", "add"])
+            .current_dir(&repo.0)
+            .output()
+            .unwrap(),
+    );
+    let missing_root = {
+        let missing = Repo::demo();
+        success(
+            status_command(&settings, &["service", "add"])
+                .current_dir(&missing.0)
+                .output()
+                .unwrap(),
+        );
+        missing.0.canonicalize().unwrap()
+    };
+
+    let stdout = success(
+        status_command(&settings, &["status"])
+            .current_dir(repo.0.join(MAIN))
+            .output()
+            .unwrap(),
+    );
+    assert!(stdout.contains(concat!("Tasklode ", env!("CARGO_PKG_VERSION"))));
+    assert!(stdout.contains("Repository folder is missing or inaccessible"));
+    assert!(stdout.contains("main\t.tasklode/boards/main\t1"));
+    assert!(stdout.contains("seeds\t.tasklode/boards/seeds\t0"));
+
+    let status: Value = serde_json::from_str(&success(
+        status_command(&settings, &["--status", "--json", "--root"])
+            .arg(repo.0.join(MAIN))
+            .output()
+            .unwrap(),
+    ))
+    .unwrap();
+    let service = &status["service"];
+    let repositories = service["repositories"].as_array().unwrap();
+    let slug = repositories[0]["slug"].as_str().unwrap();
+    let board_url = format!("http://{slug}.tasklode.localhost:4280/");
+    assert!(stdout.contains(&board_url));
+    assert_eq!(
+        status,
+        json!({
+            "version": env!("CARGO_PKG_VERSION"),
+            "service": {
+                "installed": service["installed"].as_bool().unwrap(),
+                "running": service["running"].as_bool().unwrap(),
+                "port": 4280,
+                "url": "http://tasklode.localhost:4280/",
+                "repositories": repositories,
+            },
+            "repository": {
+                "root": repo.0.canonicalize().unwrap(),
+                "url": board_url,
+                "boards": repo.json(&["board", "list"]),
+            },
+        }),
+    );
+    assert_eq!(repositories.len(), 2);
+    assert_eq!(
+        repositories[0],
+        json!({
+            "slug": slug,
+            "path": repo.0.canonicalize().unwrap(),
+            "url": board_url,
+            "warning": null,
+        })
+    );
+    assert_eq!(repositories[1]["path"], json!(missing_root));
+    assert_eq!(
+        repositories[1]["warning"],
+        "Repository folder is missing or inaccessible"
+    );
+}
+
+#[test]
+fn status_succeeds_outside_a_repository() {
+    let settings = Repo::empty();
+    let stdout = success(status_command(&settings, &["status"]).output().unwrap());
+    assert!(stdout.contains("Outside a Tasklode repository"));
+    assert!(stdout.contains("Run `tasklode` to set up or `cd` into a repository"));
+    let status: Value = serde_json::from_str(&success(
+        status_command(&settings, &["status", "--json"])
+            .output()
+            .unwrap(),
+    ))
+    .unwrap();
+    assert_eq!(status["repository"], Value::Null);
+    assert_eq!(status["service"]["repositories"], json!([]));
+}
+
 #[test]
 fn version_forms_print_the_same_version_without_a_repository() {
     let repo = Repo::empty();
@@ -3288,6 +3402,7 @@ fn grouped_help_and_agent_guide_are_available_without_a_repository() {
     ] {
         assert!(help.contains(heading), "{help}");
     }
+    assert!(help.contains("tasklode status"));
     assert!(help.contains("More: tasklode help <command> · tasklode help agents"));
     assert!(help.find("Maintenance").unwrap() < help.find("Options:").unwrap());
     assert!(!help.contains("\n\n\n"), "{help}");

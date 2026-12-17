@@ -34,6 +34,26 @@ pub fn url(port: u16) -> String {
     format!("http://tasklode.localhost:{port}/")
 }
 
+pub fn repository_url(repo: &repositories::Repository) -> String {
+    format!("http://{}.tasklode.localhost:{DEFAULT_PORT}/", repo.slug)
+}
+
+pub struct Status {
+    pub installed: bool,
+    pub running: bool,
+    pub repositories: Vec<repositories::Repository>,
+}
+
+impl Status {
+    pub fn read() -> Result<Self, Box<dyn std::error::Error>> {
+        Ok(Self {
+            repositories: repositories::load(&repo_file()?)?,
+            installed: platform::installed()?,
+            running: is_serving(DEFAULT_PORT),
+        })
+    }
+}
+
 pub fn single_port(requested: Option<u16>) -> u16 {
     requested.unwrap_or_else(|| {
         if is_serving(DEFAULT_PORT) {
@@ -122,11 +142,13 @@ pub fn run(
             emit("Login service removed.")?;
         }
         Service::Status | Service::List => {
-            let repos = repositories::load(&repo_file()?)?;
             let status = matches!(action, Service::Status);
-            if status {
-                let installed = platform::installed()?;
-                let running = is_serving(DEFAULT_PORT);
+            let repos = if status {
+                let Status {
+                    installed,
+                    running,
+                    repositories: repos,
+                } = Status::read()?;
                 let log = log_path()?;
                 if json {
                     let warnings: Vec<_> = repos
@@ -151,17 +173,22 @@ pub fn run(
                 emit(format!("Start at login: {autostart}"))?;
                 emit(single_line(&format!("Log: {}", log.display())))?;
                 emit("Repositories:")?;
-            } else if json {
-                emit(json!(repos))?;
-                return Ok(());
-            }
+                repos
+            } else {
+                let repos = repositories::load(&repo_file()?)?;
+                if json {
+                    emit(json!(repos))?;
+                    return Ok(());
+                }
+                repos
+            };
             if repos.is_empty() {
                 emit("No repositories registered.")?;
             }
             for repo in repos {
                 emit(single_line(&format!(
-                    "http://{}.tasklode.localhost:{DEFAULT_PORT}/  {}",
-                    repo.slug,
+                    "{}  {}",
+                    repository_url(&repo),
                     repo.path.display()
                 )))?;
                 if status && let Some(warning) = repo.warning() {

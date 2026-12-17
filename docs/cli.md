@@ -32,6 +32,7 @@ The [personal display and interaction preferences](task-format.md#8-preferencesi
 | Command | Options and behavior |
 |---|---|
 | `tasklode` | Start the local board server and launch a browser when `.tasklode/config.yml` exists. Start the setup wizard otherwise. |
+| `status`, `--status` | Show the version, background service and registered repositories, and this repository’s board URL and open task counts. Discovers the repository from the current directory or `--root`. Outside a Tasklode repository, prints setup guidance and exits successfully. |
 | `setup` | Find task sources and configure one or more boards. See [First run](#first-run) for all flags and undo. |
 | `board list` | List configured boards in order with their ID, folder and open task count. JSON rows use `id`, `folder` and `open_task_count`. Done and archived tasks are excluded. |
 | `board add ID --folder PATH [--import FILE --format F]` | Append one board to an existing configuration. Use a repository-relative folder and an explicit board ID. Optional import formats are `gfm`, `csv`, `yaml`, and `todotxt`. |
@@ -230,7 +231,10 @@ Command errors are printed as one line on stderr beginning with `error: `. Impor
 | `config id-prefix\|done-statuses` | No output on success |
 | `validate` | `{ "ok": boolean, "tasks": number, "problems": [{ "path": string, "error": string, "warning"?: boolean }] }` |
 | `self-update` | `{ "current": string, "release": string, "update_available": boolean, "updated": boolean, "release_notes": string }` |
+| `status` | `{ "version": string, "service": { "installed": boolean, "running": boolean, "port": number, "url": string, "repositories": [{ "slug": string, "path": string, "url": string, "warning": string or null }] }, "repository": { "root": string, "url": string or null, "boards": [{ "id": string, "folder": string, "open_task_count": number }] } or null }` |
 | `serve` | `{ "url": string, "read_only": boolean }` at startup |
+
+For `status`, `repository` is null outside a configured repository. The board URL uses the registered service address when available or the default `serve` address. If the background service occupies the default port and the repository is unregistered, the board URL is null and `tasklode serve` prints the address when started. Custom and dynamically assigned ports are reported by `serve` at startup. A missing registered folder or configuration is marked in `warning`. Board counts follow `board list`.
 
 A card has string fields `id`, `path`, `title`, `status` and `version`, string arrays `assignees`, `tags`, `blocked_by`, `blocks`, `next_steps`, and `previous_steps`, a boolean `ready`, nullable string fields `priority`, `due`, `rank` and `updated`, an optional `has_handoff: true` flag, and optional strings `area` and `updated_by`. The version is a hash of the full task file. Task details add the strings `created` and `body`. Paths are relative to the repository. `validate` counts each successfully parsed task file once, including archived tasks and tasks with duplicate IDs or unknown references. It emits its JSON report even when it finds problems.
 

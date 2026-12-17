@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 
+- Show the installed version, background service, and repository boards with `tasklode status` or `tasklode --status`.
+
 - Add familiar CLI help and version forms and suggest corrections for mistyped commands.
 
 ### Fixed

@@ -28,7 +28,8 @@ Maintenance
 More: tasklode help <command> · tasklode help agents
   Use help <command> <subcommand> or <command> --help (also -h).
   Commands without positional arguments also accept <command> help.
-  tasklode version         Print the installed version";
+  tasklode version         Print the installed version
+  tasklode status          Show service and repository status";
 
 pub const AGENT_HELP: &str = include_str!("agents.txt");
 
@@ -63,6 +64,9 @@ pub struct Cli {
     /// Print the board URL without opening a browser on startup
     #[arg(long, global = true)]
     pub no_open: bool,
+    /// Show service and repository status
+    #[arg(long)]
+    pub status: bool,
     #[command(subcommand)]
     pub command: Option<Command>,
 }
@@ -135,6 +139,8 @@ pub enum Command {
     Agents,
     /// Print the installed version
     Version,
+    /// Show service and repository status
+    Status,
     /// Find a task list and set up a board
     Setup(SetupArgs),
     /// Set up a board in an existing repository

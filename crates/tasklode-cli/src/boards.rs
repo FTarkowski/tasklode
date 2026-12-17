@@ -6,32 +6,60 @@ use tasklode_core::{BoardChange, Config, WriteError};
 use crate::args::BoardCommand;
 use crate::output::{emit, single_line};
 
+pub struct BoardSummary<'a> {
+    id: &'a str,
+    folder: String,
+    open_task_count: usize,
+}
+
+pub fn summaries<'a>(root: &Path, config: &'a Config) -> Vec<BoardSummary<'a>> {
+    config
+        .boards
+        .iter()
+        .map(|board| BoardSummary {
+            id: &board.id,
+            folder: board.path.to_string_lossy().replace('\\', "/"),
+            open_task_count: config.open_task_count(root, board),
+        })
+        .collect()
+}
+
+pub fn summaries_json(rows: &[BoardSummary<'_>]) -> serde_json::Value {
+    serde_json::Value::Array(
+        rows.iter()
+            .map(|row| {
+                json!({
+                    "id": row.id,
+                    "folder": row.folder,
+                    "open_task_count": row.open_task_count,
+                })
+            })
+            .collect(),
+    )
+}
+
+pub fn print_summaries(rows: &[BoardSummary<'_>]) -> Result<(), WriteError> {
+    emit("ID\tFOLDER\tOPEN")?;
+    for row in rows {
+        emit(format!(
+            "{}\t{}\t{}",
+            single_line(row.id),
+            single_line(&row.folder),
+            row.open_task_count
+        ))?;
+    }
+    Ok(())
+}
+
 pub fn run(root: &Path, command: BoardCommand, json: bool) -> Result<(), WriteError> {
     let config = Config::load(root).map_err(WriteError::File)?;
     let (change, preview, message, result) = match &command {
         BoardCommand::List => {
-            let rows: Vec<_> = config
-                .boards
-                .iter()
-                .map(|board| {
-                    let folder = board.path.to_string_lossy().replace('\\', "/");
-                    let open = config.open_task_count(root, board);
-                    (&board.id, folder, open)
-                })
-                .collect();
+            let rows = summaries(root, &config);
             if json {
-                return emit(serde_json::Value::Array(rows.iter().map(|(id, folder, open)| {
-                    json!({ "id": id, "folder": folder, "open_task_count": open })
-                }).collect()));
+                return emit(summaries_json(&rows));
             }
-            emit("ID\tFOLDER\tOPEN")?;
-            for (id, folder, open) in rows {
-                emit(format!(
-                    "{}\t{}\t{open}",
-                    single_line(id),
-                    single_line(&folder)
-                ))?;
-            }
+            print_summaries(&rows)?;
             return Ok(());
         }
         BoardCommand::Add {

@@ -5,6 +5,7 @@ mod people;
 mod service;
 mod setup;
 mod setup_ignore;
+mod status;
 mod update;
 
 use std::io::{self, IsTerminal, Read, Write};
@@ -91,8 +92,16 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
         json,
         actor,
         no_open,
+        status,
         command,
     } = cli;
+    if status && command.is_some() {
+        return Err(WriteError::Invalid(
+            "--status is an alias for the status command and cannot be combined with a command"
+                .into(),
+        ));
+    }
+    let command = command.or(status.then_some(Command::Status));
     if command.is_none() || matches!(command, Some(Command::Setup(_))) {
         if actor.is_some() {
             return Err(WriteError::Invalid(
@@ -139,6 +148,13 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
         return Ok(ExitCode::SUCCESS);
     }
     let command = command.unwrap();
+    if matches!(command, Command::Status) {
+        if actor.is_some() {
+            return Err(WriteError::Invalid("status does not accept --as".into()));
+        }
+        status::run(root, json)?;
+        return Ok(ExitCode::SUCCESS);
+    }
     if matches!(command, Command::Version) {
         emit(Cli::command().render_version().trim_end())?;
         return Ok(ExitCode::SUCCESS);
@@ -729,6 +745,7 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
         | Command::Setup(_)
         | Command::Agents
         | Command::Version
+        | Command::Status
         | Command::Board(_)
         | Command::Adopt { .. }
         | Command::Serve { .. }
