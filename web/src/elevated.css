@@ -72,6 +72,15 @@
   border-radius: 999px;
 }
 
+/* Rounded ends need more room so they do not cut into the text. */
+:where(:root[data-style='elevated']) :is(button, select) {
+  padding-inline: 10px;
+}
+
+:where(:root[data-style='elevated']) :is(.card-tags li, .card-handoff-badge) {
+  padding-inline: 7px;
+}
+
 :where(:root[data-style='elevated']) :is(.editor-field :is(input, textarea, select), .card-panel :is(input:not([type='checkbox']), textarea), .git-commit-form input) {
   border-radius: 8px;
 }

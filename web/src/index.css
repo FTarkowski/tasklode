@@ -1855,6 +1855,12 @@ h3.card-panel-title {
     appearance: base-select;
   }
 
+  /* The customizable select does not center its text vertically by itself. */
+  select {
+    display: inline-flex;
+    align-items: center;
+  }
+
   select::picker(select) {
     padding: 4px;
     border: 1px solid var(--border);
