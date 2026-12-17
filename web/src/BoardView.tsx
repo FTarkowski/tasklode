@@ -327,7 +327,7 @@ function BoardColumn({
     setMoving(true)
     setMoveError(undefined)
     try {
-      await moveStatus(column.id, direction)
+      await moveStatus(board.id, column.id, direction)
       moveTrigger.current = trigger
       onSaved()
     } catch (failure) {
@@ -509,7 +509,7 @@ function BoardColumn({
         </EditorDialog>
       )}
       {dialog?.kind === 'edit' && (
-        <ColumnEditor column={column} trigger={dialog.trigger} onSaved={onSaved} onClose={() => setDialog(undefined)} />
+        <ColumnEditor board={board.id} column={column} trigger={dialog.trigger} onSaved={onSaved} onClose={() => setDialog(undefined)} />
       )}
       {dialog?.kind === 'task' && (
         <TaskEditor board={board} column={column} trigger={dialog.trigger} onCreated={onSaved} onClose={() => setDialog(undefined)} />
@@ -537,7 +537,7 @@ function BoardColumn({
           pendingLabel={t('common.deleting')}
           danger
           onSubmit={async () => {
-            await deleteStatus(column.id)
+            await deleteStatus(board.id, column.id)
             onSaved()
           }}
           onClose={() => setDialog(undefined)}
@@ -831,7 +831,7 @@ export default function BoardView({
               <PlusIcon /> {t('column.add')}
             </button>
           )}
-          {!locked && addTrigger && <ColumnEditor trigger={addTrigger} onSaved={onSaved} onClose={() => setAddTrigger(undefined)} />}
+          {!locked && addTrigger && <ColumnEditor board={board.id} trigger={addTrigger} onSaved={onSaved} onClose={() => setAddTrigger(undefined)} />}
         </div>
         {selectedLinks.length > 0 && <LinkArrows board={boardRef} arrows={selectedLinks} fading={fading} />}
       </div>

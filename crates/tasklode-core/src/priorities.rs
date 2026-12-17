@@ -2,10 +2,10 @@ use std::{collections::BTreeSet, path::Path};
 
 use crate::{
     Config, Direction, Edit, TaskFile, WriteError,
-    board::valid_color,
+    board::{BoardOptions, valid_color},
+    board_settings::replace_scoped_setting,
     settings::{
-        edit_config, parse_settings, quote, read_settings, replace_setting, settings_error,
-        write_changes,
+        edit_board_option, parse_settings, quote, read_settings, settings_error, write_changes,
     },
     users::referencing_tasks,
 };
@@ -13,19 +13,20 @@ use crate::{
 impl Config {
     pub fn add_priority(
         root: &Path,
+        board: Option<&str>,
         id: &str,
         color: Option<&str>,
         animate: Option<bool>,
     ) -> Result<(), WriteError> {
         valid_name(id)?;
         validate_color(color)?;
-        edit_config(root, "priorities", |mut config| {
-            config.require_unused_priority(id)?;
-            if config.priorities.is_empty() {
+        edit_board_option(root, board, "priorities", |config, scope| {
+            let mut options = config.options_for_scope(scope).clone();
+            options.require_unused_priority(id)?;
+            if options.priorities.is_empty() {
                 // Introducing the allow-list must keep existing task priorities valid.
-                config.priorities = config
-                    .boards
-                    .iter()
+                options.priorities = config
+                    .boards_using(scope, "priorities")
                     .flat_map(|board| config.read_board(root, board).0)
                     .filter_map(|card| card.priority)
                     .filter(|value| value != id)
@@ -33,33 +34,40 @@ impl Config {
                     .into_iter()
                     .collect();
             }
-            config.priorities.push(id.into());
+            options.priorities.push(id.into());
             if let Some(color) = color {
-                config.priority_colors.insert(id.into(), color.into());
+                options.priority_colors.insert(id.into(), color.into());
             }
             if let Some(animate) = animate {
-                config.priority_animations.insert(id.into(), animate);
+                options.priority_animations.insert(id.into(), animate);
             }
-            Ok((render(&config), ()))
+            Ok((render(&options), ()))
         })
     }
 
-    pub fn move_priority(root: &Path, id: &str, direction: Direction) -> Result<(), WriteError> {
-        edit_config(root, "priorities", |mut config| {
-            let from = config.priority_index(id)?;
+    pub fn move_priority(
+        root: &Path,
+        board: Option<&str>,
+        id: &str,
+        direction: Direction,
+    ) -> Result<(), WriteError> {
+        edit_board_option(root, board, "priorities", |config, scope| {
+            let mut options = config.options_for_scope(scope).clone();
+            let from = options.priority_index(id)?;
             let to = match direction {
                 Direction::Left => from.checked_sub(1),
-                Direction::Right => (from + 1 < config.priorities.len()).then_some(from + 1),
+                Direction::Right => (from + 1 < options.priorities.len()).then_some(from + 1),
             }
             .ok_or_else(|| WriteError::Invalid("the priority is already at the edge".into()))?;
-            config.priorities.swap(from, to);
-            Ok((render(&config), ()))
+            options.priorities.swap(from, to);
+            Ok((render(&options), ()))
         })
     }
 
     /// Keep explicit appearance settings on rename unless the caller changes them.
     pub fn rename_priority(
         root: &Path,
+        board: Option<&str>,
         id: &str,
         name: &str,
         color: Option<Option<&str>>,
@@ -69,13 +77,20 @@ impl Config {
             valid_name(name)?;
         }
         validate_color(color.flatten())?;
-        change(root, id, Some(name), color, animate, true)
+        change(root, board, id, Some(name), color, animate, true)
     }
 
-    pub fn remove_priority(root: &Path, id: &str, clear: bool) -> Result<(), WriteError> {
-        change(root, id, None, None, None, clear)
+    pub fn remove_priority(
+        root: &Path,
+        board: Option<&str>,
+        id: &str,
+        clear: bool,
+    ) -> Result<(), WriteError> {
+        change(root, board, id, None, None, None, clear)
     }
+}
 
+impl BoardOptions {
     fn priority_index(&self, id: &str) -> Result<usize, WriteError> {
         self.priorities
             .iter()
@@ -95,6 +110,7 @@ impl Config {
 
 fn change(
     root: &Path,
+    board: Option<&str>,
     id: &str,
     next: Option<&str>,
     color: Option<Option<&str>>,
@@ -103,30 +119,39 @@ fn change(
 ) -> Result<(), WriteError> {
     let path = root.join(".tasklode/config.yml");
     let text = read_settings(&path)?;
-    let mut config = parse_settings(root, &path, &text)?;
-    let index = config.priority_index(id)?;
-    let previous_color = config.priority_colors.remove(id);
-    let previous_animation = config.priority_animations.remove(id);
+    let config = parse_settings(root, &path, &text)?;
+    let scope = config.setting_scope(board, "priorities")?;
+    let mut options = config.options_for_scope(scope).clone();
+    let index = options.priority_index(id)?;
+    let previous_color = options.priority_colors.remove(id);
+    let previous_animation = options.priority_animations.remove(id);
     if let Some(name) = next {
         if id != name {
-            config.require_unused_priority(name)?;
-            config.priorities[index] = name.into();
+            options.require_unused_priority(name)?;
+            options.priorities[index] = name.into();
         }
         if let Some(color) = color.unwrap_or(previous_color.as_deref()) {
-            config.priority_colors.insert(name.into(), color.into());
+            options.priority_colors.insert(name.into(), color.into());
         }
         if let Some(animate) = animate.unwrap_or(previous_animation) {
-            config.priority_animations.insert(name.into(), animate);
+            options.priority_animations.insert(name.into(), animate);
         }
     } else {
-        config.priorities.remove(index);
+        options.priorities.remove(index);
     }
-    let updated = replace_setting(&path, &text, "priorities", &render(&config))?;
+    let updated =
+        replace_scoped_setting(&path, &text, scope, "priorities", Some(&render(&options)))?;
     let mut changes = Vec::new();
     if next != Some(id) {
-        let tasks = referencing_tasks(root, &config, &config.fields.priority, false, id, |card| {
-            card.priority.as_deref() == Some(id)
-        })?;
+        let tasks = referencing_tasks(
+            root,
+            &config,
+            config.boards_using(scope, "priorities"),
+            &config.fields.priority,
+            false,
+            id,
+            |card| card.priority.as_deref() == Some(id),
+        )?;
         if !clear && !tasks.is_empty() {
             return Err(WriteError::Refused(format!(
                 "{} task(s) still use `{id}` (archived ones included); request clear to remove assignments",
@@ -148,7 +173,7 @@ fn change(
             let current = config
                 .card(card.path, &original)
                 .map_err(|_| WriteError::Conflict(task_path.clone()))?;
-            if current.id != card.id || current.priority != card.priority {
+            if current.version != card.version {
                 return Err(WriteError::Conflict(task_path));
             }
             let mut file =
@@ -158,6 +183,7 @@ fn change(
             changes.push((task_path, original, file.to_text()));
         }
     }
+    config.check_setting_task_scope(root, scope, "priorities", &changes)?;
     changes.push((path, text, updated));
     write_changes(&changes)
 }
@@ -184,7 +210,7 @@ fn validate_color(color: Option<&str>) -> Result<(), WriteError> {
     Ok(())
 }
 
-fn render(config: &Config) -> String {
+fn render(config: &BoardOptions) -> String {
     if config.priorities.is_empty() {
         return "[]".into();
     }
@@ -229,7 +255,7 @@ mod tests {
         let task_path = root.join("tasks/TL-1.md");
         fs::write(&task_path, task).unwrap();
 
-        Config::add_priority(root, "new", None, None).unwrap();
+        Config::add_priority(root, None, "new", None, None).unwrap();
         assert_eq!(
             fs::read_to_string(path).unwrap(),
             format!("{before}priorities: [old, new]\n")
@@ -250,12 +276,12 @@ mod tests {
         let task_path = root.join("tasks/TL-1.md");
         fs::write(&task_path, task).unwrap();
 
-        Config::add_priority(root, "low", None, None).unwrap();
+        Config::add_priority(root, None, "low", None, None).unwrap();
         assert_eq!(
             fs::read_to_string(&path).unwrap(),
             before.replace("[high]", "[high, low]")
         );
-        Config::move_priority(root, "low", Direction::Left).unwrap();
+        Config::move_priority(root, None, "low", Direction::Left).unwrap();
         assert_eq!(
             fs::read_to_string(&path).unwrap(),
             before.replace("[high]", "[low, high]")
@@ -266,6 +292,7 @@ mod tests {
         assert!(
             Config::rename_priority(
                 root,
+                None,
                 "high",
                 "urgent",
                 Some(Some("#ff0000")),
@@ -278,6 +305,7 @@ mod tests {
 
         Config::rename_priority(
             root,
+            None,
             "high",
             "urgent",
             Some(Some("#ff0000")),
@@ -295,7 +323,7 @@ mod tests {
             fs::read_to_string(&task_path).unwrap(),
             task.replace("priority: high", "priority: urgent")
         );
-        Config::rename_priority(root, "urgent", "urgent", Some(None), None).unwrap();
+        Config::rename_priority(root, None, "urgent", "urgent", Some(None), None).unwrap();
         assert_eq!(
             fs::read_to_string(&path).unwrap(),
             before.replace(
@@ -307,8 +335,8 @@ mod tests {
             fs::read_to_string(&task_path).unwrap(),
             task.replace("priority: high", "priority: urgent")
         );
-        assert!(Config::remove_priority(root, "urgent", false).is_err());
-        Config::remove_priority(root, "urgent", true).unwrap();
+        assert!(Config::remove_priority(root, None, "urgent", false).is_err());
+        Config::remove_priority(root, None, "urgent", true).unwrap();
         assert_eq!(
             fs::read_to_string(&path).unwrap(),
             before.replace("[high]", "[low]")

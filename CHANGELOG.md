@@ -4,6 +4,14 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- Customize areas, columns, priorities, and the agent queue per board, with repository defaults for settings a board inherits.
+
+### Fixed
+
+- Keep personal board preferences when a board ID is renamed.
+
 ## [0.0.13] — Git panel per repository, smarter filter, friendlier CLI
 
 ### Added

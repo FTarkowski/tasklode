@@ -452,10 +452,14 @@ fn initializes_defaults_and_refuses_to_replace_existing_config() {
     assert!(before.starts_with("version: 1\n"));
     let config = tasklode_core::Config::load(&repo.0).unwrap();
     assert_eq!(config.id_prefix, "TL");
-    assert_eq!(config.done_statuses, ["done"]);
-    assert_eq!(config.priorities, ["critical", "high", "medium", "low"]);
+    assert_eq!(config.defaults.done_statuses, ["done"]);
+    assert_eq!(
+        config.defaults.priorities,
+        ["critical", "high", "medium", "low"]
+    );
     assert_eq!(
         config
+            .defaults
             .statuses
             .iter()
             .map(|s| s.id.as_str())
@@ -2417,7 +2421,12 @@ fn setup_recognizes_existing_folders_and_keeps_original_task_bytes() {
         assert!(repo.text(&args).contains("Use the existing folder"));
         assert_eq!(repo.json(&["list"])[0]["id"], "SEED-42");
         assert_eq!(
-            Config::load(&repo.0).unwrap().areas.first().unwrap(),
+            Config::load(&repo.0)
+                .unwrap()
+                .defaults
+                .areas
+                .first()
+                .unwrap(),
             "Greenhouse"
         );
         assert!(repo.text(&["validate"]).starts_with("ok:"));
@@ -3700,4 +3709,102 @@ fn board_add_previews_without_writing_and_normalizes_folder() {
         fs::read_to_string(repo.0.join("ideas.yml")).unwrap(),
         "- title: Plant mint\n"
     );
+}
+
+#[test]
+fn board_commands_use_local_settings_and_move_member_preferences_on_rename() {
+    let repo = Repo::empty();
+    let config = repo.0.join(".tasklode/config.yml");
+    let preferences = repo.0.join(".tasklode/preferences");
+    fs::create_dir_all(&preferences).unwrap();
+    fs::write(
+        &config,
+        "statuses: [todo, done]
+priorities: [normal]
+areas: [Shared]
+boards:
+  - id: main
+    path: main
+  - id: support
+    path: support
+    areas: [Local]
+    statuses: [incoming, in-progress, review]
+    done_statuses: []
+    priorities: [urgent]
+    next: {columns: [incoming]}
+    handoff: {status: review}
+",
+    )
+    .unwrap();
+    fs::write(
+        repo.0.join(".tasklode/users.yml"),
+        "users: [{id: '@sample', kind: human}]\n",
+    )
+    .unwrap();
+    let file = preferences.join("sample.yml");
+    fs::write(
+        &file,
+        "# Personal
+home_board: support # home
+default_view: {support: table, main: board}
+board_sort: {support: priority}
+table_sort: {support: title, main: '-due'}
+hidden_columns: {support: [review]}
+hidden_fields: {'table:support': [tags], 'board:support': [priority]}
+unknown: [keep, me]
+",
+    )
+    .unwrap();
+
+    assert_eq!(
+        repo.json(&["priority", "list", "--board", "support"])[0]["name"],
+        "urgent"
+    );
+    repo.text(&["priority", "add", "routine", "--board", "support"]);
+    assert_eq!(repo.json(&["priority", "list"])[0]["name"], "normal");
+    let created = repo.json(&[
+        "new",
+        "--board",
+        "support",
+        "--title",
+        "A request",
+        "--area",
+        "Local",
+        "--priority",
+        "urgent",
+    ]);
+    assert_eq!(created["id"], "TL-1");
+    assert_eq!(
+        repo.json(&["next", "--board", "support"])["status"],
+        "incoming"
+    );
+    assert_eq!(
+        repo.json(&["claim", "TL-1", "--as", "@sample"])["status"],
+        "in-progress"
+    );
+    assert_eq!(
+        repo.json(&[
+            "handoff",
+            "TL-1",
+            "--as",
+            "@sample",
+            "--done",
+            "Checked request"
+        ])["status"],
+        "review"
+    );
+    repo.text(&["board", "rename", "support", "requests"]);
+    let settings = tasklode_core::Preferences::load(&repo.0, "@sample").unwrap();
+    assert_eq!(settings.home_board, Some(Some("requests".into())));
+    assert_eq!(settings.default_view["requests"], "table");
+    assert_eq!(settings.default_view["main"], "board");
+    assert!(!settings.default_view.contains_key("support"));
+    assert_eq!(settings.board_sort["requests"], "priority");
+    assert_eq!(settings.table_sort["requests"].as_deref(), Some("title"));
+    assert_eq!(settings.hidden_columns["requests"], ["review"]);
+    assert_eq!(settings.hidden_fields["table:requests"], ["tags"]);
+    assert_eq!(settings.hidden_fields["board:requests"], ["priority"]);
+    let prefs_text = fs::read_to_string(file).unwrap();
+    assert!(prefs_text.starts_with("# Personal\nhome_board: requests # home\n"));
+    assert!(prefs_text.ends_with("unknown: [keep, me]\n"));
 }

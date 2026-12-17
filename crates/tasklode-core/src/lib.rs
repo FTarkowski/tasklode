@@ -22,8 +22,8 @@ mod users;
 
 pub use adopt::{AdoptReport, Adoption};
 pub use board::{
-    AgentQueue, Board, BoardDef, COLORS, Card, Config, FieldMapping, Invalid, PriorityAppearance,
-    Status, User, load_users, validate_actor,
+    AgentQueue, Board, BoardDef, BoardOptions, COLORS, Card, Config, FieldMapping, Invalid,
+    PriorityAppearance, Status, User, load_users, validate_actor,
 };
 pub use board_settings::{BoardChange, BoardSettings, portable_path};
 pub use edit::{Edit, EditError};

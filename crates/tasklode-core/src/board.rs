@@ -16,24 +16,35 @@ use crate::{ParseError, TaskFile, edit::key_colon, fingerprint::version};
 pub struct Config {
     /// Optional project label shown in the web UI.
     pub name: Option<String>,
-    /// Columns in board order.
-    pub statuses: Vec<Status>,
     pub boards: Vec<BoardDef>,
-    /// Optional board ID used by CLI commands that target one board.
     pub default_board: Option<String>,
     pub fields: FieldMapping,
-    /// Prefix of new task IDs (`id_prefix`, default `TL`).
     pub id_prefix: String,
-    /// Allowed priorities, highest first; empty means any.
+    pub defaults: BoardOptions,
+    pub(crate) config_version: String,
+    pub(crate) actor: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct BoardOptions {
+    pub statuses: Vec<Status>,
     pub priorities: Vec<String>,
     pub priority_colors: HashMap<String, String>,
     pub priority_animations: HashMap<String, bool>,
     pub areas: Vec<String>,
     pub done_statuses: Vec<String>,
     pub agent_queue: AgentQueue,
-    pub(crate) config_version: String,
-    pub(crate) actor: Option<String>,
 }
+
+pub(crate) const BOARD_OPTION_KEYS: &[&str] = &[
+    "areas",
+    "statuses",
+    "done_statuses",
+    "priorities",
+    "next",
+    "handoff",
+    "respect_blocked_by",
+];
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct AgentQueue {
@@ -269,6 +280,10 @@ pub struct BoardDef {
     /// Validated absolute folder, with symbolic links resolved.
     #[serde(skip)]
     pub resolved_path: PathBuf,
+    #[serde(skip)]
+    options: Option<BoardOptions>,
+    #[serde(skip)]
+    override_keys: HashSet<&'static str>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -279,6 +294,8 @@ pub struct Board {
     pub columns: Vec<Status>,
     pub agent_queue: AgentQueue,
     pub config_version: String,
+    pub overrides: Vec<&'static str>,
+    pub done_statuses: Vec<String>,
     pub priorities: Vec<String>,
     pub priority_colors: HashMap<String, String>,
     pub priority_animations: HashMap<String, bool>,
@@ -332,44 +349,21 @@ pub struct Invalid {
     pub error: String,
 }
 
-impl Config {
-    pub fn with_actor(
-        mut self,
-        root: &Path,
-        actor: Option<&str>,
-    ) -> Result<Self, crate::WriteError> {
-        if let Some(id) = actor {
-            validate_actor(root, id)?;
-        }
-        self.actor = actor.map(str::to_owned);
-        Ok(self)
+impl BoardDef {
+    pub(crate) fn overrides(&self, key: &str) -> bool {
+        self.override_keys.contains(key)
     }
+}
 
-    pub fn load(root: &Path) -> Result<Self, String> {
-        Self::load_with_diagnostic(root).map_err(|e| format!("{}: {}", e.path, e.error))
-    }
-
-    pub fn load_with_diagnostic(root: &Path) -> Result<Self, Invalid> {
-        let path = root.join(".tasklode/config.yml");
-        fs::read_to_string(&path)
-            .map_err(|e| e.to_string())
-            .and_then(|text| Self::parse(root, &text))
-            .map_err(|error| Invalid {
-                path: path.display().to_string(),
-                error,
-            })
-    }
-
-    pub(crate) fn parse(root: &Path, text: &str) -> Result<Self, String> {
-        let docs = Yaml::load_from_str(text).map_err(|e| e.to_string())?;
-        let doc = docs.first().ok_or("empty file")?;
+impl BoardOptions {
+    fn parse(doc: &Yaml, repository: bool) -> Result<Self, String> {
         let statuses = get(doc, "statuses")
             .and_then(Yaml::as_vec)
             .ok_or("`statuses` must be a list")?
             .iter()
             .map(status)
             .collect::<Result<Vec<_>, _>>()?;
-        if statuses.is_empty() {
+        if repository && statuses.is_empty() {
             return Err("`statuses` is empty".into());
         }
         for (i, s) in statuses.iter().enumerate() {
@@ -377,26 +371,6 @@ impl Config {
                 return Err(format!("status `{}` is listed twice", s.id));
             }
         }
-        let boards = get(doc, "boards")
-            .and_then(Yaml::as_vec)
-            .ok_or("`boards` must be a list")?
-            .iter()
-            .map(|b| match (text_of(b, "id"), text_of(b, "path")) {
-                (Some(id), Some(path)) => {
-                    let path = crate::portable_path(Path::new(&path))
-                        .map_err(|error| format!("board `{id}` path `{path}`: {error}"))?;
-                    let path = PathBuf::from(path);
-                    let resolved_path = resolve_board_path(root, &id, &path)?;
-                    Ok(BoardDef {
-                        id,
-                        path,
-                        resolved_path,
-                    })
-                }
-                _ => Err("each board needs `id` and `path`".to_string()),
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        let fields = FieldMapping::parse(doc)?;
         let mut priorities = Vec::new();
         let mut priority_colors = HashMap::new();
         let mut priority_animations = HashMap::new();
@@ -449,14 +423,141 @@ impl Config {
             return Err("`areas` must contain distinct, non-empty names without leading or trailing whitespace".into());
         }
         let agent_queue = AgentQueue::parse(doc)?;
-        agent_queue.validate(&statuses)?;
+        if repository {
+            agent_queue.validate(&statuses)?;
+        }
+        Ok(Self {
+            statuses,
+            priorities,
+            priority_colors,
+            priority_animations,
+            areas,
+            done_statuses: match get(doc, "done_statuses") {
+                None => vec!["done".into(), "cancelled".into()],
+                value => strings(value).ok_or("`done_statuses` must be a list")?,
+            },
+            agent_queue,
+        })
+    }
+
+    pub fn first_status(&self) -> Result<&str, crate::WriteError> {
+        self.statuses
+            .first()
+            .map(|column| column.id.as_str())
+            .ok_or_else(|| crate::WriteError::Invalid("the board has no columns".into()))
+    }
+}
+
+impl Config {
+    pub(crate) fn effective<'a>(&'a self, board: &'a BoardDef) -> &'a BoardOptions {
+        board.options.as_ref().unwrap_or(&self.defaults)
+    }
+
+    pub fn board_options(&self, id: &str) -> Result<&BoardOptions, crate::WriteError> {
+        Ok(self.effective(self.board(id)?))
+    }
+
+    pub fn with_actor(
+        mut self,
+        root: &Path,
+        actor: Option<&str>,
+    ) -> Result<Self, crate::WriteError> {
+        if let Some(id) = actor {
+            validate_actor(root, id)?;
+        }
+        self.actor = actor.map(str::to_owned);
+        Ok(self)
+    }
+
+    pub fn load(root: &Path) -> Result<Self, String> {
+        Self::load_with_diagnostic(root).map_err(|e| format!("{}: {}", e.path, e.error))
+    }
+
+    pub fn load_with_diagnostic(root: &Path) -> Result<Self, Invalid> {
+        let path = root.join(".tasklode/config.yml");
+        fs::read_to_string(&path)
+            .map_err(|e| e.to_string())
+            .and_then(|text| Self::parse(root, &text))
+            .map_err(|error| Invalid {
+                path: path.display().to_string(),
+                error,
+            })
+    }
+
+    pub(crate) fn parse(root: &Path, text: &str) -> Result<Self, String> {
+        let docs = Yaml::load_from_str(text).map_err(|e| e.to_string())?;
+        let doc = docs.first().ok_or("empty file")?;
+        let defaults = BoardOptions::parse(doc, true)?;
+        let boards = get(doc, "boards")
+            .and_then(Yaml::as_vec)
+            .ok_or("`boards` must be a list")?
+            .iter()
+            .map(|b| match (text_of(b, "id"), text_of(b, "path")) {
+                (Some(id), Some(path)) => {
+                    let path = crate::portable_path(Path::new(&path))
+                        .map_err(|error| format!("board `{id}` path `{path}`: {error}"))?;
+                    let path = PathBuf::from(path);
+                    let resolved_path = resolve_board_path(root, &id, &path)?;
+                    let override_keys: HashSet<_> = BOARD_OPTION_KEYS
+                        .iter()
+                        .copied()
+                        .filter(|key| get(b, key).is_some())
+                        .collect();
+                    let options = if override_keys.is_empty() {
+                        None
+                    } else {
+                        let merged = Yaml::Mapping(
+                            BOARD_OPTION_KEYS
+                                .iter()
+                                .filter_map(|&key| {
+                                    get(b, key)
+                                        .or_else(|| get(doc, key))
+                                        .map(|value| (crate::edit::yaml_key(key), value.clone()))
+                                })
+                                .collect(),
+                        );
+                        let mut options = BoardOptions::parse(&merged, false)
+                            .map_err(|error| format!("board `{id}`: {error}"))?;
+                        let explicit_queue = AgentQueue::parse(b)?;
+                        explicit_queue
+                            .validate(&options.statuses)
+                            .map_err(|error| format!("board `{id}`: {error}"))?;
+                        let has_status =
+                            |id: &str| options.statuses.iter().any(|status| status.id == id);
+                        if !override_keys.contains("next")
+                            && let Some(columns) = &mut options.agent_queue.columns
+                        {
+                            columns.retain(|id| has_status(id));
+                        }
+                        if !override_keys.contains("handoff")
+                            && options
+                                .agent_queue
+                                .status
+                                .as_deref()
+                                .is_some_and(|id| !has_status(id))
+                        {
+                            options.agent_queue.status = None;
+                        }
+                        Some(options)
+                    };
+                    Ok(BoardDef {
+                        options,
+                        override_keys,
+                        id,
+                        path,
+                        resolved_path,
+                    })
+                }
+                _ => Err("each board needs `id` and `path`".to_string()),
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let fields = FieldMapping::parse(doc)?;
         Ok(Self {
             name: get(doc, "name")
                 .and_then(Yaml::as_str)
                 .map(str::trim)
                 .filter(|name| !name.is_empty())
                 .map(str::to_owned),
-            statuses,
             boards,
             default_board: get(doc, "default_board")
                 .map(|value| {
@@ -467,15 +568,7 @@ impl Config {
                 .transpose()?,
             fields,
             id_prefix: text_of(doc, "id_prefix").unwrap_or_else(|| "TL".into()),
-            priorities,
-            priority_colors,
-            priority_animations,
-            areas,
-            done_statuses: match get(doc, "done_statuses") {
-                None => vec!["done".into(), "cancelled".into()],
-                value => strings(value).ok_or("`done_statuses` must be a list")?,
-            },
-            agent_queue,
+            defaults,
             config_version: version(text.as_bytes()),
             actor: None,
         })
@@ -539,6 +632,7 @@ impl Config {
     /// Every task file of a board, archived ones included, before duplicate checks.
     pub(crate) fn read_board(&self, root: &Path, def: &BoardDef) -> (Vec<Card>, Vec<Invalid>) {
         let (paths, mut invalid) = Self::board_markdown_paths(root, def);
+        let options = self.effective(def);
         let mut cards = Vec::new();
         for path in paths {
             let rel = def.path.join(path.file_name().unwrap_or_default());
@@ -556,7 +650,20 @@ impl Config {
                         }
                     }
                 }) {
-                Ok(Some(card)) => cards.push(card),
+                Ok(Some(card)) => {
+                    if options
+                        .statuses
+                        .iter()
+                        .any(|status| status.id == card.status)
+                    {
+                        cards.push(card);
+                    } else {
+                        invalid.push(Invalid {
+                            path: rel,
+                            error: format!("unknown status `{}`", card.status),
+                        });
+                    }
+                }
                 Ok(None) => {}
                 Err(error) => invalid.push(Invalid { path: rel, error }),
             }
@@ -580,7 +687,9 @@ impl Config {
         self.read_board(root, board)
             .0
             .iter()
-            .filter(|card| !card.archived && !self.done_statuses.contains(&card.status))
+            .filter(|card| {
+                !card.archived && !self.effective(board).done_statuses.contains(&card.status)
+            })
             .count()
     }
 
@@ -595,6 +704,7 @@ impl Config {
         archived: bool,
     ) -> Option<Board> {
         let def = self.boards.iter().find(|b| b.id == id)?;
+        let options = self.effective(def);
         let (mut cards, mut invalid) = self.read_board(root, def);
         let other_cards: Vec<_> = self
             .boards
@@ -626,9 +736,9 @@ impl Config {
                     .filter(|(_, card)| !duplicates.contains(&card.id))
                     .map(|(board, card)| (*board, card)),
             ),
-            &self.done_statuses,
+            self,
         );
-        let link_problems = graph.problems(self, &duplicates);
+        let link_problems = graph.problems(&duplicates);
         let link_tasks = graph.tasks();
         let archived_count = cards.iter().filter(|card| card.archived).count();
         let mut cards: Vec<_> = cards
@@ -642,7 +752,7 @@ impl Config {
             .collect();
         invalid.sort_by(|a, b| a.path.cmp(&b.path));
 
-        let column = |s: &str| self.statuses.iter().position(|x| x.id == s);
+        let column = |s: &str| options.statuses.iter().position(|x| x.id == s);
         cards.sort_by_cached_key(|c| {
             (
                 column(&c.status),
@@ -658,7 +768,7 @@ impl Config {
             id: def.id.clone(),
             id_prefix: self.id_prefix.clone(),
             fields: self.fields.clone(),
-            columns: self
+            columns: options
                 .statuses
                 .iter()
                 .cloned()
@@ -667,13 +777,19 @@ impl Config {
                     column
                 })
                 .collect(),
-            priorities: self.priorities.clone(),
-            agent_queue: self.agent_queue.clone(),
+            priorities: options.priorities.clone(),
+            agent_queue: options.agent_queue.clone(),
             config_version: self.config_version.clone(),
-            priority_colors: self.priority_colors.clone(),
-            priority_animations: self.priority_animations.clone(),
+            overrides: BOARD_OPTION_KEYS
+                .iter()
+                .copied()
+                .filter(|key| def.overrides(key))
+                .collect(),
+            done_statuses: options.done_statuses.clone(),
+            priority_colors: options.priority_colors.clone(),
+            priority_animations: options.priority_animations.clone(),
             priority_defaults: HashMap::from(PRIORITY_DEFAULTS),
-            areas: self.areas.clone(),
+            areas: options.areas.clone(),
             users,
             cards,
             archived_count,
@@ -689,27 +805,47 @@ impl Config {
         let mut problems: Vec<_> = users_error.into_iter().collect();
         let mut paths = HashSet::new();
         let mut cards = Vec::new();
+        let mut checks = Vec::new();
         for board in &self.boards {
             let (mut found, invalid) = self.read_board(root, board);
             problems.extend(invalid);
+            let options = self.effective(board);
+            for card in &found {
+                if let Some(error) = card
+                    .priority
+                    .as_ref()
+                    .and_then(|p| options.validate_priority(p).err())
+                {
+                    problems.push(Invalid {
+                        path: card.path.clone(),
+                        error: error.to_string(),
+                    });
+                }
+                if let Some(area) = card
+                    .area
+                    .as_ref()
+                    .filter(|area| !options.areas.contains(area))
+                {
+                    checks.push(LinkProblem {
+                        path: card.path.clone(),
+                        error: format!("area {area:?} is not listed in config.yml areas"),
+                        warning: true,
+                    });
+                }
+            }
             found.retain(|card| {
                 let path = root.join(&card.path);
                 paths.insert(fs::canonicalize(&path).unwrap_or(path))
             });
-            cards.extend(found);
+            cards.extend(found.into_iter().map(|card| (board.id.as_str(), card)));
         }
-        let duplicates = duplicate_ids(root, &cards);
-        for card in &cards {
+        let duplicates = duplicate_ids(root, cards.iter().map(|(_, card)| card));
+        for (_, card) in &cards {
             problems.extend(duplicate_problem(card, &duplicates));
             let errors = card
                 .assignees
                 .iter()
-                .filter_map(|user| validate_assignee(&users, user).err())
-                .chain(
-                    card.priority
-                        .iter()
-                        .filter_map(|p| self.validate_priority(p).err()),
-                );
+                .filter_map(|user| validate_assignee(&users, user).err());
             problems.extend(errors.map(|error| Invalid {
                 path: card.path.clone(),
                 error: error.to_string(),
@@ -720,22 +856,11 @@ impl Config {
         let graph = LinkGraph::new(
             cards
                 .iter()
-                .filter(|card| !duplicates.contains(&card.id))
-                .map(|card| ("", card)),
-            &self.done_statuses,
+                .filter(|(_, card)| !duplicates.contains(&card.id))
+                .map(|(board, card)| (*board, card)),
+            self,
         );
-        let mut checks = graph.problems(self, &duplicates);
-        checks.extend(cards.iter().filter_map(|card| {
-            let area = card
-                .area
-                .as_ref()
-                .filter(|area| !self.areas.contains(area))?;
-            Some(LinkProblem {
-                path: card.path.clone(),
-                error: format!("area {area:?} is not listed in config.yml areas"),
-                warning: true,
-            })
-        }));
+        checks.extend(graph.problems(&duplicates));
         let mut temporary_paths = Vec::new();
         for board in &self.boards {
             let Ok(entries) = fs::read_dir(root.join(&board.path)) else {
@@ -767,12 +892,7 @@ impl Config {
     /// Look up a changed file by path, using its frontmatter as the ID source.
     pub fn task_id_at(&self, root: &Path, path: &Path) -> Option<String> {
         let parent = root.join(path.parent()?).canonicalize().ok()?;
-        if path.extension().is_none_or(|ext| ext != "md")
-            || !self
-                .boards
-                .iter()
-                .any(|board| board.resolved_path == parent)
-        {
+        if path.extension().is_none_or(|ext| ext != "md") {
             return None;
         }
         let root = root.canonicalize().ok()?;
@@ -781,7 +901,15 @@ impl Config {
             return None;
         }
         let text = fs::read_to_string(file).ok()?;
-        let id = self.card(path.to_str()?.into(), &text).ok()?.id;
+        let card = self.card(path.to_str()?.into(), &text).ok()?;
+        self.boards
+            .iter()
+            .any(|board| {
+                board.resolved_path == parent
+                    && self.effective(board).validate_status(&card.status).is_ok()
+            })
+            .then_some(())?;
+        let id = card.id;
         let (prefix, number) = id.rsplit_once('-')?;
         ((crate::settings::valid_id_prefix(prefix) || prefix == self.id_prefix)
             && !id.chars().any(char::is_control)
@@ -846,9 +974,6 @@ impl Config {
     ) -> Result<Card, String> {
         let required = |key: &str| text_of(doc, key).ok_or(format!("missing `{key}`"));
         let status = required(&self.fields.status)?;
-        if !self.statuses.iter().any(|s| s.id == status) {
-            return Err(format!("unknown status `{status}`"));
-        }
         let created = required(&self.fields.created)?;
         let list = |key: &str| match get(doc, key) {
             None => Ok(Vec::new()),
@@ -1151,7 +1276,14 @@ mod tests {
     const CONFIG: &str = "statuses: [todo, done]\nboards:\n  - id: main\n    path: b\n";
 
     fn card(text: &str) -> Result<Card, String> {
-        parse_config(CONFIG).unwrap().card("x.md".into(), text)
+        let config = parse_config(CONFIG).unwrap();
+        let card = config.card("x.md".into(), text)?;
+        config
+            .board_options("main")
+            .unwrap()
+            .validate_status(&card.status)
+            .map_err(|_| format!("unknown status `{}`", card.status))?;
+        Ok(card)
     }
 
     fn parse_config(text: &str) -> Result<Config, String> {
@@ -1161,9 +1293,9 @@ mod tests {
     #[test]
     fn parses_config_with_default_status_field() {
         let c = parse_config(CONFIG).unwrap();
-        let ids: Vec<_> = c.statuses.iter().map(|s| s.id.as_str()).collect();
+        let ids: Vec<_> = c.defaults.statuses.iter().map(|s| s.id.as_str()).collect();
         assert_eq!(ids, ["todo", "done"]);
-        assert_eq!(c.statuses[0].name, "todo");
+        assert_eq!(c.defaults.statuses[0].name, "todo");
         assert_eq!(c.boards[0].path, PathBuf::from("b"));
         assert_eq!(c.fields.status, "task_status");
         let mapped = format!("{CONFIG}fields:\n  status: state\n");
@@ -1174,7 +1306,7 @@ mod tests {
     #[test]
     fn validates_agent_queue_config() {
         assert_eq!(
-            parse_config(CONFIG).unwrap().agent_queue,
+            parse_config(CONFIG).unwrap().defaults.agent_queue,
             AgentQueue::default()
         );
         for yaml in [
@@ -1184,6 +1316,7 @@ mod tests {
             assert_eq!(
                 parse_config(&format!("{CONFIG}{yaml}"))
                     .unwrap()
+                    .defaults
                     .agent_queue,
                 AgentQueue::default()
             );
@@ -1232,16 +1365,19 @@ mod tests {
         let config = parse_config(&format!(
             "{CONFIG}priorities: [{{id: critical, animate: false}}, {{id: high, color: orange}}, {{id: medium}}, {{id: low, color: \"#aabbcc\", animate: true}}]"
         )).unwrap();
-        assert_eq!(config.priorities, ["critical", "high", "medium", "low"]);
         assert_eq!(
-            config.priority_colors,
+            config.defaults.priorities,
+            ["critical", "high", "medium", "low"]
+        );
+        assert_eq!(
+            config.defaults.priority_colors,
             HashMap::from([
                 ("high".into(), "orange".into()),
                 ("low".into(), "#aabbcc".into()),
             ])
         );
         assert_eq!(
-            config.priority_animations,
+            config.defaults.priority_animations,
             HashMap::from([("critical".into(), false), ("low".into(), true),])
         );
         let invalid = format!("{CONFIG}priorities: [{{id: high, animate: \"false\"}}]");
@@ -1326,7 +1462,7 @@ mod tests {
              \x20   description: Being worked on\nboards: []\n",
         )
         .unwrap();
-        let s = &c.statuses[1];
+        let s = &c.defaults.statuses[1];
         assert_eq!((s.id.as_str(), s.name.as_str()), ("doing", "In progress"));
         assert_eq!(s.color.as_deref(), Some("#E5A50A"));
         assert_eq!(s.description.as_deref(), Some("Being worked on"));

@@ -134,6 +134,10 @@ fn repository_router(access: routing::Access) -> Router {
         .route("/api/settings/id-prefix", patch(settings::set_id_prefix))
         .route("/api/settings/agent-queue", put(settings::set_agent_queue))
         .route(
+            "/api/settings/board-override",
+            put(settings::set_board_override),
+        )
+        .route(
             "/api/settings/boards",
             get(settings::boards)
                 .post(settings::add_board)
@@ -374,14 +378,20 @@ async fn git_commit(
     Ok(written(result, StatusCode::NO_CONTENT))
 }
 
+#[derive(Deserialize)]
+struct SettingsScope {
+    board: Option<String>,
+}
+
 async fn update_status(
     Extension(app): Extension<App>,
+    Query(scope): Query<SettingsScope>,
     Path(id): Path<String>,
     Json(patch): Json<StatusPatch>,
 ) -> Response {
     let _guard = app.writer.lock().await;
     written(
-        Config::update_status(&app.root, &id, &patch),
+        Config::update_status(&app.root, scope.board.as_deref(), &id, &patch),
         StatusCode::NO_CONTENT,
     )
 }
@@ -392,10 +402,14 @@ struct NewArea {
     name: String,
 }
 
-async fn add_area(Extension(app): Extension<App>, Json(new): Json<NewArea>) -> Response {
+async fn add_area(
+    Extension(app): Extension<App>,
+    Query(scope): Query<SettingsScope>,
+    Json(new): Json<NewArea>,
+) -> Response {
     let _guard = app.writer.lock().await;
     written(
-        Config::add_area(&app.root, &new.name).map(Json),
+        Config::add_area(&app.root, scope.board.as_deref(), &new.name).map(Json),
         StatusCode::CREATED,
     )
 }
@@ -414,23 +428,44 @@ fn required_area_replacement<'de, D: serde::Deserializer<'de>>(
     Option::<String>::deserialize(value)
 }
 
-async fn change_area(Extension(app): Extension<App>, Json(change): Json<AreaChange>) -> Response {
+async fn change_area(
+    Extension(app): Extension<App>,
+    Query(scope): Query<SettingsScope>,
+    Json(change): Json<AreaChange>,
+) -> Response {
     let _guard = app.writer.lock().await;
     written(
-        Config::change_area(&app.root, &change.name, change.replacement.as_deref()).map(Json),
+        Config::change_area(
+            &app.root,
+            scope.board.as_deref(),
+            &change.name,
+            change.replacement.as_deref(),
+        )
+        .map(Json),
         StatusCode::OK,
     )
 }
 
-async fn add_status(Extension(app): Extension<App>, Json(new): Json<NewStatus>) -> Response {
-    let _guard = app.writer.lock().await;
-    written(Config::add_status(&app.root, &new), StatusCode::CREATED)
-}
-
-async fn delete_status(Extension(app): Extension<App>, Path(id): Path<String>) -> Response {
+async fn add_status(
+    Extension(app): Extension<App>,
+    Query(scope): Query<SettingsScope>,
+    Json(new): Json<NewStatus>,
+) -> Response {
     let _guard = app.writer.lock().await;
     written(
-        Config::delete_status(&app.root, &id),
+        Config::add_status(&app.root, scope.board.as_deref(), &new),
+        StatusCode::CREATED,
+    )
+}
+
+async fn delete_status(
+    Extension(app): Extension<App>,
+    Query(scope): Query<SettingsScope>,
+    Path(id): Path<String>,
+) -> Response {
+    let _guard = app.writer.lock().await;
+    written(
+        Config::delete_status(&app.root, scope.board.as_deref(), &id),
         StatusCode::NO_CONTENT,
     )
 }
@@ -442,12 +477,13 @@ struct Move {
 
 async fn move_status(
     Extension(app): Extension<App>,
+    Query(scope): Query<SettingsScope>,
     Path(id): Path<String>,
     Json(m): Json<Move>,
 ) -> Response {
     let _guard = app.writer.lock().await;
     written(
-        Config::move_status(&app.root, &id, m.direction),
+        Config::move_status(&app.root, scope.board.as_deref(), &id, m.direction),
         StatusCode::NO_CONTENT,
     )
 }
@@ -1891,6 +1927,39 @@ mod tests {
                 .status(),
             StatusCode::NO_CONTENT
         );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn areas_api_reads_and_edits_the_selected_board_list() {
+        let dir = std::env::temp_dir().join(format!(
+            "tasklode-server-scoped-areas-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(dir.join(".tasklode")).unwrap();
+        std::fs::write(dir.join(".tasklode/config.yml"),
+            "statuses: [todo]\nareas: [Shared]\nboards:\n  - id: main\n    path: main\n  - id: local\n    path: local\n    areas: []\n",
+        ).unwrap();
+        let app = router(dir.clone(), 4280, false);
+        let request = |method, path, body| app.clone().oneshot(write(method, path, body));
+        let response = request(
+            Method::POST,
+            "/api/areas?board=local",
+            r#"{"name":"Local"}"#,
+        )
+        .await
+        .unwrap();
+        assert_eq!(response.status(), StatusCode::CREATED);
+        for (board, expected) in [("main", "Shared"), ("local", "Local")] {
+            let response = app
+                .clone()
+                .oneshot(write(Method::GET, &format!("/api/boards/{board}"), ""))
+                .await
+                .unwrap();
+            let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+            let board: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(board["areas"], serde_json::json!([expected]));
+        }
         std::fs::remove_dir_all(dir).unwrap();
     }
 

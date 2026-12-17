@@ -71,8 +71,9 @@ function slug(name: string) {
 }
 
 export default function ColumnEditor({
-  column, trigger, onSaved, onClose,
+  board, column, trigger, onSaved, onClose,
 }: {
+  board: string
   column?: BoardColumn
   trigger: HTMLButtonElement
   onSaved: () => void
@@ -93,7 +94,7 @@ export default function ColumnEditor({
     }
 
     if (!column) {
-      await createStatus({ id: customId ?? slug(name), name: name.trim(), color, description: description.trim() || null, limit })
+      await createStatus(board, { id: customId ?? slug(name), name: name.trim(), color, description: description.trim() || null, limit })
     } else {
       const patch: StatusPatch = {}
       if (name !== column.name) patch.name = name
@@ -102,7 +103,7 @@ export default function ColumnEditor({
       if (limit !== column.limit) patch.limit = limit
 
       if (Object.keys(patch).length === 0) return
-      await updateStatus(column.id, patch)
+      await updateStatus(board, column.id, patch)
     }
 
     onSaved()

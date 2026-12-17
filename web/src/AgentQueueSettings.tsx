@@ -69,7 +69,7 @@ function QueueEditor({ board, disabled, onSaved, onClose }: {
     <SettingsForm title={t('agentQueue.edit')} disabled={disabled} onClose={onClose}
       onSubmit={async () => {
         try {
-          await updateAgentQueue(board.config_version, { columns, status, respect_blocked_by: respectBlockedBy })
+          await updateAgentQueue(board.id, board.config_version, { columns, status, respect_blocked_by: respectBlockedBy })
         } catch (failure) {
           if (failure instanceof RequestError && failure.status === 409) {
             throw new Error(t('agentQueue.conflict'))

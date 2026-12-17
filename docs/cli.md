@@ -67,13 +67,13 @@ The [personal display and interaction preferences](task-format.md#8-preferencesi
 | `user remove @name` | Remove an unused ID. Pass `--clear` to remove its assignments as well. |
 | `priority list` | List configured priorities in order, with any color and animation overrides. |
 | `priority add NAME` | Add a priority at the end. Use `--color COLOR` for a palette name or a quoted hex color and `--animate true` or `--animate false` for animation. |
-| `priority rename OLD NEW` | Rename a priority and its assignments across all boards, including archived tasks. Set `--color COLOR` or `--animate true\|false`. Use `--clear-color` or `--clear-animation` to restore the default for that ID. Use the same name twice to change appearance alone. |
+| `priority rename OLD NEW` | Rename a priority and its assignments on boards using the edited list, including archived tasks. Set `--color COLOR` or `--animate true\|false`. Use `--clear-color` or `--clear-animation` to restore the default for that ID. Use the same name twice to change appearance alone. |
 | `priority move NAME up\|down` | Move a priority one place in the list. |
 | `priority remove NAME` | Remove an unused priority. Pass `--clear` to clear its assignments as well. |
 | `config id-prefix PREFIX` | Set the prefix for new task IDs on all boards. Existing IDs and file names stay the same. |
 | `config done-statuses [STATUS...]` | Replace the list of columns skipped by `next`. Supply configured status IDs, for example `tasklode config done-statuses done cancelled`. Pass no IDs to clear the list. |
 | `renumber [--dry-run]` | Repair duplicate IDs across all boards, including archived tasks. Use `--dry-run` to preview and `--json` for an array of changes with `old_id`, `new_id`, `old_path` and `new_path`. |
-| `validate` | Check every configured board, including archived tasks. Skip ordinary notes. Report invalid tasks, duplicate IDs across boards, unknown assignees, unknown priorities, unknown link IDs, and link cycles. An in-progress or done task with unfinished prerequisites produces a warning with exit code 0 when there are no errors. Prints `ok: N tasks in M boards` on success. Validation is read-only. |
+| `validate` | Check every configured board, including archived tasks. Skip ordinary notes. Report invalid tasks, duplicate IDs across boards, unknown assignees, statuses and priorities for the task’s board, unknown link IDs, and link cycles. An area missing from the task’s board settings or an in-progress or done task with unfinished prerequisites produces a warning with exit code 0 when there are no errors. Prints `ok: N tasks in M boards` on success. Validation is read-only. |
 | `self-update [--check] [--version TAG]` | Check for or install a published release for the running binary's target. See [Update Tasklode](#update-tasklode). |
 | `serve [--all]` | Start the local board server and print its URL, `http://tasklode.localhost:4280/` by default. Set `--port N` to change the port, `--port 0` for a free port, or `--read-only` to refuse edits through the server. With no repository discovered, single-repository serving uses the current directory. `--all` serves the registered repositories and opens the browser in an interactive terminal unless `--no-open` is set. |
 | `service add [PATH]` | Register a configured repository. Omit the path to discover it from the current directory. Adding the same repository again leaves the list as it was. |
@@ -96,6 +96,13 @@ The line editor can add fields to a flow-style YAML mapping during adoption. To 
 Without `--version V`, `edit` reads the current task and uses that version in the write. Pass an earlier version to check that the task still matches what you reviewed. After a conflict, read the task again and review the change before retrying.
 
 A writable server repairs duplicate IDs at startup and after disk changes, even with no browser open. CLI write commands that operate on a board or its configuration can repair duplicates automatically. Commands that take a task ID report a collision for the requested ID before editing it. Repairs record `system` or the supplied `--as` member. Use `renumber --dry-run --json` to inspect the proposed repairs without writing. `validate` and `serve --read-only` leave the files untouched. See [task IDs and collision repair](task-format.md#duplicate-task-ids).
+
+Use `tasklode board list` to see board IDs. The `priority` subcommands and
+`config done-statuses` accept `--board ID` and otherwise use the default board.
+They edit the board’s own list when present, or the shared list when inherited.
+Use Settings → Board or edit `.tasklode/config.yml` to create or remove overrides.
+`tasklode board rename OLD NEW` carries member preferences to the new ID.
+See the [board settings example](task-format.md#board-settings).
 
 Use `--dry-run` on board changes to validate and preview without writing. Use `--json` for structured output. `tasklode help` groups commands by job, and `tasklode help agents` shows the agent workflow.
 

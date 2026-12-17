@@ -245,7 +245,7 @@ pub enum Command {
     /// Manage the people in users.yml
     #[command(subcommand)]
     User(People),
-    /// Edit repository-wide board settings in config.yml
+    /// Edit board settings in config.yml
     #[command(subcommand)]
     Config(BoardConfig),
     /// Manage boards in this repository

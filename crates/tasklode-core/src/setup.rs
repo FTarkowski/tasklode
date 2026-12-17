@@ -199,15 +199,24 @@ impl Setup {
         let mut config = Config::parse(root, &text).map_err(WriteError::Invalid)?;
 
         if original.is_none() {
-            let ids = config.statuses.iter().map(|status| status.id.as_str());
+            let ids = config
+                .defaults
+                .statuses
+                .iter()
+                .map(|status| status.id.as_str());
             text = replace_node(&config_path, &text, "statuses", colored_statuses(ids))?;
         }
 
         if original.is_none()
-            && let Some(review) = config.statuses.iter().find(|status| status.is_review())
+            && let Some(review) = config
+                .defaults
+                .statuses
+                .iter()
+                .find(|status| status.is_review())
         {
-            if config.agent_queue.columns.is_none() {
+            if config.defaults.agent_queue.columns.is_none() {
                 let columns = config
+                    .defaults
                     .statuses
                     .iter()
                     .filter(|status| {
@@ -215,7 +224,7 @@ impl Setup {
                             status.id.as_str(),
                             "todo" | "backlog" | "open" | "pending" | "queue"
                         ) && !status.is_review()
-                            && !config.done_statuses.contains(&status.id)
+                            && !config.defaults.done_statuses.contains(&status.id)
                     })
                     .map(|status| yaml_key(&status.id))
                     .collect();
@@ -227,7 +236,7 @@ impl Setup {
                     Some(Yaml::Sequence(columns)),
                 )?;
             }
-            if config.agent_queue.status.is_none() {
+            if config.defaults.agent_queue.status.is_none() {
                 text = replace_queue_setting(
                     &config_path,
                     &text,
@@ -250,20 +259,27 @@ impl Setup {
                 .any(|source| matches!(source, SetupSource::Existing))
             {
                 let (paths, _) = Config::board_markdown_paths(root, config.board(board)?);
-                areas.extend(paths.into_iter().filter_map(|path| {
-                    let text = fs::read_to_string(path).ok()?;
-                    let file = crate::TaskFile::parse(&text).ok()?;
-                    let yaml = read_mapping(file.frontmatter()).ok()?;
-                    if yaml.get(&yaml_key("type"))?.as_str()? != "task" {
-                        return None;
-                    }
-                    let area = crate::board::scalar(yaml.get(&yaml_key(&config.fields.area))?)?;
-                    (!area.is_empty() && area.trim() == area && !area.chars().any(char::is_control))
+                let found: BTreeSet<_> = paths
+                    .into_iter()
+                    .filter_map(|path| {
+                        let text = fs::read_to_string(path).ok()?;
+                        let file = crate::TaskFile::parse(&text).ok()?;
+                        let yaml = read_mapping(file.frontmatter()).ok()?;
+                        if yaml.get(&yaml_key("type"))?.as_str()? != "task" {
+                            return None;
+                        }
+                        let area = crate::board::scalar(yaml.get(&yaml_key(&config.fields.area))?)?;
+                        (!area.is_empty()
+                            && area.trim() == area
+                            && !area.chars().any(char::is_control))
                         .then_some(area)
-                }));
+                    })
+                    .collect();
+                text = config.import_areas(&config_path, &text, Some(board), &found)?;
+                config = Config::parse(root, &text).map_err(WriteError::Invalid)?;
+                areas.extend(found);
             }
         }
-        text = config.import_areas(&config_path, &text, &areas)?;
         let (mut highest, _) = config.task_numbers(root);
         for (board, folder, sources) in &planned {
             let start = files.len();
@@ -280,7 +296,9 @@ impl Setup {
                         };
                         let (report, tasks) =
                             config.preview_import(root, board, source, format, None, area)?;
-                        text = config.import_areas(&config_path, &text, &report.areas)?;
+                        text =
+                            config.import_areas(&config_path, &text, Some(board), &report.areas)?;
+                        config = Config::parse(root, &text).map_err(WriteError::Invalid)?;
                         areas.extend(report.areas.iter().cloned());
                         let provenance = source_path
                             .map(|path| {
@@ -295,7 +313,12 @@ impl Setup {
                         for (_, task) in tasks {
                             highest = next_after(highest)?;
                             let id = format!("{}-{highest}", config.id_prefix);
-                            let (title, text) = config.render_imported_task(root, &task, &id)?;
+                            let (title, text) = config.render_imported_task(
+                                root,
+                                config.board_options(board)?,
+                                &task,
+                                &id,
+                            )?;
                             let path = folder.join(format!("{id}-{}.md", slug(title, "task")));
                             let text = if let Some(provenance) = &provenance {
                                 let mut file = crate::TaskFile::parse(&text)
@@ -330,7 +353,7 @@ impl Setup {
                         adoptions.push(config.adopt_notes(
                             root,
                             source,
-                            None,
+                            (config.board_options(board)?, None),
                             true,
                             Some(selected),
                             |path, _, text| {
@@ -954,7 +977,12 @@ mod tests {
             .apply(&root.0)
             .unwrap();
         let config = Config::load(&root.0).unwrap();
-        let colors: Vec<_> = config.statuses.iter().map(|s| s.color.as_deref()).collect();
+        let colors: Vec<_> = config
+            .defaults
+            .statuses
+            .iter()
+            .map(|s| s.color.as_deref())
+            .collect();
         assert_eq!(
             colors,
             [Some("gray"), Some("yellow"), Some("purple"), Some("green")]
@@ -980,8 +1008,14 @@ mod tests {
             .apply(&root.0)
             .unwrap();
         let config = Config::load(&root.0).unwrap();
-        assert_eq!(config.agent_queue.status.as_deref(), Some("review"));
-        assert_eq!(config.agent_queue.columns, Some(vec!["todo".into()]));
+        assert_eq!(
+            config.defaults.agent_queue.status.as_deref(),
+            Some("review")
+        );
+        assert_eq!(
+            config.defaults.agent_queue.columns,
+            Some(vec!["todo".into()])
+        );
     }
 
     #[test]

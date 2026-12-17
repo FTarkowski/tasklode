@@ -185,6 +185,49 @@ The `version`, `rules`, and `git` keys in the sketch describe the planned format
 
 Set `name` to a non-empty text label for the top bar and browser tab. When the label is unset, Tasklode uses the repository name from the Git remote `origin` with the trailing `.git` removed, or the repository folder name when there is no usable remote name.
 
+### Board settings
+
+Each entry in `boards` can set `areas`, `statuses`, `done_statuses`, `priorities`,
+`next`, `handoff`, and `respect_blocked_by`. Omit a key to inherit the repository
+value. An empty list replaces the repository list. As with repository defaults,
+`priorities: []` allows arbitrary priority values. A board with `statuses: []`
+has no columns and cannot accept new tasks until a column is added. Areas can be
+shared by multiple boards. Priority colors and animations follow the priority list.
+A prerequisite counts as done according to its own board’s `done_statuses`.
+Inherited queue columns that are absent from a board are skipped. An inherited
+handoff target absent from the board falls back to the next column.
+
+```yaml
+id_prefix: TL
+statuses: [todo, done]
+done_statuses: [done]
+areas: [Platform]
+priorities: [high, low]
+boards:
+  - id: main
+    path: .tasklode/boards/main
+  - id: support
+    path: .tasklode/boards/support
+    areas: []
+    statuses: [incoming, reviewing, resolved]
+    done_statuses: [resolved]
+    priorities:
+      - id: urgent
+        color: red
+        animate: true
+      - normal
+    next:
+      columns: [incoming]
+    handoff:
+      status: reviewing
+```
+
+Tasklode can edit block board mappings, as above, and single-line flow mappings.
+In **Settings → Board** you can copy the effective settings or return each group
+to repository defaults. Returning to defaults requires that existing assignments
+remain valid. Editing an inherited list updates the repository defaults.
+Renames and removals affect task assignments only on boards using the edited list.
+
 A column can only be deleted when no task file uses it (archived ones included). New tasks get the next free number after the highest ID on any board and a file name `<ID>-<slug>.md` made from the title. The prefix starts with A–Z and has up to ten uppercase letters or digits. Change it in **Settings → Board** or with `tasklode config id-prefix PREFIX`. The configured prefix applies to newly allocated IDs, including repairs. Numbering continues across prefixes.
 
 See [collision repair](#duplicate-task-ids) for IDs allocated after a merge.

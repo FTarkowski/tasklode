@@ -11,7 +11,7 @@ import BoardSettings from './BoardSettings.tsx'
 import BoardManager from './BoardManager.tsx'
 import GitPanel, { GitQuickCommit } from './GitPanel.tsx'
 import { PriorityColors } from './priorityColors.ts'
-import { localList, readLocal, saveLocal, usePreferences } from './preferences.ts'
+import { localList, readLocal, renameLocalBoard, saveLocal, usePreferences } from './preferences.ts'
 import { SettingsNavigation, settingsFromUrl } from './settingsNavigation.ts'
 import type { SettingsSection } from './settingsNavigation.ts'
 import SettingsWindow, { AboutSettings, AppearanceSettings, ProfileSettings } from './SettingsWindow.tsx'
@@ -874,6 +874,10 @@ export default function App({ repositories, repository }: { repositories?: Repos
             }} />}
           {settings === 'board' && <>
             <BoardManager refresh={snapshot?.fingerprint} disabled={locked || offline} onChanged={(id, replacement) => {
+              if (id && replacement) {
+                renameLocalBoard(id, replacement)
+                profile.reload()
+              }
               if (id !== undefined && id === boardId) {
                 const url = withUrlParam(location.href, 'board', replacement ?? null)
                 url.searchParams.delete('sort')

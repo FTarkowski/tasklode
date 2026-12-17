@@ -5,7 +5,7 @@ use std::process::{Command, Stdio};
 
 use serde::Serialize;
 
-use crate::board::{load_users, resolve_board_path, scalar, validate_assignee};
+use crate::board::{BoardOptions, load_users, resolve_board_path, scalar, validate_assignee};
 use crate::edit::{insert_fields, read_mapping, yaml_key};
 use crate::settings::{quote, settings_error, write_if_unchanged};
 use crate::tasks::{next_after, task_number, today};
@@ -61,7 +61,7 @@ impl Config {
         self.adopt_notes(
             root,
             &board.path,
-            status,
+            (self.effective(board), status),
             dry_run,
             None,
             |relative, old, updated| {
@@ -78,15 +78,19 @@ impl Config {
         &self,
         root: &Path,
         folder: &Path,
-        status: Option<&str>,
+        destination: (&BoardOptions, Option<&str>),
         dry_run: bool,
         selected_files: Option<&HashSet<PathBuf>>,
         mut save: impl FnMut(&Path, &str, &str) -> Result<(), WriteError>,
     ) -> Result<AdoptReport, WriteError> {
         let target = resolve_board_path(root, "adopt", folder).map_err(WriteError::Invalid)?;
 
-        let status = status.unwrap_or(&self.statuses[0].id);
-        self.validate_status(status)?;
+        let (options, status) = destination;
+        let status = match status {
+            Some(status) => status,
+            None => options.first_status()?,
+        };
+        options.validate_status(status)?;
         let (users, users_error) = load_users(root);
         if let Some(problem) = users_error {
             return Err(WriteError::File(format!(
@@ -230,11 +234,12 @@ impl Config {
                 let card = self
                     .card_from_file(path.clone(), &file)
                     .map_err(WriteError::Invalid)?;
+                options.validate_status(&card.status)?;
                 for user in &card.assignees {
                     validate_assignee(&users, user)?;
                 }
                 if let Some(priority) = &card.priority {
-                    self.validate_priority(priority)?;
+                    options.validate_priority(priority)?;
                 }
                 if added.is_empty() && selected_files.is_none() {
                     return Ok(None);

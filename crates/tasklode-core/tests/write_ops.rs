@@ -24,7 +24,12 @@ impl Repo {
         Config::load(&self.0).unwrap()
     }
     fn ids(&self) -> Vec<String> {
-        self.config().statuses.into_iter().map(|s| s.id).collect()
+        self.config()
+            .defaults
+            .statuses
+            .into_iter()
+            .map(|s| s.id)
+            .collect()
     }
 }
 
@@ -456,29 +461,30 @@ fn adds_moves_limits_and_deletes_columns() {
     let repo = Repo::copy_of_demo("columns");
     let new: NewStatus =
         serde_json::from_str(r#"{"id": "blocked", "name": "Blocked", "color": "red"}"#).unwrap();
-    Config::add_status(&repo.0, &new).unwrap();
+    Config::add_status(&repo.0, None, &new).unwrap();
     assert_eq!(
         repo.ids(),
         ["todo", "in-progress", "review", "done", "blocked"]
     );
-    assert!(Config::add_status(&repo.0, &new).is_err());
+    assert!(Config::add_status(&repo.0, None, &new).is_err());
     let bad: NewStatus = serde_json::from_str(r#"{"id": "Bad Id"}"#).unwrap();
-    assert!(Config::add_status(&repo.0, &bad).is_err());
+    assert!(Config::add_status(&repo.0, None, &bad).is_err());
     assert!(serde_json::from_str::<NewStatus>(r#"{"id": "x", "oops": 1}"#).is_err());
 
-    Config::move_status(&repo.0, "blocked", Direction::Left).unwrap();
+    Config::move_status(&repo.0, None, "blocked", Direction::Left).unwrap();
     assert_eq!(
         repo.ids(),
         ["todo", "in-progress", "review", "blocked", "done"]
     );
-    assert!(Config::move_status(&repo.0, "todo", Direction::Left).is_err());
+    assert!(Config::move_status(&repo.0, None, "todo", Direction::Left).is_err());
 
     let limit: StatusPatch = serde_json::from_str(r#"{"limit": 3}"#).unwrap();
-    Config::update_status(&repo.0, "in-progress", &limit).unwrap();
-    assert_eq!(repo.config().statuses[1].limit, Some(3));
+    Config::update_status(&repo.0, None, "in-progress", &limit).unwrap();
+    assert_eq!(repo.config().defaults.statuses[1].limit, Some(3));
     assert!(
         Config::update_status(
             &repo.0,
+            None,
             "todo",
             &serde_json::from_str(r#"{"limit": 0}"#).unwrap()
         )
@@ -487,9 +493,9 @@ fn adds_moves_limits_and_deletes_columns() {
 
     // In use: refused. Empty: removed.
     assert!(
-        matches!(Config::delete_status(&repo.0, "todo"), Err(WriteError::Refused(m)) if m.contains("2 task"))
+        matches!(Config::delete_status(&repo.0, None, "todo"), Err(WriteError::Refused(m)) if m.contains("2 task"))
     );
-    Config::delete_status(&repo.0, "blocked").unwrap();
+    Config::delete_status(&repo.0, None, "blocked").unwrap();
     assert_eq!(repo.ids(), ["todo", "in-progress", "review", "done"]);
 }
 
@@ -867,4 +873,213 @@ fn claim_checks_its_snapshot_before_writing_status_and_assignees() {
         Err(WriteError::ClaimConflict(_))
     ));
     assert_eq!(fs::read_to_string(path).unwrap(), changed);
+}
+
+#[test]
+fn board_settings_inherit_per_key_and_validate_on_the_owning_board() {
+    let repo = Repo::copy_of_demo("settings-inheritance");
+    let config_file = repo.0.join(".tasklode/config.yml");
+    fs::write(
+        &config_file,
+        "id_prefix: SAMPLE
+statuses: [open, done]
+done_statuses: [done]
+areas: [Shared]
+priorities:
+  - id: normal
+    color: blue
+next: {columns: [open]}
+handoff: {status: done}
+boards:
+  - id: inherited
+    path: inherited
+  - id: custom
+    path: custom
+    areas: [Shared, Local]
+    statuses: [draft, accepted]
+    done_statuses: []
+    priorities:
+      - id: urgent
+        color: red
+        animate: true
+    next: {columns: [draft]}
+    handoff: {status: accepted}
+  - id: empty
+    path: empty
+    areas: []
+    statuses: []
+    priorities: []
+    next: {columns: []}
+",
+    )
+    .unwrap();
+    let config = repo.config();
+    let shared = config.board_options("inherited").unwrap();
+    assert_eq!(shared, &config.defaults);
+    let custom = config.board_options("custom").unwrap();
+    assert_eq!(custom.areas, ["Shared", "Local"]);
+    assert_eq!(custom.priority_colors["urgent"], "red");
+    assert!(custom.priority_animations["urgent"]);
+    assert!(!custom.priority_colors.contains_key("normal"));
+    assert!(custom.done_statuses.is_empty());
+    assert_eq!(custom.agent_queue.columns.as_deref().unwrap(), ["draft"]);
+    assert_eq!(custom.agent_queue.status.as_deref(), Some("accepted"));
+    let empty = config.board_options("empty").unwrap();
+    assert!(empty.areas.is_empty());
+    assert!(empty.statuses.is_empty());
+    assert!(empty.priorities.is_empty());
+    assert_eq!(empty.agent_queue.columns, Some(vec![]));
+    assert_eq!(empty.agent_queue.status, None);
+    assert_eq!(empty.done_statuses, ["done"]);
+    assert_eq!(config.id_prefix, "SAMPLE");
+
+    for (board, number, status, area, priority) in [
+        ("inherited", 1, "done", "Shared", "normal"),
+        ("custom", 2, "draft", "Local", "urgent"),
+        ("custom", 3, "draft", "Other", "normal"),
+        ("custom", 4, "open", "Shared", "urgent"),
+    ] {
+        let folder = repo.0.join(board);
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join(format!("SAMPLE-{number}.md")), format!(
+            "---\ntype: task\nid: SAMPLE-{number}\ntitle: Sample {number}\ncreated: 2026-01-01\ntask_status: {status}\ntask_area: {area}\npriority: {priority}\n---\n"
+        )).unwrap();
+    }
+    let file = repo.0.join("custom/SAMPLE-2.md");
+    let original = fs::read_to_string(&file).unwrap();
+    fs::write(
+        &file,
+        original.replace(
+            "priority: urgent",
+            "priority: urgent\nblocked_by: [SAMPLE-1]",
+        ),
+    )
+    .unwrap();
+
+    let (count, invalid, warnings) = config.validate_tasks(&repo.0);
+    assert_eq!(count, 3);
+    assert_eq!(invalid.len(), 2);
+    assert!(
+        invalid
+            .iter()
+            .any(|entry| entry.path == "custom/SAMPLE-3.md" && entry.error.contains("priority"))
+    );
+    assert!(
+        invalid
+            .iter()
+            .any(|entry| entry.path == "custom/SAMPLE-4.md" && entry.error.contains("status"))
+    );
+    assert!(
+        warnings
+            .iter()
+            .any(|entry| entry.path == "custom/SAMPLE-3.md"
+                && entry.warning
+                && entry.error.contains("area"))
+    );
+    let board = config.load_board(&repo.0, "custom").unwrap();
+    assert!(
+        board
+            .cards
+            .iter()
+            .find(|card| card.id == "SAMPLE-2")
+            .unwrap()
+            .ready
+    );
+}
+
+#[test]
+fn edits_and_rewrites_stay_with_the_list_the_board_uses() {
+    let repo = Repo::copy_of_demo("settings-scope");
+    let path = repo.0.join(".tasklode/config.yml");
+    let before = "# repository settings
+statuses: [open, done]
+priorities: [normal]
+areas: [Shared]
+boards:
+  - id: main
+    path: main # first
+  - id: other
+    path: other
+  - id: custom
+    path: custom # retain
+    areas: [Shared] # local
+    priorities: [normal]
+    statuses: [open, done]
+    extra: keep
+trailing: {key: value} # retain
+";
+    fs::write(&path, before).unwrap();
+    let task = "---\r\ntype: task\nid: TL-N\ntitle: Sample\ncreated: 2026-01-01\r\ntask_status: open\r\nunknown: [one, two] # keep\r\ntask_area: Shared\r\npriority: normal\r\narchived: true\r\n---\r\nBody with spaces  ";
+    let paths = ["main", "other", "custom"].map(|board| repo.0.join(board).join("task.md"));
+    let originals: Vec<_> = paths
+        .iter()
+        .enumerate()
+        .map(|(index, path)| {
+            let text = task.replace("TL-N", &format!("TL-{}", index + 1));
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, &text).unwrap();
+            text
+        })
+        .collect();
+    Config::change_area(&repo.0, Some("main"), "Shared", Some("Global")).unwrap();
+    Config::remove_priority(&repo.0, Some("other"), "normal", true).unwrap();
+    for index in 0..2 {
+        assert_eq!(
+            fs::read_to_string(&paths[index]).unwrap(),
+            originals[index]
+                .replace("task_area: Shared", "task_area: Global")
+                .replace("priority: normal\r\n", "")
+        );
+    }
+    assert_eq!(fs::read_to_string(&paths[2]).unwrap(), originals[2]);
+
+    Config::change_area(&repo.0, Some("custom"), "Shared", None).unwrap();
+    Config::rename_priority(&repo.0, Some("custom"), "normal", "local", None, None).unwrap();
+    Config::delete_status(&repo.0, Some("custom"), "done").unwrap();
+    assert_eq!(
+        fs::read_to_string(&paths[2]).unwrap(),
+        originals[2]
+            .replace("task_area: Shared\r\n", "")
+            .replace("priority: normal", "priority: local")
+    );
+    assert_eq!(
+        repo.config().board_options("main").unwrap().statuses.len(),
+        2
+    );
+    let edited = fs::read_to_string(&path).unwrap();
+    assert!(edited.contains("path: custom # retain\n    areas: [] # local"));
+    assert!(edited.ends_with("    extra: keep\ntrailing: {key: value} # retain\n"));
+}
+
+#[test]
+fn board_override_switches_preserve_unrelated_config_text() {
+    let repo = Repo::copy_of_demo("settings-switch");
+    let path = repo.0.join(".tasklode/config.yml");
+    let before = "# config\r\nstatuses: [open, done]\r\nareas: [Shared]\r\nnext: {columns: [open]}\r\nboards:\r\n  - id: main # label\r\n    path: main\r\n    unknown: 'keep'\r\n  # neighbor\r\n  - id: other\r\n    path: other\r\n";
+    fs::write(&path, before).unwrap();
+    let version = || Config::board_settings(&repo.0).unwrap().version;
+    for group in ["areas", "columns", "priorities", "agent_queue"] {
+        Config::set_board_override(&repo.0, &version(), "main", group, true).unwrap();
+        let config = repo.config();
+        assert_eq!(config.board_options("main").unwrap(), &config.defaults);
+        assert_ne!(fs::read_to_string(&path).unwrap(), before);
+        Config::set_board_override(&repo.0, &version(), "main", group, false).unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), before);
+    }
+}
+
+#[test]
+fn writes_flow_board_overrides_without_reformatting_neighboring_yaml() {
+    let repo = Repo::copy_of_demo("settings-flow");
+    let path = repo.0.join(".tasklode/config.yml");
+    let before = "name: Łąka\nstatuses: [todo]\nareas: ['One, two']\nboards: [{ id: main, path: 'main' }, {id: other, path: other, extra: [1, 2]}] # keep\n";
+    fs::write(&path, before).unwrap();
+    let version = || Config::board_settings(&repo.0).unwrap().version;
+    Config::set_board_override(&repo.0, &version(), "main", "areas", true).unwrap();
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        before.replace("path: 'main' }", "path: 'main', areas: [\"One, two\"] }"),
+    );
+    Config::set_board_override(&repo.0, &version(), "main", "areas", false).unwrap();
+    assert_eq!(fs::read_to_string(&path).unwrap(), before);
 }

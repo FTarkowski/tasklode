@@ -176,6 +176,8 @@ export interface Board extends BoardSummary {
   columns: BoardColumn[]
   agent_queue: AgentQueue
   config_version: string
+  overrides: string[]
+  done_statuses: string[]
   cards: Card[]
   archived_count: number
   invalid: InvalidFile[]
@@ -305,17 +307,20 @@ export async function commitTasks(message: string, target: GitTarget): Promise<v
   await write(`/api/git/commit?${new URLSearchParams(target)}`, 'POST', { message })
 }
 
-export async function updateStatus(id: string, patch: StatusPatch): Promise<void> {
-  await write(`/api/statuses/${encodeURIComponent(id)}`, 'PATCH', patch)
+export async function updateStatus(board: string, id: string, patch: StatusPatch): Promise<void> {
+  const query = new URLSearchParams({ board })
+  await write(`/api/statuses/${encodeURIComponent(id)}?${query}`, 'PATCH', patch)
 }
 
-export async function addArea(name: string): Promise<string[]> {
-  const response = await write('/api/areas', 'POST', { name })
+export async function addArea(board: string, name: string): Promise<string[]> {
+  const query = new URLSearchParams({ board })
+  const response = await write(`/api/areas?${query}`, 'POST', { name })
   return response.json()
 }
 
-export async function changeArea(name: string, replacement: string | null): Promise<string[]> {
-  const response = await write('/api/areas', 'PATCH', { name, replacement }, {
+export async function changeArea(board: string, name: string, replacement: string | null): Promise<string[]> {
+  const query = new URLSearchParams({ board })
+  const response = await write(`/api/areas?${query}`, 'PATCH', { name, replacement }, {
     cardChange: (_, before, after) => before.area === name && (after.area ?? null) === replacement && name !== replacement,
   })
   return response.json()
@@ -349,16 +354,19 @@ export async function removePerson(id: string, clear: boolean): Promise<void> {
   })
 }
 
-export async function createStatus(status: NewStatus): Promise<void> {
-  await write('/api/statuses', 'POST', status)
+export async function createStatus(board: string, status: NewStatus): Promise<void> {
+  const query = new URLSearchParams({ board })
+  await write(`/api/statuses?${query}`, 'POST', status)
 }
 
-export async function deleteStatus(id: string): Promise<void> {
-  await write(`/api/statuses/${encodeURIComponent(id)}`, 'DELETE')
+export async function deleteStatus(board: string, id: string): Promise<void> {
+  const query = new URLSearchParams({ board })
+  await write(`/api/statuses/${encodeURIComponent(id)}?${query}`, 'DELETE')
 }
 
-export async function moveStatus(id: string, direction: MoveDirection): Promise<void> {
-  await write(`/api/statuses/${encodeURIComponent(id)}/move`, 'POST', { direction })
+export async function moveStatus(board: string, id: string, direction: MoveDirection): Promise<void> {
+  const query = new URLSearchParams({ board })
+  await write(`/api/statuses/${encodeURIComponent(id)}/move?${query}`, 'POST', { direction })
 }
 
 export interface Identity {
@@ -420,22 +428,26 @@ export function getAbout(signal: AbortSignal): Promise<{ version: string; path: 
   return getJson('/api/about', signal)
 }
 
-export async function addPriority(name: string, color?: string | null, animate?: boolean): Promise<void> {
-  await write('/api/priorities', 'POST', { name, color, animate })
+export async function addPriority(board: string, name: string, color?: string | null, animate?: boolean): Promise<void> {
+  const query = new URLSearchParams({ board })
+  await write(`/api/priorities?${query}`, 'POST', { name, color, animate })
 }
 
-export async function renamePriority(id: string, name: string, color?: string | null, animate?: boolean | null): Promise<void> {
-  await write(`/api/priorities?id=${encodeURIComponent(id)}`, 'PATCH', { name, color, animate }, id === name ? undefined : {
+export async function renamePriority(board: string, id: string, name: string, color?: string | null, animate?: boolean | null): Promise<void> {
+  const query = new URLSearchParams({ board, id })
+  await write(`/api/priorities?${query}`, 'PATCH', { name, color, animate }, id === name ? undefined : {
     cardChange: (_, before, after) => before.priority === id && after.priority === name,
   })
 }
 
-export async function movePriority(id: string, direction: MoveDirection): Promise<void> {
-  await write(`/api/priorities/move?id=${encodeURIComponent(id)}`, 'POST', { direction })
+export async function movePriority(board: string, id: string, direction: MoveDirection): Promise<void> {
+  const query = new URLSearchParams({ board, id })
+  await write(`/api/priorities/move?${query}`, 'POST', { direction })
 }
 
-export async function removePriority(id: string): Promise<void> {
-  await write(`/api/priorities?id=${encodeURIComponent(id)}&clear=true`, 'DELETE', undefined, {
+export async function removePriority(board: string, id: string): Promise<void> {
+  const query = new URLSearchParams({ board, id, clear: 'true' })
+  await write(`/api/priorities?${query}`, 'DELETE', undefined, {
     cardChange: (_, before, after) => before.priority === id && after.priority === null,
   })
 }
@@ -444,8 +456,15 @@ export async function updateIdPrefix(id_prefix: string): Promise<void> {
   await write('/api/settings/id-prefix', 'PATCH', { id_prefix })
 }
 
-export async function updateAgentQueue(version: string, queue: AgentQueue): Promise<void> {
-  await write('/api/settings/agent-queue', 'PUT', { version, ...queue })
+export async function updateAgentQueue(board: string, version: string, queue: AgentQueue): Promise<void> {
+  const query = new URLSearchParams({ board })
+  await write(`/api/settings/agent-queue?${query}`, 'PUT', { version, ...queue })
+}
+
+export type BoardSettingsGroup = 'areas' | 'columns' | 'priorities' | 'agent_queue'
+
+export async function updateBoardOverride(board: string, version: string, group: BoardSettingsGroup, customize: boolean): Promise<void> {
+  await write('/api/settings/board-override', 'PUT', { board, version, group, customize })
 }
 
 export function getBoardSettings(signal: AbortSignal): Promise<BoardSettingsData> {

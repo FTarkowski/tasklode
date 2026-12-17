@@ -344,7 +344,14 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
     if let Command::Config(settings) = command {
         match settings {
             BoardConfig::IdPrefix { prefix } => Config::set_id_prefix(&root, &prefix)?,
-            BoardConfig::DoneStatuses { statuses } => Config::set_done_statuses(&root, &statuses)?,
+            BoardConfig::DoneStatuses { statuses } => {
+                let config = Config::load(&root).map_err(WriteError::File)?;
+                Config::set_done_statuses(
+                    &root,
+                    board.as_deref().or_else(|| config.default_board_id()),
+                    &statuses,
+                )?;
+            }
         }
         return Ok(ExitCode::SUCCESS);
     }
@@ -368,28 +375,33 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
         .map_err(WriteError::File)?
         .with_actor(&root, actor.as_deref())?;
     if let Command::Priority(priority) = command {
+        let scope = board.as_deref().or_else(|| config.default_board_id());
+        let options = scope
+            .map(|id| config.board_options(id))
+            .transpose()?
+            .unwrap_or(&config.defaults);
         match priority {
             Priority::List => {
                 if json {
                     emit(json!(
-                        config
+                        options
                             .priorities
                             .iter()
                             .map(|name| json!({
                                 "name": name,
-                                "color": config.priority_colors.get(name),
-                                "animate": config.priority_animations.get(name)
+                                "color": options.priority_colors.get(name),
+                                "animate": options.priority_animations.get(name)
                             }))
                             .collect::<Vec<_>>()
                     ))?;
                 } else {
-                    for name in &config.priorities {
+                    for name in &options.priorities {
                         let mut line = name.clone();
-                        if let Some(color) = config.priority_colors.get(name) {
+                        if let Some(color) = options.priority_colors.get(name) {
                             line.push_str("  ");
                             line.push_str(color);
                         }
-                        if let Some(animate) = config.priority_animations.get(name) {
+                        if let Some(animate) = options.priority_animations.get(name) {
                             line.push_str(if *animate {
                                 "  animate=true"
                             } else {
@@ -405,7 +417,7 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
                 color,
                 animate,
             } => {
-                Config::add_priority(&root, &name, color.as_deref(), animate)?;
+                Config::add_priority(&root, scope, &name, color.as_deref(), animate)?;
             }
             Priority::Rename {
                 name,
@@ -423,17 +435,20 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
                 let animate = animate
                     .map(Some)
                     .or_else(|| clear_animation.then_some(None));
-                Config::rename_priority(&root, &name, &new_name, color, animate)?;
+                Config::rename_priority(&root, scope, &name, &new_name, color, animate)?;
             }
             Priority::Move { name, direction } => Config::move_priority(
                 &root,
+                scope,
                 &name,
                 match direction {
                     PriorityDirection::Up => Direction::Left,
                     PriorityDirection::Down => Direction::Right,
                 },
             )?,
-            Priority::Remove { name, clear } => Config::remove_priority(&root, &name, clear)?,
+            Priority::Remove { name, clear } => {
+                Config::remove_priority(&root, scope, &name, clear)?
+            }
         }
         return Ok(ExitCode::SUCCESS);
     }
@@ -551,26 +566,27 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
             let board_data = config
                 .load_board(&root, board)
                 .ok_or_else(|| WriteError::NotFound(format!("no board `{board}`")))?;
+            let options = config.board_options(board)?;
             for id in &status {
-                if !config.statuses.iter().any(|column| column.id == *id) {
+                if !options.statuses.iter().any(|column| column.id == *id) {
                     return Err(WriteError::Invalid(format!("unknown status `{id}`")));
                 }
             }
             let requested = if status.is_empty() {
-                config.agent_queue.columns.as_deref()
+                options.agent_queue.columns.as_deref()
             } else {
                 Some(status.as_slice())
             };
             let eligible: Vec<_> = match requested {
                 Some(columns) => columns
                     .iter()
-                    .filter(|id| !config.done_statuses.contains(id))
+                    .filter(|id| !options.done_statuses.contains(id))
                     .collect(),
-                None => config
+                None => options
                     .statuses
                     .iter()
                     .map(|column| &column.id)
-                    .find(|id| !config.done_statuses.contains(id))
+                    .find(|id| !options.done_statuses.contains(id))
                     .into_iter()
                     .collect(),
             };
@@ -582,10 +598,10 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
                         .as_ref()
                         .is_none_or(|id| card.assignees.contains(id))
                 })
-                .filter(|card| !config.agent_queue.respect_blocked_by || card.ready)
+                .filter(|card| !options.agent_queue.respect_blocked_by || card.ready)
                 .filter_map(|card| {
                     let column = eligible.iter().position(|id| **id == card.status)?;
-                    let priority = config
+                    let priority = options
                         .priorities
                         .iter()
                         .position(|value| Some(value) == card.priority.as_ref());
@@ -645,9 +661,13 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
             }
         }
         Command::New(new) => {
+            let status = match new.status {
+                Some(status) => status,
+                None => config.board_options(board)?.first_status()?.to_owned(),
+            };
             let task = NewTask {
                 title: new.title,
-                status: new.status.unwrap_or_else(|| config.statuses[0].id.clone()),
+                status,
                 priority: new.priority,
                 area: new.area,
                 assignees: new.assignee,

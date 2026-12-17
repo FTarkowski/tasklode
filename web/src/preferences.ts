@@ -49,6 +49,38 @@ function storageKey(key: string) {
     : key
 }
 
+export function renamePreferenceKey(map: Record<string, unknown> | undefined, id: string, replacement: string) {
+  if (!map || id === replacement || !Object.hasOwn(map, id)) return
+  Object.defineProperty(map, replacement, { value: map[id], enumerable: true, configurable: true, writable: true })
+  delete map[id]
+}
+
+export function renameLocalBoard(id: string, replacement: string) {
+  if (id === replacement) return
+  for (const prefix of ['tasklode-view', 'tasklode-table-sort', 'tasklode-hidden-columns',
+    'tasklode-view-fields:board', 'tasklode-view-fields:table']) {
+    const key = `${prefix}:${id}`
+    const value = readLocal(key)
+    if (value !== null) {
+      saveLocal(`${prefix}:${replacement}`, value)
+      saveLocal(key, null)
+    }
+  }
+  if (readLocal(homeBoardKey) === id) saveLocal(homeBoardKey, replacement)
+  for (const key of [boardFitColumnsKey, boardColumnWidthsKey, boardSortKey]) {
+    const raw = readLocal(key)
+    if (!raw) continue
+    try {
+      const data = JSON.parse(raw)
+      const maps = key === boardSortKey ? [data?.board_sort, data?.board_column_sort] : [data]
+      for (const map of maps) renamePreferenceKey(map, id, replacement)
+      saveLocal(key, JSON.stringify(data))
+    } catch {
+      // Ignore unavailable or malformed browser preferences.
+    }
+  }
+}
+
 export function localList(key: string): string[] {
   try {
     const value: unknown = JSON.parse(readLocal(key) ?? '[]')
@@ -292,6 +324,7 @@ export function usePreferences(refresh: number, fingerprint: string | undefined,
   }
 
   function reload() {
+    loaded.current = undefined
     setRevision((value) => value + 1)
   }
 

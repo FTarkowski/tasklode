@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import {
-  addPriority, deleteStatus, movePriority, moveStatus, removePriority, renamePriority, updateIdPrefix,
+  addPriority, deleteStatus, movePriority, moveStatus, removePriority, renamePriority, updateBoardOverride, updateIdPrefix,
 } from './api.ts'
-import type { Board, BoardColumn } from './api.ts'
+import type { Board, BoardColumn, BoardSettingsGroup } from './api.ts'
 import AgentQueueSettings from './AgentQueueSettings.tsx'
 import AreaManager from './AreaManager.tsx'
 import ActionMenu from './ActionMenu.tsx'
@@ -17,6 +17,13 @@ import { t } from './i18n/index.ts'
 
 type ColumnAction = { trigger: HTMLButtonElement; column?: BoardColumn; remove?: boolean }
 type PriorityAction = { kind: 'add' } | { kind: 'edit' | 'remove'; name: string }
+
+const groups = [
+  { id: 'areas', label: 'area.manage', keys: ['areas'] },
+  { id: 'columns', label: 'settings.columns', keys: ['statuses', 'done_statuses'] },
+  { id: 'priorities', label: 'settings.priorities', keys: ['priorities'] },
+  { id: 'agent_queue', label: 'agentQueue.heading', keys: ['next', 'handoff', 'respect_blocked_by'] },
+] as const satisfies readonly { id: BoardSettingsGroup; label: string; keys: readonly string[] }[]
 
 export default function BoardSettings({ board, disabled, onSaved }: {
   board: Board
@@ -48,6 +55,23 @@ export default function BoardSettings({ board, disabled, onSaved }: {
     <>
       {error && <p className="editor-error" role="alert">{error}</p>}
       <section className="settings-group">
+        <h3>{t('settings.boardOverrides')}</h3>
+        {groups.map(({ id, label, keys }) => (
+          <label className="settings-option" key={id}>
+            {t(label)}
+            <select disabled={sharedDisabled}
+              value={keys.some((key) => board.overrides.includes(key)) ? 'custom' : 'defaults'}
+              onChange={(event) => {
+                const customize = event.currentTarget.value === 'custom'
+                void reorder(() => updateBoardOverride(board.id, board.config_version, id, customize))
+              }}>
+              <option value="defaults">{t('settings.useRepositoryDefaults')}</option>
+              <option value="custom">{t('settings.customizeBoard')}</option>
+            </select>
+          </label>
+        ))}
+      </section>
+      <section className="settings-group">
         <div className="settings-group-header">
           <h3>{t('settings.columns')}</h3>
           <button type="button" disabled={sharedDisabled}
@@ -64,10 +88,10 @@ export default function BoardSettings({ board, disabled, onSaved }: {
               {!disabled && <ActionMenu className="icon-button" label={t('column.menu.forColumn', { name: column.name })}
                 groups={[{ actions: [
                   { label: t('column.menu.edit'), disabled: busy, run: (trigger) => setColumnAction({ column, trigger }) },
-                  { label: t('settings.moveUp'), disabled: busy || index === 0, run: () => void reorder(() => moveStatus(column.id, 'left')) },
-                  { label: t('settings.moveDown'), disabled: busy || index === board.columns.length - 1, run: () => void reorder(() => moveStatus(column.id, 'right')) },
+                  { label: t('settings.moveUp'), disabled: busy || index === 0, run: () => void reorder(() => moveStatus(board.id, column.id, 'left')) },
+                  { label: t('settings.moveDown'), disabled: busy || index === board.columns.length - 1, run: () => void reorder(() => moveStatus(board.id, column.id, 'right')) },
                   { label: t('column.delete'), danger: true,
-                    disabled: busy || board.columns.length < 2 || board.cards.some((card) => card.status === column.id),
+                    disabled: busy || (board.columns.length < 2 && !board.overrides.includes('statuses')) || board.cards.some((card) => card.status === column.id),
                     run: (trigger) => setColumnAction({ column, trigger, remove: true }) },
                 ] }]}>
                 <MoreIcon />
@@ -76,13 +100,13 @@ export default function BoardSettings({ board, disabled, onSaved }: {
           ))}
         </ul>
       </section>
-      {columnAction && (!columnAction.remove ? <ColumnEditor column={columnAction.column} trigger={columnAction.trigger}
+      {columnAction && (!columnAction.remove ? <ColumnEditor board={board.id} column={columnAction.column} trigger={columnAction.trigger}
         onSaved={onSaved} onClose={() => setColumnAction(undefined)} /> : columnAction.column && (
         <EditorDialog trigger={columnAction.trigger} title={t('column.deleteTitle')} danger
           description={t('column.confirmDelete', { name: columnAction.column.name })}
           submitLabel={t('column.delete')} pendingLabel={t('common.deleting')}
           onClose={() => setColumnAction(undefined)} onSubmit={async () => {
-            await deleteStatus(columnAction.column!.id)
+            await deleteStatus(board.id, columnAction.column!.id)
             onSaved()
           }} />
       ))}
@@ -99,8 +123,8 @@ export default function BoardSettings({ board, disabled, onSaved }: {
               {!disabled && <ActionMenu className="icon-button" label={t('settings.priorityActions', { name })}
                 groups={[{ actions: [
                   { label: t('settings.editPriority'), disabled: busy, run: () => setPriorityAction({ kind: 'edit', name }) },
-                  { label: t('settings.moveUp'), disabled: busy || index === 0, run: () => void reorder(() => movePriority(name, 'left')) },
-                  { label: t('settings.moveDown'), disabled: busy || index === board.priorities.length - 1, run: () => void reorder(() => movePriority(name, 'right')) },
+                  { label: t('settings.moveUp'), disabled: busy || index === 0, run: () => void reorder(() => movePriority(board.id, name, 'left')) },
+                  { label: t('settings.moveDown'), disabled: busy || index === board.priorities.length - 1, run: () => void reorder(() => movePriority(board.id, name, 'right')) },
                   { label: t('settings.removePriority'), danger: true, disabled: busy, run: () => setPriorityAction({ kind: 'remove', name }) },
                 ] }]}>
                 <MoreIcon />
@@ -122,7 +146,7 @@ export default function BoardSettings({ board, disabled, onSaved }: {
           ))}
         </ul>
       </section>
-      <AreaManager areas={board.areas ?? []} disabled={sharedDisabled} onSaved={onSaved} />
+      <AreaManager board={board.id} areas={board.areas ?? []} disabled={sharedDisabled} onSaved={onSaved} />
       <section className="settings-group">
         <div className="settings-group-header">
           <h3>{t('settings.idPrefix')}</h3>
@@ -166,9 +190,9 @@ function PriorityEditor({ action, board, disabled, onClose, onSaved }: {
       submitLabel={removing ? t('people.removeAndClear') : name ? t('common.save') : t('settings.addPriority')}
       onSubmit={async (data) => {
         const replacement = String(data.get('name') ?? '').trim()
-        if (action.kind === 'remove') await removePriority(action.name)
-        else if (action.kind === 'edit') await renamePriority(action.name, replacement, color, animate)
-        else await addPriority(replacement, color, animate ?? undefined)
+        if (action.kind === 'remove') await removePriority(board.id, action.name)
+        else if (action.kind === 'edit') await renamePriority(board.id, action.name, replacement, color, animate)
+        else await addPriority(board.id, replacement, color, animate ?? undefined)
         onSaved()
       }}>
       {!removing && <>
