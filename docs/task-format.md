@@ -195,7 +195,7 @@ The CLI skips `done_statuses` when choosing work with `next`. When the key is ab
 
 Edit `next.columns`, `respect_blocked_by`, and `handoff.status` in **Settings → Board → Agent queue** or in `.tasklode/config.yml`. These settings apply to all boards in the repository. Set `respect_blocked_by: false` to include blocked tasks in `next` and allow claiming them. The default is `true`. Use configured column IDs and list each ID at most once in `next.columns`. When `next.columns` is absent or null, `next` searches only the first non-done column in board order. An empty list selects no columns. When `handoff.status` is absent or null, `handoff` moves the task to the column immediately after its current one. Explicit `--status` flags override these settings. Clear any queue references to a column before deleting it.
 
-Set `default_board` to the ID of the board the CLI should use when `--board` is omitted. If the key is absent or the ID is no longer listed, the CLI uses the first board under `boards`.
+Set `default_board` to the ID of the board the CLI should use for `list`, `next`, `new`, and `import` when `--board` is omitted. If the key is absent or the ID is no longer listed, the CLI uses the first board under `boards`.
 
 Use **Settings → Board → Boards → Change folder** to update a board's `path`. Tasklode starts reading the new folder and creates it if needed. The old folder and its files stay on disk.
 

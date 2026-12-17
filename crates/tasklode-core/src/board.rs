@@ -562,6 +562,18 @@ impl Config {
         (cards, invalid)
     }
 
+    pub(crate) fn repository_cards<'a>(
+        &'a self,
+        root: &'a Path,
+    ) -> impl Iterator<Item = (&'a str, Card)> {
+        self.boards.iter().flat_map(|board| {
+            self.read_board(root, board)
+                .0
+                .into_iter()
+                .map(|card| (board.id.as_str(), card))
+        })
+    }
+
     pub fn open_task_count(&self, root: &Path, board: &BoardDef) -> usize {
         self.read_board(root, board)
             .0

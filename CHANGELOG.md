@@ -12,6 +12,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Fixed
 
+- Find task IDs on any configured board in the CLI and report duplicate IDs before editing.
+
 - Show and commit board changes in the correct Git repository, including nested repositories, while keeping setup undo manifests local.
 
 ## [0.0.12] — board commands, grouped help, simpler setup

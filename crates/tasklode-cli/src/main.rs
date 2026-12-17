@@ -288,16 +288,7 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
         Command::Adopt { dry_run: false, .. }
             | Command::Import { dry_run: false, .. }
             | Command::New(_)
-            | Command::Edit(_)
-            | Command::Move { .. }
-            | Command::Note { .. }
-            | Command::Archive { .. }
-            | Command::Restore { .. }
-            | Command::Link { .. }
-            | Command::Unlink { .. }
-            | Command::Claim { .. }
             | Command::Next { claim: true, .. }
-            | Command::Handoff { .. }
             | Command::Config(_)
             | Command::Priority(
                 Priority::Add { .. }
@@ -446,11 +437,11 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
         }
         return Ok(ExitCode::SUCCESS);
     }
-    let board = board
-        .as_deref()
+    let selected_board = board.as_deref();
+    let board = selected_board
         .or_else(|| config.default_board_id())
         .ok_or_else(|| WriteError::Invalid(".tasklode/config.yml: no boards configured".into()))?;
-    let active_id = |id: &str| config.resolve_task_id(&root, board, id, false);
+    let active_task = |id: &str| config.resolve_task_location(&root, selected_board, id, false);
     match command {
         Command::Import {
             file,
@@ -507,7 +498,8 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
                 .as_deref()
                 .map(|value| output::parse_fields(value, true))
                 .transpose()?;
-            let id = active_id(&id)?;
+            let (board, card) = active_task(&id)?;
+            let id = card.id;
             let task = config.task_details(&root, board, &id)?;
             output::show(&task, json, fields.as_deref(), body_only)?;
         }
@@ -517,7 +509,8 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
             before: Some(before),
             ..
         } => {
-            let id = active_id(&id)?;
+            let (board, card) = active_task(&id)?;
+            let id = card.id;
             config.insert_link(&root, board, &id, &after, &before)?;
             if json {
                 emit(json!(config.task_details(&root, board, &id)?))?;
@@ -538,7 +531,8 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
                     "supply --blocked-by, --next or an insertion".into(),
                 ));
             };
-            let id = active_id(&id)?;
+            let (board, card) = active_task(&id)?;
+            let id = card.id;
             config.change_links(&root, board, &id, None, &LinkChange { kind, ids, remove })?;
             if json {
                 emit(json!(config.task_details(&root, board, &id)?))?;
@@ -609,7 +603,7 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
             output::show(&task, json, fields.as_deref(), false)?;
         }
         Command::Claim { id } => {
-            let current = config.resolve_task(&root, board, &id, false)?;
+            let (board, current) = active_task(&id)?;
             let id = &current.id;
             let claimed = config.claim_task(&root, board, &current)?;
             if json {
@@ -629,7 +623,7 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
             ask,
             status,
         } => {
-            let current = config.resolve_task(&root, board, &id, false)?;
+            let (board, current) = active_task(&id)?;
             let id = &current.id;
             let entries: Vec<_> = [
                 ("Done", &done),
@@ -680,8 +674,13 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
             top,
             ..
         } => {
-            let id = active_id(&id)?;
-            let before = before.as_deref().map(active_id).transpose()?;
+            let (board, card) = active_task(&id)?;
+            let id = card.id;
+            let before = before
+                .as_deref()
+                .map(|id| config.resolve_task_location(&root, Some(board), id, false))
+                .transpose()?
+                .map(|(_, card)| card.id);
             let position = before.as_deref().map_or(
                 if top {
                     CardPosition::Top
@@ -703,9 +702,13 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
                 )))?;
             }
         }
-        Command::Edit(edit) => edit_task(&config, &root, board, edit, json)?,
+        Command::Edit(edit) => {
+            let (board, card) = active_task(&edit.id)?;
+            edit_task(&config, &root, board, &card.id, edit, json)?;
+        }
         Command::Note { id, text, author } => {
-            let id = active_id(&id)?;
+            let (board, card) = active_task(&id)?;
+            let id = card.id;
             let current = config.task_details(&root, board, &id)?;
             let task = config.add_note(
                 &root,
@@ -724,7 +727,8 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
             }
         }
         Command::Archive { id } => {
-            let id = active_id(&id)?;
+            let (board, card) = active_task(&id)?;
+            let id = card.id;
             config.archive_task(&root, board, &id)?;
             if json {
                 emit(json!({ "id": id, "archived": true }))?;
@@ -733,7 +737,8 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
             }
         }
         Command::Restore { id } => {
-            let id = config.resolve_task_id(&root, board, &id, true)?;
+            let (board, card) = config.resolve_task_location(&root, selected_board, &id, true)?;
+            let id = card.id;
             let status = config.restore_task(&root, board, &id)?;
             if json {
                 emit(json!({ "id": id, "status": status, "archived": false }))?;
@@ -776,12 +781,12 @@ fn edit_task(
     config: &Config,
     root: &Path,
     board: &str,
+    id: &str,
     edit: Edit,
     json: bool,
 ) -> Result<(), WriteError> {
     let body = read_body(edit.body)?;
-    let id = config.resolve_task_id(root, board, &edit.id, false)?;
-    let current = config.task_details(root, board, &id)?;
+    let current = config.task_details(root, board, id)?;
     let task_error = |e| match e {
         WriteError::Invalid(message) => {
             WriteError::Invalid(format!("{}: {message}", current.card.path))
@@ -807,7 +812,7 @@ fn edit_task(
         body,
     };
     let updated = config
-        .edit_task(root, board, &id, &patch)
+        .edit_task(root, board, id, &patch)
         .map_err(|e| match e {
             // The task existed when its version was read.
             WriteError::NotFound(_) => WriteError::Conflict(root.join(&current.card.path)),

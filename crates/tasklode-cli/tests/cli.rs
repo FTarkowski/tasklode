@@ -3093,6 +3093,109 @@ fn board_repo() -> Repo {
 const BOARD_TASK: &str = "---\ntype: task\nid: TL-1\ntitle: Sort seeds\ntask_status: todo\ncreated: 2026-01-01\ncustom: 'keep' # exact\n---\n\nSort by planting season.\n";
 
 #[test]
+fn task_id_commands_find_tasks_outside_the_default_board() {
+    let repo = board_repo();
+    let seeds = repo.0.join(".tasklode/boards/seeds/TL-1-seeds.md");
+    fs::write(&seeds, BOARD_TASK).unwrap();
+
+    assert_eq!(repo.json(&["show", "#1"])["title"], "Sort seeds");
+    repo.text(&["edit", "tl-1", "--title", "Sort flower seeds"]);
+    repo.text(&["move", "1", "--status", "done"]);
+    let moved = repo.json(&["show", "TL-1"]);
+    assert_eq!(moved["title"], "Sort flower seeds");
+    assert_eq!(moved["status"], "done");
+    let expected = BOARD_TASK
+        .replace("Sort seeds", "Sort flower seeds")
+        .replace("task_status: todo", "task_status: done");
+    let written = fs::read_to_string(&seeds).unwrap();
+    // A move adds a rank and both writes update the timestamp.
+    let rank = written
+        .lines()
+        .find(|line| line.starts_with("rank: "))
+        .unwrap();
+    assert_eq!(
+        without_update(&written).replace(&format!("{rank}\n"), ""),
+        expected
+    );
+
+    let wrong = repo.run(&["show", "TL-1", "--board", "main"]);
+    assert_eq!(wrong.status.code(), Some(1));
+    let error = String::from_utf8_lossy(&wrong.stderr);
+    assert!(
+        error.contains("`main`") && error.contains("`seeds`"),
+        "{error}"
+    );
+
+    repo.text(&["archive", "TL-1"]);
+    repo.text(&["restore", "TL-1"]);
+    assert_eq!(repo.json(&["show", "TL-1"])["status"], "done");
+}
+
+#[test]
+fn duplicate_task_id_errors_name_boards_and_leave_files_untouched() {
+    let repo = board_repo();
+    let main = repo.task("TL-1-main.md");
+    let seeds = repo.0.join(".tasklode/boards/seeds/TL-1-seeds.md");
+    fs::write(&main, BOARD_TASK).unwrap();
+    fs::write(&seeds, BOARD_TASK).unwrap();
+    let edit = [
+        "edit",
+        "TL-1",
+        "--title",
+        "Must stay unchanged",
+        "--board",
+        "seeds",
+    ];
+    for args in [&["show", "TL-1"][..], &edit] {
+        let out = repo.run(args);
+        assert!(!out.status.success());
+        let error = String::from_utf8_lossy(&out.stderr);
+        for expected in [
+            "duplicate task ID `TL-1`",
+            "`main`",
+            "`seeds`",
+            "tasklode renumber",
+        ] {
+            assert!(error.contains(expected), "{error}");
+        }
+    }
+    assert_eq!(fs::read_to_string(main).unwrap(), BOARD_TASK);
+    assert_eq!(fs::read_to_string(seeds).unwrap(), BOARD_TASK);
+}
+
+#[test]
+fn links_find_owners_and_validate_targets_across_boards() {
+    let repo = board_repo();
+    let seeds = repo.0.join(".tasklode/boards/seeds/TL-1-seeds.md");
+    fs::write(&seeds, BOARD_TASK).unwrap();
+    fs::write(repo.task("TL-2-plant.md"), link_task(2, "todo", "")).unwrap();
+
+    let linked = repo.json(&["link", "TL-1", "--blocked-by", "TL-2"]);
+    assert_eq!(linked["blocked_by"], json!(["TL-2"]));
+    let cycle = repo.run(&["link", "TL-2", "--blocked-by", "TL-1"]);
+    assert!(!cycle.status.success());
+    assert!(String::from_utf8_lossy(&cycle.stderr).contains("would create a cycle"));
+
+    fs::write(
+        repo.0.join("docs/nursery/TL-2-plant.md"),
+        link_task(2, "todo", ""),
+    )
+    .unwrap();
+    let duplicate = repo.run(&["link", "TL-1", "--blocked-by", "TL-2", "--board", "seeds"]);
+    assert!(!duplicate.status.success());
+    let error = String::from_utf8_lossy(&duplicate.stderr);
+    for expected in ["`TL-2`", "`main`", "`nursery`", "tasklode renumber"] {
+        assert!(error.contains(expected), "{error}");
+    }
+    fs::remove_file(repo.0.join("docs/nursery/TL-2-plant.md")).unwrap();
+    repo.text(&["unlink", "TL-1", "--blocked-by", "TL-2"]);
+    assert_eq!(
+        without_update(&fs::read_to_string(seeds).unwrap()),
+        BOARD_TASK.replace("\n---\n\n", "\nblocked_by: []\n---\n\n")
+    );
+}
+
+#[test]
 fn board_rename_preserves_config_and_optionally_renames_folder() {
     let repo = board_repo();
     let config = repo.0.join(".tasklode/config.yml");

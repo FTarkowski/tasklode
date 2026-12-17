@@ -52,7 +52,7 @@ pub struct Cli {
     /// Repository folder (default: discover from the current directory)
     #[arg(long, global = true, value_name = "DIR")]
     pub root: Option<PathBuf>,
-    /// Board ID (default: first configured board), or a folder for init
+    /// Board ID (task ID commands search all boards by default), or a folder for init
     #[arg(long, global = true, value_name = "ID_OR_FOLDER")]
     pub board: Option<String>,
     /// Print JSON to stdout

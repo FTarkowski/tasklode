@@ -7,7 +7,7 @@ Run `tasklode` from your repository root to open the board or start the setup wi
 | Option | Default and behavior |
 |---|---|
 | `--root <dir>` | Walk up from the current directory and use the first directory containing `.tasklode/`. `init`, `setup`, and bare `tasklode` default to the current directory. |
-| `--board <id>` | Select a board explicitly. If omitted, use `default_board` from `config.yml` or the first listed board when that setting is absent or points to a missing board. With `init`, pass a folder instead. `adopt` selects its board by the folder argument. `validate` and `serve` use all boards. |
+| `--board <id>` | Restrict task selection to this board. With no flag, [task ID commands](#task-id-arguments) search all boards. `new`, `import`, `list`, and `next` use `default_board` from `config.yml` or the first listed board if that setting is absent or points to a missing board. With `init`, pass a folder instead. `adopt` selects its board by the folder argument. `validate` and `serve` use all boards. |
 | `--no-open` | Skip launching a browser with bare `tasklode`, `setup`, or `serve --all`. |
 | `--json` | Print one JSON value to stdout. Diagnostics go to stderr. |
 | `--as @user` | Attribute a writing command to an ID from `users.yml`. When a task changes, the CLI records `updated_by` alongside `updated`. It also uses the ID as the note author. |
@@ -23,7 +23,9 @@ Global options may appear before or after a command.
 
 ## Task ID arguments
 
-Task ID arguments for the selected board, including `move --before`, accepts `3`, `'#3'`, or the full ID `TL-3` with a case-insensitive prefix. Quote `'#3'` in the shell to pass it as an argument. An unknown or ambiguous ID gives `error: no task` with the supplied argument. Output uses the full ID as stored in the task file. Link targets in `--blocked-by`, `--next`, `--after`, and `--before` use the exact full ID and can refer to tasks on other boards.
+Use `show`, `edit`, `move`, `note`, `archive`, `restore`, `claim`, `handoff`, `link`, and `unlink` with a task ID from any configured board. If you pass `--board` and the task is elsewhere, the error names its board. Duplicate IDs are rejected, with the boards listed and a hint to run `tasklode renumber`.
+
+These commands accept `3`, `'#3'`, or the full ID `TL-3` with a case-insensitive prefix. Quote `'#3'` in the shell. Unknown IDs and ambiguous short IDs give `error: no task` with the supplied argument. Output uses the full ID stored in the file. The `move --before` task must be on the same board as the task being moved. Link targets in `--blocked-by`, `--next`, `--after`, and `--before` use exact full IDs and can refer to tasks on other boards, including when `--board` selects the link owner’s board.
 
 The [personal display and interaction preferences](task-format.md#8-preferencesidyml) apply to the web views. CLI input and output use the ID forms above.
 
@@ -93,7 +95,7 @@ The line editor can add fields to a flow-style YAML mapping during adoption. To 
 
 Without `--version V`, `edit` reads the current task and uses that version in the write. Pass an earlier version to check that the task still matches what you reviewed. After a conflict, read the task again and review the change before retrying.
 
-A writable server repairs duplicate IDs at startup and after disk changes, even with no browser open. CLI commands that modify the board or its configuration check for duplicate IDs before writing. Repairs record `system` or the supplied `--as` member. Use `renumber --dry-run --json` to inspect the proposed repairs without writing. `validate` and `serve --read-only` leave the files untouched. See [task IDs and collision repair](task-format.md#duplicate-task-ids).
+A writable server repairs duplicate IDs at startup and after disk changes, even with no browser open. CLI write commands that operate on a board or its configuration can repair duplicates automatically. Commands that take a task ID report a collision for the requested ID before editing it. Repairs record `system` or the supplied `--as` member. Use `renumber --dry-run --json` to inspect the proposed repairs without writing. `validate` and `serve --read-only` leave the files untouched. See [task IDs and collision repair](task-format.md#duplicate-task-ids).
 
 Use `--dry-run` on board changes to validate and preview without writing. Use `--json` for structured output. `tasklode help` groups commands by job, and `tasklode help agents` shows the agent workflow.
 

@@ -14,7 +14,7 @@ Record progress, then move the task or hand it off for review.
   tasklode move TL-7 --status review --as @helper
   tasklode handoff TL-7 --as @helper --done 'Updated the parser' --checked 'cargo test'
 
-Use --board ID to select a board. Use --dry-run to preview board changes.
+Task ID commands search all boards by default. Use --board ID to restrict task selection or choose a board for list, next, new, or import. Use --dry-run to preview board changes.
 Manage boards with the human's approval.
   tasklode board list --json
   tasklode board add nursery --folder boards/nursery

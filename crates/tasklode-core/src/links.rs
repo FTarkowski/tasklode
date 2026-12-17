@@ -13,7 +13,7 @@ use crate::{
     board::duplicate_ids,
     fingerprint::version,
     settings::{settings_error, write_changes},
-    tasks::{apply_list, now, stamp_update},
+    tasks::{apply_list, duplicate_task_error, now, stamp_update},
 };
 
 #[derive(Debug, Clone, Copy, Deserialize)]
@@ -257,7 +257,11 @@ impl Config {
         change: &LinkChange,
     ) -> Result<(), WriteError> {
         let cards = self.link_cards(root, board)?;
-        let graph = self.link_graph(root, &cards);
+        let graph = self.link_graph(
+            root,
+            &cards,
+            std::iter::once(id).chain(change.ids.iter().map(String::as_str)),
+        )?;
         let (owner_board, card) = graph.task(id)?;
         if owner_board != board {
             return Err(WriteError::NotFound(format!(
@@ -295,7 +299,7 @@ impl Config {
         before: &str,
     ) -> Result<(), WriteError> {
         let cards = self.link_cards(root, board)?;
-        let graph = self.link_graph(root, &cards);
+        let graph = self.link_graph(root, &cards, [id, after, before])?;
         let (owner_board, middle) = graph.task(id)?;
         graph.task(after)?;
         let (_, successor) = graph.task(before)?;
@@ -363,32 +367,35 @@ impl Config {
         write_changes(&writes)
     }
 
-    fn link_cards(&self, root: &Path, board: &str) -> Result<Vec<(String, Card)>, WriteError> {
-        let current = self.board(board)?;
-        // Read this board last so its relative file path wins for board aliases.
-        Ok(self
-            .boards
-            .iter()
-            .filter(|def| def.id != board)
-            .chain([current])
-            .flat_map(|def| {
-                self.read_board(root, def)
-                    .0
-                    .into_iter()
-                    .map(|card| (def.id.clone(), card))
-            })
-            .collect())
+    fn link_cards<'a>(
+        &'a self,
+        root: &'a Path,
+        board: &str,
+    ) -> Result<Vec<(&'a str, Card)>, WriteError> {
+        self.board(board)?;
+        let mut cards: Vec<_> = self.repository_cards(root).collect();
+        // Keep this board's relative file path for board aliases.
+        cards.sort_by_key(|(id, _)| *id == board);
+        Ok(cards)
     }
 
-    fn link_graph<'a>(&'a self, root: &Path, cards: &'a [(String, Card)]) -> LinkGraph<'a> {
+    fn link_graph<'a>(
+        &'a self,
+        root: &Path,
+        cards: &'a [(&str, Card)],
+        ids: impl IntoIterator<Item = &'a str>,
+    ) -> Result<LinkGraph<'a>, WriteError> {
         let duplicates = duplicate_ids(root, cards.iter().map(|(_, card)| card));
-        LinkGraph::new(
+        if let Some(id) = ids.into_iter().find(|id| duplicates.contains(*id)) {
+            return Err(duplicate_task_error(id, cards));
+        }
+        Ok(LinkGraph::new(
             cards
                 .iter()
                 .filter(|(_, card)| !duplicates.contains(&card.id))
-                .map(|(board, card)| (board.as_str(), card)),
+                .map(|(board, card)| (*board, card)),
             &self.done_statuses,
-        )
+        ))
     }
 
     fn link_write(
