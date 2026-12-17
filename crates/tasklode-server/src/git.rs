@@ -1,12 +1,36 @@
 use std::collections::BTreeMap;
 use std::io::ErrorKind;
-use std::path::{MAIN_SEPARATOR, Path};
+use std::path::{MAIN_SEPARATOR, Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tasklode_core::{Config, WriteError};
 
 const TASKLODE: &str = ".tasklode/";
+const MANIFEST_EXCLUSION: &str = ":(top,exclude,glob).tasklode/setup-manifest*.json";
+
+#[derive(Default, Deserialize)]
+pub(super) struct Target {
+    board: Option<String>,
+    repository: Option<String>,
+}
+
+#[derive(Serialize)]
+pub(super) struct RepositoryStatus {
+    path: String,
+    #[serde(flatten)]
+    status: GitStatus,
+}
+
+struct Repositories<'a> {
+    root: PathBuf,
+    boards: BTreeMap<PathBuf, Vec<(&'a str, String)>>,
+}
+
+struct Scope {
+    folders: Vec<String>,
+    excluded: Vec<String>,
+}
 
 #[derive(Debug, Serialize)]
 pub(super) struct GitStatus {
@@ -17,8 +41,6 @@ pub(super) struct GitStatus {
     task_ids: BTreeMap<String, String>,
     last_commit: Option<Commit>,
     id_prefix: Option<String>,
-    #[serde(skip)]
-    unmerged: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -36,6 +58,10 @@ fn git(root: &Path, args: &[&str]) -> Result<Output, WriteError> {
         .env_remove("GIT_WORK_TREE")
         .env_remove("GIT_INDEX_FILE")
         .env_remove("GIT_COMMON_DIR")
+        .env_remove("GIT_LITERAL_PATHSPECS")
+        .env_remove("GIT_GLOB_PATHSPECS")
+        .env_remove("GIT_NOGLOB_PATHSPECS")
+        .env_remove("GIT_ICASE_PATHSPECS")
         .env("GIT_NO_LAZY_FETCH", "1")
         .env("LC_ALL", "C")
         .stdin(Stdio::null())
@@ -119,49 +145,180 @@ fn ensure_root(root: &Path) -> Result<(), WriteError> {
     }
 }
 
-pub(super) fn status(root: &Path) -> Result<GitStatus, WriteError> {
-    ensure_root(root)?;
-    let config = Config::load(root).ok();
-    read_status(root, config.as_ref(), &scope(root, config.as_ref())?)
+fn relative_path(root: &Path, path: &Path) -> Result<String, WriteError> {
+    path.strip_prefix(root)
+        .ok()
+        .and_then(Path::to_str)
+        .map(|path| path.replace(MAIN_SEPARATOR, "/"))
+        .ok_or_else(|| WriteError::Refused(format!("Cannot use {} as a Git path.", path.display())))
 }
 
-fn scope(root: &Path, config: Option<&Config>) -> Result<Vec<String>, WriteError> {
-    let mut paths = vec![TASKLODE.to_owned()];
-    let root = root
-        .canonicalize()
-        .map_err(|error| WriteError::File(error.to_string()))?;
-    for board in config.into_iter().flat_map(|config| &config.boards) {
-        let path = board
-            .resolved_path
-            .strip_prefix(&root)
-            .ok()
-            .and_then(Path::to_str)
-            .ok_or_else(|| {
-                WriteError::Refused(format!("Cannot use board `{}` as a Git path.", board.id))
-            })?
-            .replace(MAIN_SEPARATOR, "/");
-        let path = path.trim_end_matches('/');
-        paths.push(if path.is_empty() {
-            "./".into()
-        } else {
-            format!("{path}/")
-        });
+fn folder_path(root: &Path, path: &Path) -> Result<String, WriteError> {
+    let path = relative_path(root, path)?;
+    Ok(if path.is_empty() {
+        "./".into()
+    } else {
+        format!("{path}/")
+    })
+}
+
+impl<'a> Repositories<'a> {
+    fn load(root: PathBuf, config: Option<&'a Config>) -> Result<Self, WriteError> {
+        let mut boards = BTreeMap::<_, Vec<_>>::from([(root.clone(), Vec::new())]);
+        for board in config.into_iter().flat_map(|config| &config.boards) {
+            // An empty board folder may not exist yet. Git resolves it from its nearest directory.
+            let folder = board
+                .resolved_path
+                .ancestors()
+                .find(|path| path.is_dir())
+                .ok_or_else(|| {
+                    WriteError::NotFound(format!("No directory for board `{}`.", board.id))
+                })?;
+            let output = checked(git(folder, &["rev-parse", "--show-toplevel"])?)?;
+            let path = std::str::from_utf8(&output)
+                .map_err(|error| WriteError::File(error.to_string()))?;
+            let repository = canonical(Path::new(path.strip_suffix('\n').unwrap_or(path)))?;
+            relative_path(&root, &repository)?;
+            let folder = folder_path(&repository, &board.resolved_path)?;
+            boards
+                .entry(repository)
+                .or_default()
+                .push((board.id.as_str(), folder));
+        }
+        Ok(Self { root, boards })
     }
-    paths.sort_unstable();
-    paths.dedup();
-    Ok(paths)
+
+    fn repository_path(&self, repository: &Path) -> Result<String, WriteError> {
+        let path = relative_path(&self.root, repository)?;
+        Ok(if path.is_empty() { ".".into() } else { path })
+    }
+
+    fn select(
+        &self,
+        target: &Target,
+        config: Option<&Config>,
+    ) -> Result<(&Path, Scope), WriteError> {
+        if let Some(path) = &target.repository {
+            if target.board.is_some() {
+                return Err(WriteError::Invalid(
+                    "Choose a board or a Git repository.".into(),
+                ));
+            }
+            for repository in self.boards.keys() {
+                if self.repository_path(repository)? == *path {
+                    return Ok((repository, self.scope(repository, None)?));
+                }
+            }
+            return Err(WriteError::NotFound(
+                "Unknown Tasklode Git repository.".into(),
+            ));
+        }
+        if let Some(id) = target
+            .board
+            .as_deref()
+            .or_else(|| config.and_then(Config::default_board_id))
+        {
+            for (repository, boards) in &self.boards {
+                if let Some((_, folder)) = boards.iter().find(|(board, _)| *board == id) {
+                    return Ok((repository, self.scope(repository, Some(folder))?));
+                }
+            }
+            return Err(WriteError::NotFound(format!("Unknown board `{id}`.")));
+        }
+        Ok((&self.root, self.scope(&self.root, None)?))
+    }
+
+    fn scope(&self, repository: &Path, board_folder: Option<&str>) -> Result<Scope, WriteError> {
+        let mut folders = Vec::new();
+        if repository == self.root {
+            folders.push(TASKLODE.to_owned());
+        }
+        let mut excluded = Vec::new();
+        for (_, folder) in &self.boards[repository] {
+            match board_folder {
+                None => folders.push(folder.clone()),
+                Some(selected) if selected == folder => folders.push(folder.clone()),
+                // The selected path may itself be inside another configured board folder.
+                Some(selected) if folder != "./" && !selected.starts_with(folder) => {
+                    excluded.push(folder.trim_end_matches('/').to_owned());
+                }
+                Some(_) => {}
+            }
+        }
+        for nested in self
+            .boards
+            .keys()
+            .filter(|nested| *nested != repository && nested.starts_with(repository))
+        {
+            excluded.push(relative_path(repository, nested)?);
+        }
+        folders.sort_unstable();
+        folders.dedup();
+        Ok(Scope { folders, excluded })
+    }
 }
 
-fn contains_path(folder: &str, path: &[u8]) -> bool {
-    folder == "./" || path.starts_with(folder.as_bytes())
+fn canonical(path: &Path) -> Result<PathBuf, WriteError> {
+    path.canonicalize()
+        .map_err(|error| WriteError::File(error.to_string()))
 }
 
-fn scoped_git(root: &Path, args: &[&str], paths: &[String]) -> Result<Vec<u8>, WriteError> {
-    let args: Vec<_> = ["--literal-pathspecs"]
-        .into_iter()
-        .chain(args.iter().copied())
+fn load(root: &Path) -> Result<(PathBuf, Option<Config>), WriteError> {
+    ensure_root(root)?;
+    let config = match root.join(".tasklode/config.yml").symlink_metadata() {
+        Err(error) if error.kind() == ErrorKind::NotFound => None,
+        _ => Some(Config::load(root).map_err(WriteError::File)?),
+    };
+    Ok((canonical(root)?, config))
+}
+
+pub(super) fn status(root: &Path, target: &Target) -> Result<GitStatus, WriteError> {
+    let (root, config) = load(root)?;
+    let repositories = Repositories::load(root, config.as_ref())?;
+    let (repository, scope) = repositories.select(target, config.as_ref())?;
+    read_status(repository, config.as_ref(), &scope)
+}
+
+pub(super) fn repository_statuses(root: &Path) -> Result<Vec<RepositoryStatus>, WriteError> {
+    let (root, config) = load(root)?;
+    let repositories = Repositories::load(root, config.as_ref())?;
+    repositories
+        .boards
+        .keys()
+        .map(|repository| {
+            let scope = repositories.scope(repository, None)?;
+            Ok(RepositoryStatus {
+                path: repositories.repository_path(repository)?,
+                status: read_status(repository, config.as_ref(), &scope)?,
+            })
+        })
+        .collect()
+}
+
+fn scoped_git(root: &Path, args: &[&str], scope: &Scope) -> Result<Vec<u8>, WriteError> {
+    let mut specs: Vec<_> = scope
+        .folders
+        .iter()
+        .map(|folder| {
+            if folder == "./" {
+                folder.clone()
+            } else {
+                format!(":(top,literal){folder}")
+            }
+        })
+        .chain(
+            scope
+                .excluded
+                .iter()
+                .map(|path| format!(":(top,exclude,literal){path}")),
+        )
+        .collect();
+    specs.push(MANIFEST_EXCLUSION.to_owned());
+    let args: Vec<_> = args
+        .iter()
+        .copied()
         .chain(["--"])
-        .chain(paths.iter().map(String::as_str))
+        .chain(specs.iter().map(String::as_str))
         .collect();
     checked(git(root, &args)?)
 }
@@ -169,7 +326,7 @@ fn scoped_git(root: &Path, args: &[&str], paths: &[String]) -> Result<Vec<u8>, W
 fn read_status(
     root: &Path,
     config: Option<&Config>,
-    paths: &[String],
+    scope: &Scope,
 ) -> Result<GitStatus, WriteError> {
     let output = scoped_git(
         root,
@@ -183,13 +340,12 @@ fn read_status(
             "--ignore-submodules=dirty",
             "--no-renames",
         ],
-        paths,
+        scope,
     )?;
     let mut branch = String::new();
     let mut head = String::new();
     let (mut ahead, mut behind) = (0, 0);
     let mut dirty = Vec::new();
-    let mut unmerged = false;
     for record in output.split(|&byte| byte == 0) {
         let record = String::from_utf8_lossy(record);
         if let Some(name) = record.strip_prefix("# branch.head ") {
@@ -203,10 +359,7 @@ fn read_status(
             behind = b.parse().unwrap_or(0);
         } else if let Some(path) = match record.as_bytes().first() {
             Some(b'1') => record.splitn(9, ' ').nth(8),
-            Some(b'u') => {
-                unmerged = true;
-                record.splitn(11, ' ').nth(10)
-            }
+            Some(b'u') => record.splitn(11, ' ').nth(10),
             Some(b'?') => record.strip_prefix("? "),
             _ => None,
         } {
@@ -258,61 +411,47 @@ fn read_status(
         task_ids,
         last_commit,
         id_prefix: config.map(|config| config.id_prefix.clone()),
-        unmerged,
     })
 }
 
-pub(super) fn commit(root: &Path, message: &str) -> Result<(), WriteError> {
+pub(super) fn commit(root: &Path, target: &Target, message: &str) -> Result<(), WriteError> {
     let message = message.trim();
     if message.is_empty() || message.contains('\0') {
         return Err(WriteError::Invalid("Enter a commit message.".into()));
     }
-    ensure_root(root)?;
-    let config = Config::load(root).ok();
-    let mut paths = scope(root, config.as_ref())?;
-    let status = read_status(root, config.as_ref(), &paths)?;
-    let staged = checked(git(
-        root,
-        &[
-            "diff",
-            "--cached",
-            "--name-only",
-            "--no-renames",
-            "-z",
-            "--",
-        ],
-    )?)?;
-    if staged
-        .split(|&byte| byte == 0)
-        .any(|path| !path.is_empty() && !paths.iter().any(|folder| contains_path(folder, path)))
-    {
-        return Err(WriteError::Refused(
-            "Other files are staged. Commit or unstage them before committing tasks.".into(),
-        ));
-    }
-    if status.unmerged {
+    let (root, config) = load(root)?;
+    let repositories = Repositories::load(root, config.as_ref())?;
+    let (repository, mut scope) = repositories.select(target, config.as_ref())?;
+    if !checked(git(repository, &["ls-files", "--unmerged", "-z"])?)?.is_empty() {
         return Err(WriteError::Refused(
             "Resolve Git conflicts before committing tasks.".into(),
         ));
     }
+    let diff = ["diff", "--cached", "--name-only", "--no-renames", "-z"];
+    let staged = checked(git(repository, &diff)?)?;
+    if staged != scoped_git(repository, &diff, &scope)? {
+        return Err(WriteError::Refused(
+            "Other files are staged. Commit or unstage them before committing tasks.".into(),
+        ));
+    }
+    let status = read_status(repository, config.as_ref(), &scope)?;
     let nothing = || WriteError::Refused("No board or Tasklode changes to commit.".into());
     // Git rejects a pathspec for a board folder that has never contained tracked files.
-    paths.retain(|folder| {
+    scope.folders.retain(|folder| {
         status
             .dirty
             .iter()
-            .any(|path| contains_path(folder, path.as_bytes()))
+            .any(|path| folder == "./" || path.starts_with(folder))
     });
-    if paths.is_empty() {
+    if scope.folders.is_empty() {
         return Err(nothing());
     }
-    scoped_git(root, &["add"], &paths)?;
-    let staged = scoped_git(root, &["diff", "--cached", "--name-only", "-z"], &paths)?;
-    if staged.is_empty() {
+    scoped_git(repository, &["add"], &scope)?;
+    if scoped_git(repository, &diff, &scope)?.is_empty() {
         return Err(nothing());
     }
     // Keep the commit scoped even if another Git client stages files after our check.
-    scoped_git(root, &["commit", "-m", message, "--only"], &paths)?;
+    scoped_git(repository, &["commit", "-m", message, "--only"], &scope)?;
     Ok(())
 }
 
@@ -394,7 +533,11 @@ mod tests {
         let dir = &repo.0;
         let run = |args: &[&str]| checked(git(dir, args).unwrap()).unwrap();
 
-        assert!(matches!(status(dir), Err(WriteError::NotFound(_))));
+        let target = Target {
+            repository: Some(".".into()),
+            ..Target::default()
+        };
+        assert!(matches!(status(dir, &target), Err(WriteError::NotFound(_))));
         run(&["init", "--initial-branch=main"]);
         run(&["config", "user.name", "Test User"]);
         run(&["config", "user.email", "test@example.invalid"]);
@@ -402,7 +545,7 @@ mod tests {
         run(&["config", "core.hooksPath", ".git/no-hooks"]);
         fs::create_dir_all(dir.join(".tasklode/boards/main")).unwrap();
         assert!(matches!(
-            status(&dir.join(".tasklode")),
+            status(&dir.join(".tasklode"), &target),
             Err(WriteError::NotFound(_))
         ));
         let task = ".tasklode/boards/main/TL-7-with spaces.md";
@@ -430,7 +573,7 @@ mod tests {
         let unrelated = "docs/todo-extra/unrelated.txt";
         fs::write(dir.join(unrelated), "keep out").unwrap();
         fs::write(dir.join("docs/n/unrelated.txt"), "keep out").unwrap();
-        let git = status(dir).unwrap();
+        let git = status(dir, &target).unwrap();
         assert_eq!(git.branch, "main");
         assert_eq!((git.ahead, git.behind), (0, 0));
         assert!(git.last_commit.is_none());
@@ -439,15 +582,15 @@ mod tests {
 
         run(&["add", "--", unrelated]);
         assert!(
-            matches!(commit(dir, "Refuse"), Err(WriteError::Refused(message)) if message.contains("Other files"))
+            matches!(commit(dir, &target, "Refuse"), Err(WriteError::Refused(message)) if message.contains("Other files"))
         );
         assert_eq!(
             run(&["diff", "--cached", "--name-only"]),
             format!("{unrelated}\n").as_bytes()
         );
         run(&["rm", "--cached", "--", unrelated]);
-        commit(dir, "Update tasks: TL-7, TL-8, TL-9").unwrap();
-        let git = status(dir).unwrap();
+        commit(dir, &target, "Update tasks: TL-7, TL-8, TL-9").unwrap();
+        let git = status(dir, &target).unwrap();
         assert!(git.dirty.is_empty());
         let last = git.last_commit.unwrap();
         assert_eq!(last.subject, "Update tasks: TL-7, TL-8, TL-9");
@@ -459,7 +602,7 @@ mod tests {
         );
         assert!(dir.join(unrelated).is_file());
         assert!(
-            matches!(commit(dir, "Nothing"), Err(WriteError::Refused(message)) if message.starts_with("No board or Tasklode changes"))
+            matches!(commit(dir, &target, "Nothing"), Err(WriteError::Refused(message)) if message.starts_with("No board or Tasklode changes"))
         );
 
         run(&[
@@ -476,14 +619,255 @@ mod tests {
         run(&["config", "branch.main.remote", "origin"]);
         run(&["config", "branch.main.merge", "refs/heads/main"]);
         fs::remove_file(dir.join(adopted)).unwrap();
-        assert_eq!(status(dir).unwrap().dirty, [adopted]);
-        commit(dir, "-m is part of the message").unwrap();
-        let git = status(dir).unwrap();
+        assert_eq!(status(dir, &target).unwrap().dirty, [adopted]);
+        commit(dir, &target, "-m is part of the message").unwrap();
+        let git = status(dir, &target).unwrap();
         assert!(git.dirty.is_empty());
         assert_eq!((git.ahead, git.behind), (1, 0));
         assert_eq!(
             git.last_commit.unwrap().subject,
             "-m is part of the message"
+        );
+    }
+    #[tokio::test]
+    async fn nested_boards_use_their_own_repository_and_commit_scope() {
+        use axum::{
+            body::{Body, to_bytes},
+            http::{Request, StatusCode},
+        };
+        use tower::ServiceExt;
+
+        if !git_available() {
+            return;
+        }
+        let repo =
+            Repo(env::temp_dir().join(format!("tasklode-nested-git-test-{}", std::process::id())));
+        let outer = &repo.0;
+        let inner = outer.join("docs/project");
+        for folder in [
+            inner.join("todo"),
+            inner.join("other"),
+            outer.join(".tasklode/boards/main"),
+            outer.join(".tasklode/boards/second"),
+        ] {
+            fs::create_dir_all(folder).unwrap();
+        }
+        let run = |root: &Path, args: &[&str]| checked(git(root, args).unwrap()).unwrap();
+        for (root, branch) in [(outer.as_path(), "main"), (&inner, "project")] {
+            run(root, &["init", "--initial-branch", branch]);
+            run(root, &["config", "user.name", "Test User"]);
+            run(root, &["config", "user.email", "test@example.invalid"]);
+            run(root, &["config", "commit.gpgSign", "false"]);
+            run(root, &["config", "core.hooksPath", ".git/no-hooks"]);
+        }
+        fs::write(
+            outer.join(".gitignore"),
+            "/docs/project/
+",
+        )
+        .unwrap();
+        fs::write(
+            outer.join(".tasklode/setup-manifest.json"),
+            "tracked undo data",
+        )
+        .unwrap();
+        run(
+            outer,
+            &["add", "--", ".gitignore", ".tasklode/setup-manifest.json"],
+        );
+        run(outer, &["commit", "-m", "Initial outer commit"]);
+        run(
+            &inner,
+            &["commit", "--allow-empty", "-m", "Initial inner commit"],
+        );
+
+        let config_path = ".tasklode/config.yml";
+        fs::write(
+            outer.join(config_path),
+            "statuses: [todo]
+default_board: todo
+boards:
+  - { id: main, path: .tasklode/boards/main }
+  - { id: todo, path: docs/project/todo }
+  - { id: other, path: docs/project/other }
+  - { id: second, path: .tasklode/boards/second }
+",
+        )
+        .unwrap();
+        let todo = "todo/adopted.md";
+        let other = "other/TL-2-other.md";
+        let main = ".tasklode/boards/main/TL-3-main.md";
+        let second = ".tasklode/boards/second/TL-4-second.md";
+        let manifest = ".tasklode/setup-manifest-2.json";
+        let todo_contents = "---
+type: task
+id: TL-1
+title: Label the seed tray
+task_status: todo
+created: 2000-01-01
+---
+";
+        fs::write(inner.join(todo), todo_contents).unwrap();
+        fs::write(inner.join(other), "another board").unwrap();
+        fs::write(inner.join("unrelated.txt"), "outside the boards").unwrap();
+        for (path, text) in [
+            (main, "main board"),
+            (second, "second board"),
+            (manifest, "numbered undo data"),
+            (".tasklode/setup-manifest.json", "updated undo data"),
+        ] {
+            fs::write(outer.join(path), text).unwrap();
+        }
+        let outer_head = run(outer, &["rev-parse", "HEAD"]);
+        let outer_status = run(outer, &["status", "--porcelain", "--untracked-files=all"]);
+        let inner_head = run(&inner, &["rev-parse", "HEAD"]);
+        let target = Target {
+            board: Some("todo".into()),
+            ..Target::default()
+        };
+        let current = status(outer, &target).unwrap();
+        assert_eq!(current.branch, "project");
+        assert_eq!(current.dirty, [todo]);
+        assert_eq!(current.task_ids[todo], "TL-1");
+        assert_eq!(status(outer, &Target::default()).unwrap().dirty, [todo]);
+        let main_target = Target {
+            board: Some("main".into()),
+            ..Target::default()
+        };
+        assert_eq!(
+            status(outer, &main_target).unwrap().dirty,
+            [main, config_path]
+        );
+
+        let repositories = repository_statuses(outer).unwrap();
+        assert_eq!(repositories.len(), 2);
+        assert_eq!(repositories[0].path, ".");
+        assert_eq!(repositories[0].status.dirty, [main, second, config_path]);
+        assert_eq!(repositories[1].path, "docs/project");
+        assert_eq!(repositories[1].status.dirty, [other, todo]);
+
+        for path in ["unrelated.txt", other] {
+            run(&inner, &["add", "--", path]);
+            assert!(
+                matches!(commit(outer, &target, "Refuse"), Err(WriteError::Refused(message)) if message.contains("Other files"))
+            );
+            assert_eq!(run(&inner, &["rev-parse", "HEAD"]), inner_head);
+            run(&inner, &["rm", "--cached", "--", path]);
+        }
+
+        let app = crate::router(outer.clone(), 4280, false);
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/git?board=todo")
+                    .header("Host", "localhost:4280")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(body["dirty"], serde_json::json!([todo]));
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/git/commit?board=todo")
+                    .header("Host", "localhost:4280")
+                    .header("Origin", "http://localhost:4280")
+                    .header("Content-Type", "application/json")
+                    .body(Body::from(r#"{"message":"Update tasks: TL-1"}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::NO_CONTENT);
+        assert_ne!(run(&inner, &["rev-parse", "HEAD"]), inner_head);
+        assert_eq!(
+            run(&inner, &["ls-tree", "-r", "--name-only", "HEAD"]),
+            b"todo/adopted.md
+"
+        );
+        assert_eq!(
+            fs::read(inner.join(todo)).unwrap(),
+            todo_contents.as_bytes()
+        );
+        assert_eq!(run(outer, &["rev-parse", "HEAD"]), outer_head);
+        assert_eq!(
+            run(outer, &["status", "--porcelain", "--untracked-files=all"]),
+            outer_status
+        );
+        assert_eq!(status(outer, &target).unwrap().dirty, Vec::<String>::new());
+
+        let inner_target = Target {
+            repository: Some("docs/project".into()),
+            ..Target::default()
+        };
+        commit(
+            outer,
+            &inner_target,
+            "Commit remaining project board changes",
+        )
+        .unwrap();
+        assert_eq!(
+            run(
+                &inner,
+                &["diff-tree", "--no-commit-id", "-r", "--name-only", "HEAD"]
+            ),
+            b"other/TL-2-other.md
+"
+        );
+        assert_eq!(run(outer, &["rev-parse", "HEAD"]), outer_head);
+
+        run(outer, &["add", "--", manifest]);
+        assert!(
+            matches!(commit(outer, &main_target, "Refuse"), Err(WriteError::Refused(message)) if message.contains("Other files"))
+        );
+        run(outer, &["rm", "--cached", "--", manifest]);
+        commit(outer, &main_target, "Commit main board and settings").unwrap();
+        assert_eq!(
+            run(
+                outer,
+                &["diff-tree", "--no-commit-id", "-r", "--name-only", "HEAD"]
+            ),
+            b".tasklode/boards/main/TL-3-main.md
+.tasklode/config.yml
+"
+        );
+        assert_eq!(
+            fs::read(outer.join(manifest)).unwrap(),
+            b"numbered undo data"
+        );
+
+        let config = fs::read_to_string(outer.join(config_path)).unwrap();
+        fs::write(
+            outer.join(config_path),
+            format!("{config}  - {{ id: project, path: docs/project }}\n"),
+        )
+        .unwrap();
+        let project_target = Target {
+            board: Some("project".into()),
+            ..Target::default()
+        };
+        assert_eq!(
+            status(outer, &project_target).unwrap().dirty,
+            ["unrelated.txt"]
+        );
+        commit(
+            outer,
+            &project_target,
+            "Commit a board at the repository root",
+        )
+        .unwrap();
+        assert_eq!(
+            run(
+                &inner,
+                &["diff-tree", "--no-commit-id", "-r", "--name-only", "HEAD"]
+            ),
+            b"unrelated.txt\n"
         );
     }
 }

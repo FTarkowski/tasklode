@@ -345,7 +345,7 @@ pub fn run(
             .is_ok_and(|status| status.success())
     {
         emit(
-            ".tasklode/ is ignored by git; board settings will not be shared or backed up. Add !/.tasklode/ to .gitignore.",
+            ".tasklode/ is ignored by git; board settings will not be shared or backed up. Add !/.tasklode/ to .gitignore, followed by /.tasklode/setup-manifest*.json to keep undo data local.",
         )?;
     }
     let areas: Vec<_> = selected.iter().map(source_area).collect();

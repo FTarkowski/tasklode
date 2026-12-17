@@ -94,6 +94,7 @@ fn repository_router(access: routing::Access) -> Router {
         .route("/api/about", get(about))
         .route("/api/changes", get(changes))
         .route("/api/git", get(git_status))
+        .route("/api/git/repositories", get(git_repositories))
         .route("/api/git/commit", post(git_commit))
         .route("/api/boards", get(boards))
         .route("/api/boards/{id}", get(board))
@@ -335,8 +336,18 @@ fn task_config(app: &App, actor: &Actor) -> Result<Config, WriteError> {
         .with_actor(&app.root, actor.id.as_deref())
 }
 
-async fn git_status(Extension(app): Extension<App>) -> Result<Response, Response> {
-    let result = tokio::task::spawn_blocking(move || git::status(&app.root))
+async fn git_status(
+    Extension(app): Extension<App>,
+    Query(target): Query<git::Target>,
+) -> Result<Response, Response> {
+    let result = tokio::task::spawn_blocking(move || git::status(&app.root, &target))
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response())?;
+    Ok(written(result.map(Json), StatusCode::OK))
+}
+
+async fn git_repositories(Extension(app): Extension<App>) -> Result<Response, Response> {
+    let result = tokio::task::spawn_blocking(move || git::repository_statuses(&app.root))
         .await
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response())?;
     Ok(written(result.map(Json), StatusCode::OK))
@@ -350,12 +361,13 @@ struct CommitMessage {
 
 async fn git_commit(
     Extension(app): Extension<App>,
+    Query(target): Query<git::Target>,
     Json(commit): Json<CommitMessage>,
 ) -> Result<Response, Response> {
     let guard = app.writer.lock_owned().await;
     let result = tokio::task::spawn_blocking(move || {
         let _guard = guard;
-        git::commit(&app.root, &commit.message)
+        git::commit(&app.root, &target, &commit.message)
     })
     .await
     .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response())?;

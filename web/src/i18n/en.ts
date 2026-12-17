@@ -293,6 +293,7 @@ export const en = {
   'git.noCommits': 'No commits yet.',
   'git.offline': 'Server offline.',
   'git.readError': 'Git status could not be read.',
+  'git.rootRepository': 'Root repository',
   'git.status': 'Git status',
   'git.suggestedMessage': 'Update board files',
   'git.suggestedMessageWithIds': 'Update tasks: {ids}',

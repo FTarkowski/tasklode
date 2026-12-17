@@ -2563,7 +2563,7 @@ fn setup_discovery_skips_recorded_sources_and_migration_headers() {
         source,
         "--no-mark-migrated",
     ]);
-    assert!(output.contains(".tasklode/ is ignored by git; board settings will not be shared or backed up. Add !/.tasklode/ to .gitignore."));
+    assert!(output.contains(".tasklode/ is ignored by git; board settings will not be shared or backed up. Add !/.tasklode/ to .gitignore, followed by /.tasklode/setup-manifest*.json to keep undo data local."));
     assert!(output.contains("Undo setup: tasklode setup --undo"));
     assert!(output.contains("Shortened titles: 1"));
     assert!(output.contains("with 1 task file\n"));

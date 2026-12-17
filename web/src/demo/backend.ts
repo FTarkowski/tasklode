@@ -405,7 +405,9 @@ export function createDemoBackend(seed: DemoSeed, storage?: Pick<Storage, 'getIt
       switch (resource) {
         case 'about': return Response.json(about)
         case 'repositories': return Response.json(null)
-        case 'git': return id === 'commit' ? empty() : Response.json(git)
+        case 'git':
+          if (id === 'commit') return empty()
+          return Response.json(id === 'repositories' ? [{ path: '.', ...git }] : git)
         case 'boards': return boardRequest(id, [action, ...rest], method, input, actor)
         case 'settings': return settingsRequest(id, method, input)
         case 'statuses': return statusRequest(id, action, method, input)

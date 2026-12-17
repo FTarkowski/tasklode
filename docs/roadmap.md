@@ -32,7 +32,7 @@
 - [x] Live reload: external edits appear without refresh; invalid files shown with a diagnostic, read-only
 - [x] Card edits refuse to overwrite a newer version and offer reload
 - [x] [CLI](cli.md) for people and agents with `list`, `show`, `new`, `move`, `edit`, `archive`, `restore` and `validate`
-- [x] Git **status** panel: branch, upstream behind/ahead, uncommitted files under `.tasklode/`; manual **Commit** button
+- [x] Git **status** panel: branch, upstream behind/ahead, and uncommitted board and settings files in their own repositories; manual **Commit** button
 - [x] Local security: localhost bind, `Host`/`Origin` checks, sanitised Markdown, and Content Security Policy
 - [x] Align board cards and column headers, add responsive editor motion and overlay dropdowns
 - [x] Compact, minimal UI with themes Tasklode (default) and GitHub, each dark and light ([ui.md](ui.md))

@@ -51,6 +51,9 @@ export interface GitStatus {
   last_commit: { hash: string; subject: string; author: string; date: string } | null
 }
 
+export type GitRepositoryStatus = GitStatus & { path: string }
+export type GitTarget = { board: string } | { repository: string }
+
 export interface Card {
   path: string
   id: string
@@ -236,8 +239,13 @@ export function getRepositories(): Promise<RepositoryList | null> {
   return getJson('/api/repositories')
 }
 
-export function getGit(signal?: AbortSignal): Promise<GitStatus> {
-  return getJson('/api/git', signal)
+export function getGit(board: string | undefined, signal: AbortSignal): Promise<GitStatus> {
+  const query = board === undefined ? '' : `?${new URLSearchParams({ board })}`
+  return getJson(`/api/git${query}`, signal)
+}
+
+export function getGitRepositories(signal: AbortSignal): Promise<GitRepositoryStatus[]> {
+  return getJson('/api/git/repositories', signal)
 }
 
 export function getBoard(id: string, signal?: AbortSignal): Promise<Board> {
@@ -292,8 +300,8 @@ async function write(path: string, method: 'PATCH' | 'POST' | 'DELETE' | 'PUT', 
   }
 }
 
-export async function commitTasks(message: string): Promise<void> {
-  await write('/api/git/commit', 'POST', { message })
+export async function commitTasks(message: string, target: GitTarget): Promise<void> {
+  await write(`/api/git/commit?${new URLSearchParams(target)}`, 'POST', { message })
 }
 
 export async function updateStatus(id: string, patch: StatusPatch): Promise<void> {

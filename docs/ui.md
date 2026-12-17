@@ -179,9 +179,9 @@ Solid lines draw toward the target and dashed lines fade in with their dash patt
 
 ### Git status
 
-The toolbar shows the branch, a dot for changes in `.tasklode/` or any configured board folder, and ahead/behind counts based on the locally known upstream. Hover or focus the button for a summary with the count and up to three changed paths. Open it for the full list and an editable commit message. **Commit** stages and commits changes in those folders. The suggested message uses full task IDs from frontmatter, falling back to conventional filenames or **Update board files** when it finds no IDs.
+The toolbar shows the current board’s Git branch and ahead/behind counts based on the locally known upstream. A dot marks changes in the current board folder or in `.tasklode/` settings when they share the same repository. Hover or focus the button for a summary with the count and up to three changed paths. Open it for the full list and an editable commit message. **Commit** stages and commits changes in those folders. The suggested message uses full task IDs from frontmatter, falling back to conventional filenames or **Update board files** when it finds no IDs.
 
-**More in Settings** opens the Git section, which also shows the last commit. **Commit** explains why it is disabled when the folder is outside a Git working tree, there are no board changes, editing is locked, or the server is offline. Escape or a click outside closes the quick panel and returns focus to the branch button. Git status refreshes with live reload.
+**More in Settings** shows a section for the root repository and each nested repository with boards. Each section shows the branch, ahead/behind counts, changed files, last commit, and a commit form for that repository’s board and settings changes. Setup undo manifests stay local. **Commit** explains why it is disabled when the folder is outside a Git working tree, there are no board changes, editing is locked, or the server is offline. Escape or a click outside closes the quick panel and returns focus to the branch button. Git status refreshes with live reload.
 
 ## 2. Themes
 
