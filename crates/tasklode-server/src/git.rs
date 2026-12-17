@@ -416,13 +416,19 @@ pub(super) fn commit(root: &Path, target: &Target, message: &str) -> Result<(), 
     }
     let status = read_status(repository, config.as_ref(), &scope)?;
     let nothing = || WriteError::Refused("No board or Tasklode changes to commit.".into());
-    // Git rejects a pathspec for a board folder that has never contained tracked files.
-    scope.folders.retain(|folder| {
-        status
-            .dirty
-            .iter()
-            .any(|path| folder == "./" || path.starts_with(folder))
-    });
+    // Name the changed files themselves: Git rejects a pathspec for a folder that never held
+    // tracked files, and some Git versions do not add untracked files through a folder pathspec.
+    scope.folders = status
+        .dirty
+        .iter()
+        .filter(|path| {
+            scope
+                .folders
+                .iter()
+                .any(|folder| folder == "./" || path.starts_with(folder.as_str()))
+        })
+        .cloned()
+        .collect();
     if scope.folders.is_empty() {
         return Err(nothing());
     }
