@@ -123,6 +123,15 @@ The padlock in the top bar locks editing for this profile: no dragging, no addin
 
 An input beside **View** under the view tabs filters both views. With **Keyboard shortcuts** enabled, press `/` to focus it. Press `Esc` in the focused input to clear it. Free words match ID, task number, title, area, tags and assignees; fields narrow it down: `tag:ui`, `assignee:@anna`, `priority:high`, `status:review`, `area:platform`, `due:overdue`, `due:none`; a leading `-` negates (`-tag:ui`); values with spaces go in quotes. The query is kept in the URL (`?q=`), so a filtered board can be shared as a link.
 
+**Filter syntax** below the input shows examples.
+
+- Use `TL-300`, `#300` or `300` for an exact match. A bare number alongside free text, as in `release 300`, is searched as text. Use `#300` or `id:300` to require the task number alongside free text.
+- Use `TL-300-TL-335`, `TL-300-335`, `300-335` or `#300-335` for an inclusive range. Either bound can come first. Prefixes are case-insensitive, and omitting the prefix matches task numbers across all prefixes. ID terms use the stored ID even when a card displays an area beside its number.
+- Separate IDs or ranges with commas, spaces or both to match any of them, as in `TL-300 TL-335` or `TL-300-305, TL-320`. The `id:` field also accepts ranges and comma-separated lists, such as `id:300-335` and `id:TL-300,TL-301`.
+- Other terms must also match, as in `TL-300-335 tag:ui "release notes"`. Use `-TL-300` to exclude an ID or `-tag:ui` to exclude a tag.
+
+On boards with legacy hyphenated prefixes, a short range can also match a literal ID with the same spelling. Repeat the prefix at both ends to specify the range unambiguously.
+
 An unquoted `#3` or `TL-3` matches the task number or full ID exactly, regardless of case.
 
 ### Views

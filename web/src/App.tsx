@@ -106,6 +106,8 @@ export default function App({ repositories, repository }: { repositories?: Repos
   const [highlighted, setHighlighted] = useState<{ boardId: string; id: string } | null>(null)
   const [linkedTarget, setLinkedTarget] = useState<LinkTask>()
   const filterRef = useRef<HTMLInputElement>(null)
+  const filterHelpId = useId()
+  const filterHelpHeadingId = useId()
   const viewsId = useId()
   const problemsId = useId()
   const problemsHeadingId = useId()
@@ -731,6 +733,21 @@ export default function App({ repositories, repository }: { repositories?: Repos
           onBoardSortChange={(sort) => profile.change({ board_sort: { [board.id]: sort } })}
           disabled={preferencesDisabled} error={profile.error} onRetry={profile.retry}
           onChange={profile.change} onToggleTableField={toggleTableField} onSortChange={setSortOverride} />}
+      </div>
+      <div className="filter-help">
+        <button type="button" className="filter-help-trigger" popoverTarget={filterHelpId}>
+          {t('filter.help')}
+        </button>
+        <section id={filterHelpId} className="filter-help-popover" popover="auto" aria-labelledby={filterHelpHeadingId}>
+          <h2 id={filterHelpHeadingId}>{t('filter.help')}</h2>
+          <ul>
+            <li>{t('filter.help.single')}</li>
+            <li>{t('filter.help.range')}</li>
+            <li>{t('filter.help.list')}</li>
+            <li>{t('filter.help.fields')}</li>
+            <li>{t('filter.help.exclude')}</li>
+          </ul>
+        </section>
       </div>
 
       {(!snapshot || !canSelectBoard) && !offline && <p className="notice" role="status">{t('board.loadingList')}</p>}

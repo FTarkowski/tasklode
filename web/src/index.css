@@ -151,8 +151,23 @@ h1, h2, h3 {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 12px 16px 8px;
+  padding: 12px 16px 0;
   background: var(--board);
+}
+
+.filter-help {
+  padding: 0 16px 4px;
+  background: var(--board);
+}
+
+.filter-help-trigger {
+  min-block-size: 24px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  text-decoration: underline;
 }
 
 .filter-bar {
@@ -202,7 +217,7 @@ h1, h2, h3 {
   padding-inline: 8px;
 }
 
-.view-options {
+.view-options, .filter-help-popover {
   position: fixed;
   position-area: block-end span-inline-start;
   position-try-fallbacks: flip-block;
@@ -219,11 +234,17 @@ h1, h2, h3 {
   font-size: 12px;
 }
 
+.filter-help-popover {
+  position-area: block-end span-inline-end;
+  justify-self: start;
+  inline-size: min(320px, calc(100vw - 32px));
+}
+
 .view-options:popover-open {
   animation: panel-in var(--motion-duration) ease-out;
 }
 
-.view-options h2 {
+.view-options h2, .filter-help-popover h2 {
   margin-block-end: 8px;
   font-size: 14px;
 }
