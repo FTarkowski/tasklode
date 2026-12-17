@@ -52,7 +52,7 @@ The left side of the top bar shows **Tasklode / project / board**. With multiple
 
 In the background service, unavailable repositories appear disabled in the repository picker with the reason. Opening one directly shows the warning and a link back to the repository list.
 
-The right side of the top bar holds the Git indicator, edit padlock, invalid-file counter when needed, and the settings gear. Icon buttons have a screen-reader label and tooltip.
+The right side of the top bar holds the Git indicator, edit padlock, invalid-file counter when needed, and the settings gear. The invalid-file counter opens **Board diagnostics**; a task whose column no longer exists has a **Move to…** list there to return it to an existing column. Icon buttons have a screen-reader label and tooltip.
 
 ### Live updates
 

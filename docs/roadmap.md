@@ -23,22 +23,26 @@
 - [x] Append-only notes in the card panel and CLI
 - [x] Create and archive tasks (`+` in a column, "Archive" on a card, "Archive all" in the column menu)
 - [x] Browse and restore archived tasks from the board or CLI
+- [x] Archive tasks automatically a set number of days after they enter a column
 - [x] Card actions for opening files, copying links and paths, moving cards, and archiving tasks
 - [x] Copy and paste board tasks with keyboard shortcuts and numbered copy titles
 - [x] Optional task areas, managed in Settings, visible on cards and selectable in task forms
 - [x] Reject duplicate titles when renaming a task within its column
 - [x] Column menu: edit details, work-in-progress limit, hide from view, delete when empty, move left/right; add column
 - [x] Filter bar: keywords and fields (`tag:`, `assignee:`, `priority:`, `status:`, `due:`), negation, kept in the URL
-- [x] Live reload: external edits appear without refresh; invalid files shown with a diagnostic, read-only
+- [x] Live reload: external edits appear without refresh; invalid files shown with a diagnostic, read-only; tasks in a removed column can be moved to an existing one
 - [x] Card edits refuse to overwrite a newer version and offer reload
 - [x] [CLI](cli.md) for people and agents with `list`, `show`, `new`, `move`, `edit`, `archive`, `restore` and `validate`
 - [x] Git **status** panel: branch, upstream behind/ahead, and uncommitted board and settings files in their own repositories; manual **Commit** button
 - [x] Local security: localhost bind, `Host`/`Origin` checks, sanitised Markdown, and Content Security Policy
 - [x] Align board cards and column headers, add responsive editor motion and overlay dropdowns
 - [x] Compact, minimal UI with themes Tasklode (default) and GitHub, each dark and light ([ui.md](ui.md))
+- [x] Outlined and Elevated interface styles, combinable with every theme
+- [x] Switch boards smoothly, with browser history for each board
 - [x] Settings window with Profile, Appearance, Members, Board, Git and About
 - [x] Repository-backed member preferences and task attribution, with browser fallback
 - [x] Board settings for ordered priorities, colors and the task ID prefix
+- [x] Per-board areas, columns, priorities and agent queue, with repository defaults
 - [x] CLI priority commands and field projection for `next`
 
 **Exit criteria:** daily use on one real board for 2 weeks without data loss; round-trip corpus green; no file changed except the edited fields.
