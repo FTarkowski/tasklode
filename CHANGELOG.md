@@ -4,12 +4,12 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.0.13] — Git panel per repository, smarter filter, friendlier CLI
+
 ### Added
 
 - Filter Board and Table by exact task IDs, ID ranges, or lists of IDs and ranges.
-
 - Show the installed version, background service, and repository boards with `tasklode status` or `tasklode --status`.
-
 - Add familiar CLI help and version forms and suggest corrections for mistyped commands.
 
 ### Changed
@@ -19,13 +19,9 @@ All notable changes to this project are documented here. The format follows [Kee
 ### Fixed
 
 - Store board folders with `/` in configuration and setup records, and load older Windows-style board paths on every platform.
-
 - Recover task saves blocked by stale temporary files and list those files as warnings in `tasklode validate`.
-
 - Show how to remove unavailable repositories in the web board and CLI, and explain how to clear the list after uninstalling the background service.
-
 - Find task IDs on any configured board in the CLI and report duplicate IDs before editing.
-
 - Show and commit board changes in the correct Git repository, including nested repositories, while keeping setup undo manifests local.
 
 ## [0.0.12] — board commands, grouped help, simpler setup
@@ -203,7 +199,8 @@ All notable changes to this project are documented here. The format follows [Kee
 - CLI for people and agents: `list`, `show`, `new`, `move`, `edit`, `note`, `next`, `archive`, `restore`, `validate`, `user`, `priority`, `serve`; `--json`, `--fields`, `--as`.
 - Agent workflow guide and a reusable skill.
 
-[Unreleased]: https://github.com/FTarkowski/tasklode/compare/v0.0.12...HEAD
+[Unreleased]: https://github.com/FTarkowski/tasklode/compare/v0.0.13...HEAD
+[0.0.13]: https://github.com/FTarkowski/tasklode/compare/v0.0.12...v0.0.13
 [0.0.12]: https://github.com/FTarkowski/tasklode/compare/v0.0.11...v0.0.12
 [0.0.11]: https://github.com/FTarkowski/tasklode/compare/v0.0.10...v0.0.11
 [0.0.10]: https://github.com/FTarkowski/tasklode/compare/v0.0.9...v0.0.10
