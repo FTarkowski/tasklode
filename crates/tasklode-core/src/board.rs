@@ -734,6 +734,25 @@ impl Config {
                 warning: true,
             })
         }));
+        let mut temporary_paths = Vec::new();
+        for board in &self.boards {
+            let Ok(entries) = fs::read_dir(root.join(&board.path)) else {
+                continue;
+            };
+            temporary_paths.extend(entries.flatten().filter_map(|entry| {
+                let name = PathBuf::from(entry.file_name());
+                (name.extension().is_some_and(|ext| ext == "tasklode-tmp")
+                    && entry.file_type().is_ok_and(|kind| kind.is_file()))
+                .then(|| board.path.join(name).display().to_string())
+            }));
+        }
+        temporary_paths.sort_unstable();
+        temporary_paths.dedup();
+        checks.extend(temporary_paths.into_iter().map(|path| LinkProblem {
+            path,
+            error: "Tasklode temporary file remains on disk".into(),
+            warning: true,
+        }));
         (cards.len(), problems, checks)
     }
 

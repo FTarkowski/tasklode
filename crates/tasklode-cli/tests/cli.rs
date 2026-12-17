@@ -2641,6 +2641,30 @@ fn setup_discovery_skips_recorded_sources_and_migration_headers() {
 }
 
 #[test]
+fn validate_warns_about_task_temporary_files() {
+    let repo = Repo::empty();
+    repo.text(&["init"]);
+    let name = "TL-3-password-reset.tasklode-tmp";
+    fs::write(repo.task(name), "partial write").unwrap();
+    fs::write(repo.task("unrelated.tasklode-tmp.bak"), "keep").unwrap();
+    fs::create_dir(repo.task("directory.tasklode-tmp")).unwrap();
+
+    let result = repo.run(&["validate", "--json"]);
+    assert!(result.status.success());
+    let json: Value = serde_json::from_slice(&result.stdout).unwrap();
+    let path = format!(".tasklode/boards/main/{name}");
+    assert_eq!(json["ok"], true);
+    assert_eq!(json["problems"].as_array().unwrap().len(), 1);
+    assert_eq!(json["problems"][0]["warning"], true);
+    assert_eq!(json["problems"][0]["path"], path);
+    assert!(String::from_utf8_lossy(&result.stderr).contains(&format!("warning: {path}:")));
+    assert_eq!(
+        fs::read_to_string(repo.task(name)).unwrap(),
+        "partial write"
+    );
+}
+
+#[test]
 fn validate_reports_an_unconfigured_area_as_a_warning() {
     let repo = Repo::empty();
     repo.text(&["init"]);

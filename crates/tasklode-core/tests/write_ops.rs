@@ -324,10 +324,21 @@ fn archives_only_the_requested_task_and_preserves_its_bytes() {
     ));
     assert_eq!(fs::read_to_string(&path).unwrap(), original);
     assert_eq!(fs::read_to_string(&temp_path).unwrap(), "already in use");
-    fs::remove_file(temp_path).unwrap();
+    fs::OpenOptions::new()
+        .write(true)
+        .open(&temp_path)
+        .unwrap()
+        .set_modified(std::time::UNIX_EPOCH)
+        .unwrap();
 
     config.archive_task(&repo.0, "main", "TL-30").unwrap();
 
+    assert_eq!(fs::read_to_string(&temp_path).unwrap(), "already in use");
+    assert!(
+        !path
+            .with_extension("tasklode-recovery-1.tasklode-tmp")
+            .exists()
+    );
     let archived = fs::read_to_string(&path).unwrap();
     let (_, updated) = archived.split_once("\r\nupdated: \"").unwrap();
     let (date, _) = updated.split_once("\" # keep\r\n").unwrap();
@@ -686,6 +697,14 @@ fn copies_tasks_with_unique_titles_and_preserves_markdown_bytes() {
     );
     fs::write(&source, &original).unwrap();
     let config = repo.config();
+    let leftover = source.with_file_name("TL-8-original-copy.tasklode-tmp");
+    fs::write(&leftover, "interrupted copy").unwrap();
+    fs::OpenOptions::new()
+        .write(true)
+        .open(&leftover)
+        .unwrap()
+        .set_modified(std::time::UNIX_EPOCH)
+        .unwrap();
 
     for (status, title) in [
         ("todo", "Original - Copy"),
@@ -712,6 +731,7 @@ fn copies_tasks_with_unique_titles_and_preserves_markdown_bytes() {
             )
         );
     }
+    assert_eq!(fs::read_to_string(leftover).unwrap(), "interrupted copy");
     assert_eq!(fs::read_to_string(source).unwrap(), original);
     assert!(
         config
