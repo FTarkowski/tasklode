@@ -764,11 +764,15 @@ created: 2000-01-01
             .unwrap();
         let code = response.status();
         let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let state = |args: &[&str]| String::from_utf8_lossy(&run(&inner, args)).into_owned();
         assert_eq!(
             code,
             StatusCode::NO_CONTENT,
-            "{}",
-            String::from_utf8_lossy(&body)
+            "{}\nstatus:\n{}\nstaged:\n{}\nversion: {}",
+            String::from_utf8_lossy(&body),
+            state(&["status", "--porcelain", "--untracked-files=all"]),
+            state(&["diff", "--cached", "--name-only"]),
+            state(&["version"]),
         );
         assert_ne!(run(&inner, &["rev-parse", "HEAD"]), inner_head);
         assert_eq!(
