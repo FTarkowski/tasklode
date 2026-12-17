@@ -3,7 +3,8 @@ import type { KeyboardEvent, ReactNode } from 'react'
 import { nextMarkIndex } from './markPicker.ts'
 import { ChevronDownIcon } from './icons.tsx'
 
-export default function MarkPicker({ label, value, options, onChange }: {
+export default function MarkPicker({ triggerId, label, value, options, onChange }: {
+  triggerId: string
   label: string
   value: string
   options: { value: string; label: string; mark: ReactNode }[]
@@ -46,7 +47,7 @@ export default function MarkPicker({ label, value, options, onChange }: {
 
   return (
     <>
-      <button ref={trigger} className="assignee-trigger" type="button" popoverTarget={id}
+      <button id={triggerId} ref={trigger} className="assignee-trigger" type="button" popoverTarget={id}
         aria-label={label} aria-describedby={`${id}-value`} aria-haspopup="listbox" aria-controls={id} aria-expanded={open}
         onKeyDown={(event) => {
           if (open || (event.key !== 'ArrowDown' && event.key !== 'ArrowUp')) return

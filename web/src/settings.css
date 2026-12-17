@@ -209,6 +209,7 @@
   align-items: baseline;
   gap: 6px;
   overflow-wrap: anywhere;
+  justify-self: start;
 }
 
 .member-import-list small {

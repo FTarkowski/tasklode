@@ -1,3 +1,4 @@
+import Field from './Field.tsx'
 import { boardSortFields, parseBoardSort } from './boardSort.ts'
 import type { BoardSort, BoardSortField } from './boardSort.ts'
 import { t } from './i18n/index.ts'
@@ -18,9 +19,8 @@ export default function BoardSortSelect({ value, inherit, disabled, onChange }: 
   onChange: (value: BoardSort | null) => void
 }) {
   return (
-    <label className={inherit ? 'editor-field' : 'view-sort'}>
-      {t('board.sort.label')}
-      <select value={value ?? ''} disabled={disabled} data-initial-focus={inherit || undefined}
+    <Field className={inherit ? 'editor-field' : 'view-sort'} label={t('board.sort.label')}>
+      {(controlId) => <select id={controlId} value={value ?? ''} disabled={disabled} data-initial-focus={inherit || undefined}
         onChange={(event) => onChange(parseBoardSort(event.currentTarget.value))}>
         {inherit && <option value="">{t('board.sort.sameAsView')}</option>}
         <option value="manual">{t('board.sort.manual')}</option>
@@ -29,7 +29,7 @@ export default function BoardSortSelect({ value, inherit, disabled, onChange }: 
             {t(sort === field ? 'board.sort.ascending' : 'board.sort.descending', { field: labels[field] })}
           </option>
         )))}
-      </select>
-    </label>
+      </select>}
+    </Field>
   )
 }

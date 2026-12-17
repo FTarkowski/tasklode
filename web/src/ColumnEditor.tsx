@@ -1,4 +1,5 @@
 import { useId, useState } from 'react'
+import Field from './Field.tsx'
 import { createStatus, statusColors, updateStatus } from './api.ts'
 import type { BoardColumn, StatusPatch } from './api.ts'
 import EditorDialog from './EditorDialog.tsx'
@@ -118,32 +119,29 @@ export default function ColumnEditor({
       onSubmit={save}
       onClose={onClose}
     >
-      <label className="editor-field">
-        {t('column.name')}
-        <input data-initial-focus required value={name} onChange={(event) => setName(event.target.value)} />
-      </label>
+      <Field label={t('column.name')}>
+        {(controlId) => <input id={controlId} data-initial-focus required value={name} onChange={(event) => setName(event.target.value)} />}
+      </Field>
       {!column && (
-        <label className="editor-field">
-          {t('column.id')}
-          <input
+        <Field label={t('column.id')}>
+          {(controlId) => <input
+            id={controlId}
             required
             spellCheck={false}
             pattern="[a-z0-9][a-z0-9\-]*"
             title={t('column.idHint')}
             value={customId ?? slug(name)}
             onChange={(event) => setCustomId(event.target.value)}
-          />
-        </label>
+          />}
+        </Field>
       )}
       <ColorOptions color={color} onChange={setColor} />
-      <label className="editor-field">
-        {t('column.limit')}
-        <input name="limit" type="number" min={1} step={1} placeholder={t('column.noLimit')} defaultValue={column?.limit ?? ''} />
-      </label>
-      <label className="editor-field">
-        {t('field.description')}
-        <textarea name="description" rows={3} defaultValue={column?.description ?? ''} />
-      </label>
+      <Field label={t('column.limit')}>
+        {(controlId) => <input id={controlId} name="limit" type="number" min={1} step={1} placeholder={t('column.noLimit')} defaultValue={column?.limit ?? ''} />}
+      </Field>
+      <Field label={t('field.description')}>
+        {(controlId) => <textarea id={controlId} name="description" rows={3} defaultValue={column?.description ?? ''} />}
+      </Field>
     </EditorDialog>
   )
 }

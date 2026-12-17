@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import Field from './Field.tsx'
 import { changeBoard, getBoardSettings, RequestError } from './api.ts'
 import type { BoardSettingsData } from './api.ts'
 import BoardImportDialog from './BoardImportDialog.tsx'
@@ -127,18 +128,16 @@ export default function BoardManager({ refresh, disabled, onChanged }: {
         afterSubmitFocus={action.kind === 'rename' || removing ? () => addButton.current : undefined}
         onSubmit={submit} onClose={() => setAction(undefined)}>
         {!removing && !changingFolder && (
-          <label className="editor-field">
-            {t('boardSettings.id')}
-            <input name="id" required spellCheck={false} autoComplete="off" maxLength={60}
+          <Field label={t('boardSettings.id')}>
+            {(controlId) => <input id={controlId} name="id" required spellCheck={false} autoComplete="off" maxLength={60}
               pattern={'[A-Za-z0-9][A-Za-z0-9_\\-]*'} title={t('boardSettings.idFormat')}
-              defaultValue={action.kind === 'rename' ? action.id : undefined} data-initial-focus />
-          </label>
+              defaultValue={action.kind === 'rename' ? action.id : undefined} data-initial-focus />}
+          </Field>
         )}
-        {(adding || changingFolder) && <label className="editor-field">
-          {t('boardSettings.folder')}
-          <input name="path" required spellCheck={false} autoComplete="off"
-            defaultValue={action.kind === 'folder' ? action.path : undefined} data-initial-focus={changingFolder || undefined} />
-        </label>}
+        {(adding || changingFolder) && <Field label={t('boardSettings.folder')}>
+          {(controlId) => <input id={controlId} name="path" required spellCheck={false} autoComplete="off"
+            defaultValue={action.kind === 'folder' ? action.path : undefined} data-initial-focus={changingFolder || undefined} />}
+        </Field>}
       </EditorDialog>}
     </section>
   )

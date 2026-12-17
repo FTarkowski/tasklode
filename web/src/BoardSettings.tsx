@@ -2,6 +2,7 @@ import { useState } from 'react'
 import {
   addPriority, deleteStatus, movePriority, moveStatus, removePriority, renamePriority, updateBoardOverride, updateIdPrefix,
 } from './api.ts'
+import Field from './Field.tsx'
 import type { Board, BoardColumn, BoardSettingsGroup } from './api.ts'
 import AgentQueueSettings from './AgentQueueSettings.tsx'
 import AreaManager from './AreaManager.tsx'
@@ -57,9 +58,8 @@ export default function BoardSettings({ board, disabled, onSaved }: {
       <section className="settings-group">
         <h3>{t('settings.boardOverrides')}</h3>
         {groups.map(({ id, label, keys }) => (
-          <label className="settings-option" key={id}>
-            {t(label)}
-            <select disabled={sharedDisabled}
+          <Field className="settings-option" key={id} label={t(label)}>
+            {(controlId) => <select id={controlId} disabled={sharedDisabled}
               value={keys.some((key) => board.overrides.includes(key)) ? 'custom' : 'defaults'}
               onChange={(event) => {
                 const customize = event.currentTarget.value === 'custom'
@@ -67,8 +67,8 @@ export default function BoardSettings({ board, disabled, onSaved }: {
               }}>
               <option value="defaults">{t('settings.useRepositoryDefaults')}</option>
               <option value="custom">{t('settings.customizeBoard')}</option>
-            </select>
-          </label>
+            </select>}
+          </Field>
         ))}
       </section>
       <section className="settings-group">
@@ -161,11 +161,10 @@ export default function BoardSettings({ board, disabled, onSaved }: {
               await updateIdPrefix(String(data.get('prefix')))
               onSaved()
             }}>
-            <label className="editor-field">
-              {t('settings.idPrefix')}
-              <input name="prefix" required spellCheck={false} pattern="[A-Z][A-Z0-9]{0,9}" maxLength={10}
-                title={t('settings.prefixFormat')} defaultValue={board.id_prefix} />
-            </label>
+            <Field label={t('settings.idPrefix')}>
+              {(controlId) => <input id={controlId} name="prefix" required spellCheck={false} pattern="[A-Z][A-Z0-9]{0,9}" maxLength={10}
+                title={t('settings.prefixFormat')} defaultValue={board.id_prefix} />}
+            </Field>
           </SettingsForm>
         )}
       </section>
@@ -196,22 +195,20 @@ function PriorityEditor({ action, board, disabled, onClose, onSaved }: {
         onSaved()
       }}>
       {!removing && <>
-        <label className="editor-field">
-          {t('column.name')}
-          <input required name="name" maxLength={60} defaultValue={name} />
-        </label>
+        <Field label={t('column.name')}>
+          {(controlId) => <input id={controlId} required name="name" maxLength={60} defaultValue={name} />}
+        </Field>
         <ColorOptions color={color === undefined ? savedColor : color} onChange={setColor} defaultLabel={t('settings.defaultColor')} />
-        <label className="settings-option">
-          {t('settings.priorityAnimation')}
-          <select value={animation == null ? 'default' : String(animation)} onChange={(event) => {
+        <Field className="settings-option" label={t('settings.priorityAnimation')}>
+          {(controlId) => <select id={controlId} value={animation == null ? 'default' : String(animation)} onChange={(event) => {
             const value = event.target.value
             setAnimate(value === 'default' ? null : value === 'true')
           }}>
             <option value="default">{t('settings.defaultAnimation')}</option>
             <option value="true">{t('settings.animationOn')}</option>
             <option value="false">{t('settings.animationOff')}</option>
-          </select>
-        </label>
+          </select>}
+        </Field>
       </>}
     </SettingsForm>
   )

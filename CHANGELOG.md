@@ -11,6 +11,7 @@ All notable changes to this project are documented here. The format follows [Kee
 ### Fixed
 
 - Keep personal board preferences when a board ID is renamed.
+- Keep form controls closed when clicking empty space in settings, task editors, and dialogs.
 
 ## [0.0.13] — Git panel per repository, smarter filter, friendlier CLI
 

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import Field from './Field.tsx'
 import { addArea, changeArea } from './api.ts'
 import SettingsForm from './SettingsForm.tsx'
 import ActionMenu from './ActionMenu.tsx'
@@ -49,10 +50,9 @@ export default function AreaManager({ board, areas, disabled, onSaved }: {
             else await addArea(board, replacement)
             onSaved()
           }}>
-          {!deleting && <label className="editor-field">
-            {t('area.name')}
-            <input name="name" required maxLength={60} defaultValue={name} />
-          </label>}
+          {!deleting && <Field label={t('area.name')}>
+            {(controlId) => <input id={controlId} name="name" required maxLength={60} defaultValue={name} />}
+          </Field>}
         </SettingsForm>
       )}
     </section>

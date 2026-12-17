@@ -268,13 +268,14 @@ h1, h2, h3 {
   grid-template-columns: minmax(0, 1fr) repeat(2, 26px);
   align-items: center;
   gap: 2px;
+  min-block-size: 26px;
 }
 
 .view-field label {
   display: flex;
   align-items: center;
   gap: 6px;
-  min-block-size: 26px;
+  justify-self: start;
 }
 
 .view-field .view-field-move {
@@ -307,6 +308,7 @@ h1, h2, h3 {
   display: flex;
   align-items: center;
   gap: 6px;
+  justify-self: start;
 }
 
 .view-column-width {
@@ -436,7 +438,7 @@ h1, h2, h3 {
   margin-block-start: 10px;
 }
 
-.git-commit-form label { grid-column: 1 / -1; }
+.git-commit-form label { grid-column: 1 / -1; justify-self: start; }
 
 .git-commit-form button { grid-column: 2; }
 
@@ -1441,6 +1443,10 @@ button.danger-action {
   gap: 4px;
 }
 
+.field-label, .editor-content > label {
+  justify-self: start;
+}
+
 .editor-field, .column-editor fieldset, .editor-error, .editor-description {
   font-size: 12px;
 }
@@ -1483,6 +1489,7 @@ button.danger-action {
   align-items: center;
   gap: 4px;
   min-block-size: 22px;
+  justify-self: start;
 }
 
 .assignee-options input {

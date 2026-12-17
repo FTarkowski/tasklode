@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
+import Field from './Field.tsx'
 import { addPerson, changePerson, getPeople, removePerson } from './api.ts'
 import type { BoardUser, PersonUsage } from './api.ts'
 import ActionMenu from './ActionMenu.tsx'
@@ -29,27 +30,22 @@ export function MemberForm({ person, disabled, onClose, onSaved }: {
         else await addPerson({ id, name, email, kind, github, gitlab })
         onSaved(id)
       }}>
-      {!person && <label className="editor-field">
-        {t('people.id')}
-        <input name="id" required maxLength={61} placeholder={t('people.idHint')} />
-      </label>}
-      <label className="editor-field">
-        {t('people.name')}
-        <input name="name" maxLength={60} defaultValue={person?.name ?? ''} />
-      </label>
-      <label className="editor-field">
-        {t('people.emailOptional')}
-        <input name="email" type="email" maxLength={254} defaultValue={person?.email ?? ''} aria-describedby={emailHelp} />
-      </label>
+      {!person && <Field label={t('people.id')}>
+        {(controlId) => <input id={controlId} name="id" required maxLength={61} placeholder={t('people.idHint')} />}
+      </Field>}
+      <Field label={t('people.name')}>
+        {(controlId) => <input id={controlId} name="name" maxLength={60} defaultValue={person?.name ?? ''} />}
+      </Field>
+      <Field label={t('people.emailOptional')}>
+        {(controlId) => <input id={controlId} name="email" type="email" maxLength={254} defaultValue={person?.email ?? ''} aria-describedby={emailHelp} />}
+      </Field>
       <p className="settings-meta" id={emailHelp}>{t('people.emailPrivacy')}</p>
-      <label className="editor-field">
-        {t('people.githubOptional')}
-        <input name="github" autoCapitalize="none" spellCheck={false} maxLength={39} defaultValue={person?.github ?? ''} />
-      </label>
-      <label className="editor-field">
-        {t('people.gitlabOptional')}
-        <input name="gitlab" autoCapitalize="none" spellCheck={false} maxLength={255} defaultValue={person?.gitlab ?? ''} />
-      </label>
+      <Field label={t('people.githubOptional')}>
+        {(controlId) => <input id={controlId} name="github" autoCapitalize="none" spellCheck={false} maxLength={39} defaultValue={person?.github ?? ''} />}
+      </Field>
+      <Field label={t('people.gitlabOptional')}>
+        {(controlId) => <input id={controlId} name="gitlab" autoCapitalize="none" spellCheck={false} maxLength={255} defaultValue={person?.gitlab ?? ''} />}
+      </Field>
       <fieldset className="member-kind-picker">
         <legend>{t('people.kind')}</legend>
         {(['human', 'agent'] as const).map((kind) => (
@@ -117,11 +113,11 @@ export default function PeopleManager({ disabled, refresh, showAvatars, memberLi
   return (
     <>
       <div className="settings-tools">
-        <label className="filter-bar">
+        <div className="filter-bar">
           <SearchIcon />
           <input type="search" aria-label={t('people.search')} placeholder={t('people.search')}
             value={search} onChange={(event) => setSearch(event.target.value)} />
-        </label>
+        </div>
         <select aria-label={t('people.kind')} value={kind} onChange={(event) => setKind(event.target.value)}>
           <option value="all">{t('people.all')}</option>
           <option value="human">{t('people.humans')}</option>
@@ -206,10 +202,9 @@ export default function PeopleManager({ disabled, refresh, showAvatars, memberLi
                 saved(person.id, id)
               }
             }}>
-            {rename && <label className="editor-field">
-              {t('people.id')}
-              <input name="id" required maxLength={61} defaultValue={person.id} />
-            </label>}
+            {rename && <Field label={t('people.id')}>
+              {(controlId) => <input id={controlId} name="id" required maxLength={61} defaultValue={person.id} />}
+            </Field>}
           </SettingsForm>
         )}
         {(action?.kind === 'add' || action?.kind === 'edit') && (

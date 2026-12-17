@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
+import Field from './Field.tsx'
 import { createTask } from './api.ts'
 import type { Board, BoardColumn } from './api.ts'
 import AssigneePicker from './AssigneePicker.tsx'
@@ -16,6 +17,8 @@ export default function TaskEditor({
   onClose: () => void
 }) {
   const [priority, setPriority] = useState('')
+  const fieldsId = useId()
+  const areas = board.areas
 
   async function save(data: FormData) {
     const title = String(data.get('title')).trim()
@@ -48,45 +51,40 @@ export default function TaskEditor({
       onSubmit={save}
       onClose={onClose}
     >
-      <label className="editor-field">
-        {t('field.title')}
-        <input data-initial-focus name="title" required />
-      </label>
-      {!!board.areas?.length && (
-        <label className="editor-field">
-          {t('field.area')}
-          <select name="area" defaultValue="">
+      <Field label={t('field.title')}>
+        {(controlId) => <input id={controlId} data-initial-focus name="title" required />}
+      </Field>
+      {!!areas?.length && (
+        <Field label={t('field.area')}>
+          {(controlId) => <select id={controlId} name="area" defaultValue="">
             <option value="">{t('common.none')}</option>
-            {board.areas.map((area) => <option key={area} value={area}>{area}</option>)}
-          </select>
-        </label>
+            {areas.map((area) => <option key={area} value={area}>{area}</option>)}
+          </select>}
+        </Field>
       )}
       {board.priorities.length > 0 && (
         <fieldset>
-          <legend>{t('field.priority')}</legend>
-          <PriorityPicker priorities={board.priorities} value={priority} onChange={setPriority} />
+          <legend><label htmlFor={`${fieldsId}-priority`}>{t('field.priority')}</label></legend>
+          <PriorityPicker triggerId={`${fieldsId}-priority`} priorities={board.priorities} value={priority} onChange={setPriority} />
         </fieldset>
       )}
       <fieldset>
-        <legend>{t('field.assignees')}</legend>
-        <AssigneePicker>
+        <legend><label htmlFor={`${fieldsId}-assignees`}>{t('field.assignees')}</label></legend>
+        <AssigneePicker triggerId={`${fieldsId}-assignees`}>
           {board.users.map(({ id, name }) => (
             <label key={id}><input type="checkbox" name="assignees" value={id} />{name ? t('people.nameWithId', { name, id }) : id}</label>
           ))}
         </AssigneePicker>
       </fieldset>
-      <label className="editor-field">
-        {t('field.tags')}
-        <input name="tags" placeholder={t('task.tagsHint')} />
-      </label>
-      <label className="editor-field">
-        {t('field.due')}
-        <input name="due" type="date" />
-      </label>
-      <label className="editor-field">
-        {t('field.description')}
-        <textarea name="description" rows={3} />
-      </label>
+      <Field label={t('field.tags')}>
+        {(controlId) => <input id={controlId} name="tags" placeholder={t('task.tagsHint')} />}
+      </Field>
+      <Field label={t('field.due')}>
+        {(controlId) => <input id={controlId} name="due" type="date" />}
+      </Field>
+      <Field label={t('field.description')}>
+        {(controlId) => <textarea id={controlId} name="description" rows={3} />}
+      </Field>
     </EditorDialog>
   )
 }

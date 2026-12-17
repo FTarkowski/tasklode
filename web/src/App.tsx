@@ -690,7 +690,7 @@ export default function App({ repositories, repository }: { repositories?: Repos
       )}
 
       <div className="filter-tools">
-        <label className="filter-bar">
+        <div className="filter-bar">
           <SearchIcon />
           <input
             ref={filterRef}
@@ -707,7 +707,7 @@ export default function App({ repositories, repository }: { repositories?: Repos
               updateQuery('')
             }}
           />
-        </label>
+        </div>
           {hiddenColumns.length > 0 && (
             <ActionMenu
               label={hiddenLabel}
