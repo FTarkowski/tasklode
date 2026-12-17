@@ -762,7 +762,14 @@ created: 2000-01-01
             )
             .await
             .unwrap();
-        assert_eq!(response.status(), StatusCode::NO_CONTENT);
+        let status = response.status();
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        assert_eq!(
+            status,
+            StatusCode::NO_CONTENT,
+            "{}",
+            String::from_utf8_lossy(&body)
+        );
         assert_ne!(run(&inner, &["rev-parse", "HEAD"]), inner_head);
         assert_eq!(
             run(&inner, &["ls-tree", "-r", "--name-only", "HEAD"]),
