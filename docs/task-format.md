@@ -289,6 +289,7 @@ Commit `.tasklode/preferences/` with the rest of the board. The filename uses th
 
 ```yaml
 theme: tasklode           # tasklode | github
+style: outlined           # outlined | elevated
 mode: system              # system | dark | light
 language: en
 reduce_motion: false

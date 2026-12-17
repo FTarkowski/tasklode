@@ -111,6 +111,12 @@ export function AppearanceSettings({ prefs, disabled, onChange }: {
           <option value="github">{t('theme.github')}</option>
         </select>}
       </Field>
+      <Field className="settings-option" label={t('theme.style')}>
+        {(controlId) => <select id={controlId} value={prefs.style ?? 'outlined'} onChange={(event) => onChange({ style: event.target.value === 'elevated' ? 'elevated' : 'outlined' })}>
+          <option value="outlined">{t('theme.outlined')}</option>
+          <option value="elevated">{t('theme.elevated')}</option>
+        </select>}
+      </Field>
       <Field className="settings-option" label={t('theme.colorMode')}>
         {(controlId) => <select id={controlId} value={prefs.mode ?? 'system'} onChange={(event) => {
           const value = event.target.value

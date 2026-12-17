@@ -49,6 +49,8 @@ pub struct Preferences {
     #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "present")]
     pub theme: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "present")]
+    pub style: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "present")]
     pub mode: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "present")]
     pub language: Option<String>,
@@ -125,6 +127,7 @@ impl Preferences {
         };
         for (key, value, field) in [
             ("theme", self.theme, &mut current.theme),
+            ("style", self.style, &mut current.style),
             ("mode", self.mode, &mut current.mode),
             ("language", self.language, &mut current.language),
             ("date_format", self.date_format, &mut current.date_format),
@@ -293,6 +296,7 @@ impl Preferences {
             }
         };
         allowed("theme", self.theme.as_deref(), &["tasklode", "github"])?;
+        allowed("style", self.style.as_deref(), &["outlined", "elevated"])?;
         allowed("mode", self.mode.as_deref(), &["system", "dark", "light"])?;
         allowed("language", self.language.as_deref(), &["en"])?;
         allowed(
@@ -419,6 +423,7 @@ impl Preferences {
         };
         let prefs = Self {
             theme: string("theme")?,
+            style: string("style")?,
             mode: string("mode")?,
             language: string("language")?,
             reduce_motion: boolean("reduce_motion")?,

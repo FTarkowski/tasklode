@@ -44,7 +44,7 @@ export function saveLocal(key: string, value: string | null) {
 }
 
 function storageKey(key: string) {
-  return repositorySlug && key !== 'tasklode-theme-cache' && key !== 'tasklode-mode-cache'
+  return repositorySlug && !key.endsWith('-cache')
     ? `${key}:repo:${repositorySlug}`
     : key
 }
@@ -124,6 +124,7 @@ function localAppearance(): Preferences {
   return {
     ...readLocalBoardSorts(),
     theme: readLocal('tasklode-theme') === 'github' ? 'github' : 'tasklode',
+    style: readLocal('tasklode-style') === 'elevated' ? 'elevated' : 'outlined',
     mode: mode === 'dark' || mode === 'light' ? mode : 'system',
     language: 'en',
     reduce_motion: readLocal('tasklode-reduce-motion') === 'true',
@@ -233,10 +234,12 @@ export function usePreferences(refresh: number, fingerprint: string | undefined,
     const root = document.documentElement
     root.dataset.theme = prefs.theme ?? 'tasklode'
     root.dataset.mode = prefs.mode ?? 'system'
+    root.dataset.style = prefs.style ?? 'outlined'
     root.toggleAttribute('data-reduce-motion', prefs.reduce_motion === true)
     saveLocal('tasklode-theme-cache', root.dataset.theme)
     saveLocal('tasklode-mode-cache', root.dataset.mode)
-  }, [ready, prefs.theme, prefs.mode, prefs.reduce_motion])
+    saveLocal('tasklode-style-cache', root.dataset.style)
+  }, [ready, prefs.theme, prefs.mode, prefs.style, prefs.reduce_motion])
 
   useEffect(() => {
     const pending = queues.current

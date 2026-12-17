@@ -6,6 +6,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 
+- Choose an Elevated interface style with soft shadows, rounded surfaces and pill buttons, combinable with every theme and color mode.
 - Archive tasks automatically a chosen number of days after they enter a column, including days when Tasklode was not running.
 - Set `TASKLODE_BOARD` to keep CLI task lookups and creation on the working board, with an explicit `--board` override.
 

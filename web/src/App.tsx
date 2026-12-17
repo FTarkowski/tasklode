@@ -404,6 +404,7 @@ export default function App({ repositories: initialRepositories, repository }: {
     profile.change(patch)
     if (personal) return
     if (patch.theme) saveLocal('tasklode-theme', patch.theme)
+    if (patch.style) saveLocal('tasklode-style', patch.style)
     if (patch.mode) saveLocal('tasklode-mode', patch.mode)
     if (patch.language) saveLocal('tasklode-language', patch.language)
     if (patch.reduce_motion !== undefined) saveLocal('tasklode-reduce-motion', String(patch.reduce_motion))

@@ -384,6 +384,7 @@ export type ActivityDisplay = 'highlight_and_label' | 'label' | 'off'
 
 export interface Preferences {
   theme?: 'tasklode' | 'github'
+  style?: 'outlined' | 'elevated'
   mode?: 'system' | 'dark' | 'light'
   language?: 'en'
   reduce_motion?: boolean

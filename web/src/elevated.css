@@ -1,0 +1,77 @@
+/* Elevated style: surfaces separated by background and soft shadow instead of outlines.
+   Rules sit in :where() so state rules (hover, selection, link arrows) still win. */
+
+:where(:root[data-style='elevated']) {
+  --elevation-1: 0 1px 2px light-dark(rgb(16 16 24 / 6%), rgb(0 0 0 / 40%)),
+    0 1px 3px light-dark(rgb(16 16 24 / 8%), rgb(0 0 0 / 30%)),
+    0 0 0 1px light-dark(transparent, rgb(255 255 255 / 5%));
+  --elevation-2: 0 4px 12px light-dark(rgb(16 16 24 / 10%), rgb(0 0 0 / 45%)),
+    0 1px 3px light-dark(rgb(16 16 24 / 8%), rgb(0 0 0 / 35%)),
+    0 0 0 1px light-dark(transparent, rgb(255 255 255 / 7%));
+  --button-fill: color-mix(in srgb, var(--text) 6%, transparent);
+}
+
+:where(:root[data-style='elevated']) .column {
+  border-color: transparent;
+  border-radius: 12px;
+}
+
+:where(:root[data-style='elevated']) .card {
+  border-color: transparent;
+  border-radius: 8px;
+  box-shadow: var(--elevation-1);
+}
+
+:where(:root[data-style='elevated']) :is(.table-scroll, .settings-form, .card-handoff, .card-panel-conflict) {
+  border-color: transparent;
+  border-radius: 10px;
+  box-shadow: var(--elevation-1);
+}
+
+:where(:root[data-style='elevated']) :is(.view-options, .filter-help-popover, .git-popover, .git-tooltip, .action-menu, .assignee-picker, .move-toast, .notice, .problems) {
+  border-color: transparent;
+  box-shadow: var(--elevation-2);
+}
+
+/* Phones keep full-screen dialogs and bottom sheets square. */
+@media (width > 600px) and (height > 480px) {
+  :where(:root[data-style='elevated']) :is(.view-options, .filter-help-popover, .git-popover, .git-tooltip, .action-menu, .assignee-picker, .move-toast, .notice, .problems) {
+    border-radius: 10px;
+  }
+
+  :where(:root[data-style='elevated']) :is(.card-panel, .settings-window) {
+    border-color: transparent;
+    border-radius: 14px;
+  }
+}
+
+/* Buttons become filled pills; inputs keep their outline so fields stay recognizable. */
+:where(:root[data-style='elevated']) button {
+  border-color: transparent;
+  border-radius: 999px;
+  background: var(--button-fill);
+}
+
+:where(:root[data-style='elevated']) :is(.task-table, .settings-nav) button {
+  background: transparent;
+}
+
+:where(:root[data-style='elevated']) .view-tabs button {
+  border-block-end-color: transparent;
+  border-radius: 999px;
+  background: transparent;
+}
+
+:where(:root[data-style='elevated']) .view-tabs button[aria-selected='true'] {
+  --tab-underline: transparent;
+
+  background: var(--button-fill);
+}
+
+:where(:root[data-style='elevated']) :is(select, .filter-bar, .card-tags li, .card-handoff-badge) {
+  border-radius: 999px;
+}
+
+:where(:root[data-style='elevated']) :is(.editor-field :is(input, textarea, select), .card-panel :is(input:not([type='checkbox']), textarea), .git-commit-form input) {
+  border-radius: 8px;
+}
