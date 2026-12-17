@@ -12,6 +12,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Fixed
 
+- Show how to remove unavailable repositories in the web board and CLI, and explain how to clear the list after uninstalling the background service.
+
 - Find task IDs on any configured board in the CLI and report duplicate IDs before editing.
 
 - Show and commit board changes in the correct Git repository, including nested repositories, while keeping setup undo manifests local.

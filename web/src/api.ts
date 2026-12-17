@@ -21,6 +21,7 @@ export interface RepositoryOption {
   slug: string
   name: string
   warning?: string
+  path?: string
 }
 
 export interface RepositoryList {

@@ -80,7 +80,7 @@ The [personal display and interaction preferences](task-format.md#8-preferencesi
 | `service remove [PATH]` | Remove a repository from the list. Omit the path to discover it from the current directory. |
 | `service list` | Show repository paths and their direct addresses on the default port. |
 | `service install` | Register and start the current user's login service. Also register the current repository when it has a Tasklode config. |
-| `service uninstall` | Stop and unregister the login service. Keep the repository list. |
+| `service uninstall` | Stop and unregister the login service. Keep the repository list. To clear it, run `tasklode service list` and remove each entry with `tasklode service remove PATH`. |
 | `service status` | Show login registration, whether the multi-repository server responds on port 4280, the log path, and the repository list. |
 
 For `new` and `edit`, pass `--body TEXT` for inline Markdown or `--body-file PATH` for a UTF-8 file. Use `--body-file -` to read stdin. An empty `--body ''` clears the body on edit.
@@ -138,7 +138,7 @@ Run `tasklode setup --undo` from the same directory or pass the same `--root`. U
 
 When the multi-repository server is already on port 4280, single-repository startup picks a free port by default. An explicit `--port` still uses the given value.
 
-The user-level list is stored in `$XDG_CONFIG_HOME/tasklode/repos.json` on Linux (defaults to `~/.config/tasklode/repos.json`), `~/Library/Application Support/tasklode/repos.json` on macOS, or `%APPDATA%\tasklode\repos.json` on Windows. Add and remove repositories while the server is running. Reload an open page to refresh the switcher. Each board uses the configuration and Git working copy of its repository. Repositories with a missing folder or missing `.tasklode/config.yml` are skipped. The repository picker and `tasklode service status` show a warning. Remove a stale entry with `tasklode service remove PATH`.
+The user-level list is stored in `$XDG_CONFIG_HOME/tasklode/repos.json` on Linux (defaults to `~/.config/tasklode/repos.json`), `~/Library/Application Support/tasklode/repos.json` on macOS, or `%APPDATA%\tasklode\repos.json` on Windows. Add and remove repositories while the server is running. Reload an open page to refresh the switcher. Each board uses the configuration and Git working copy of its repository. Repositories with a missing folder or missing `.tasklode/config.yml` are skipped. The repository picker, `tasklode service status`, and `tasklode status` show a warning. A restored repository is available again on reload without restarting the service. Remove a stale entry with `tasklode service remove PATH` using the path shown by `tasklode service list`.
 
 At `http://tasklode.localhost:4280/`, choose a repository in the header. The browser remembers the choice. A registered repository also opens directly at `http://<slug>.tasklode.localhost:4280/`. Slugs come from folder names, with numeric suffixes for collisions. Removed addresses stay unassigned to keep old links from opening the wrong repository. Run `tasklode service list` for the assigned addresses.
 

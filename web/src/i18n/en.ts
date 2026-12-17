@@ -27,6 +27,7 @@ export const en = {
   'app.projectTitle': '{project} — Tasklode',
   'app.repositoryMissing': 'This repository is no longer registered.',
   'app.repositoryUnavailable': '{name} — {warning}',
+  'app.removeRepositoryHint': 'To remove the entry, run tasklode service remove PATH with the registered path.',
   'app.repositoryOption': '{name} ({slug})',
   'app.switchRepository': 'Switch repository',
   'app.unexpectedError': 'An unexpected error occurred.',

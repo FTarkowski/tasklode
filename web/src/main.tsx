@@ -39,9 +39,12 @@ async function start() {
       ? location.origin.replace(location.hostname, 'tasklode.localhost')
       : '/'
     root.render(<div className="notice error" role="alert">
-      {unavailable.length ? unavailable.map(({ slug, name, warning }) =>
-        <p key={slug}>{t('app.repositoryUnavailable', { name, warning: warning ?? '' })}</p>
-      ) : <p>{t('app.repositoryMissing')}</p>}
+      {unavailable.length ? <>
+        {unavailable.map(({ slug, name, path, warning }) =>
+          <p key={slug}>{t('app.repositoryUnavailable', { name: path ?? name, warning: warning ?? '' })}</p>
+        )}
+        <p>{t('app.removeRepositoryHint')}</p>
+      </> : <p>{t('app.repositoryMissing')}</p>}
       {(catalog.pinned || explicit !== null) && <a href={hub}>{t('app.openRepositories')}</a>}
     </div>)
     return

@@ -1070,6 +1070,14 @@ mod tests {
                 .contains("Waiting")
         );
         std::fs::remove_file(first.join(".tasklode/config.yml")).unwrap();
+        let response = send(read("/api/about", "tasklode.localhost:4280", None))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let about: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        let second_path = second.canonicalize().unwrap();
+        assert_eq!(about["path"], serde_json::json!(second_path));
         std::fs::remove_dir_all(&second).unwrap();
         let response = send(read("/api/repositories", "tasklode.localhost:4280", None))
             .await
@@ -1106,6 +1114,7 @@ mod tests {
         let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
         let pinned: serde_json::Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(pinned["repos"][0], catalog["repos"][1]);
+        assert_eq!(pinned["repos"][0]["path"], serde_json::json!(second_path));
         std::fs::write(first.join(".tasklode/config.yml"), before).unwrap();
         assert_eq!(
             send(read("/api/boards", "tasklode.localhost:4280", None))
@@ -1113,6 +1122,15 @@ mod tests {
                 .unwrap()
                 .status(),
             StatusCode::OK
+        );
+        let response = send(read("/api/repositories", "tasklode.localhost:4280", None))
+            .await
+            .unwrap();
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let restored: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(
+            restored["repos"][0],
+            serde_json::json!({"slug": "first", "name": "first"})
         );
         repositories::remove(&list, &second).unwrap();
         assert_eq!(

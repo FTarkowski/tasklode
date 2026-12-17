@@ -13,6 +13,7 @@ use tasklode_core::repositories;
 use crate::output::{emit, single_line};
 
 pub const DEFAULT_PORT: u16 = 4280;
+pub const REMOVE_REPOSITORY_HINT: &str = "Remove it with `tasklode service remove PATH`.";
 
 #[derive(clap::Subcommand)]
 pub enum Service {
@@ -139,7 +140,9 @@ pub fn run(
         }
         Service::Uninstall => {
             platform::uninstall()?;
-            emit("Login service removed.")?;
+            emit(
+                "Login service removed. The repository list was kept. Run `tasklode service list` and `tasklode service remove PATH` for each entry to clear it.",
+            )?;
         }
         Service::Status | Service::List => {
             let status = matches!(action, Service::Status);
@@ -192,7 +195,7 @@ pub fn run(
                     repo.path.display()
                 )))?;
                 if status && let Some(warning) = repo.warning() {
-                    emit(format!("  Warning: {warning}"))?;
+                    emit(format!("  Warning: {warning}. {REMOVE_REPOSITORY_HINT}"))?;
                 }
             }
         }

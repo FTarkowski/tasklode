@@ -144,7 +144,10 @@ fn service_commands_use_the_user_list_without_a_terminal() {
         status["warnings"][0]["message"],
         ".tasklode/config.yml is missing or inaccessible"
     );
-    assert!(success(command(&["service", "status"]).output().unwrap()).contains("Warning:"));
+    let stdout = success(command(&["service", "status"]).output().unwrap());
+    assert!(stdout.contains("Warning:"));
+    assert!(stdout.contains("tasklode service remove PATH"));
+    fs::remove_dir_all(&repo.0).unwrap();
     success(command(&["service", "remove", root]).output().unwrap());
     assert_eq!(list(), json!([]));
 }
@@ -170,7 +173,29 @@ fn service_install_warns_when_no_repository_is_added() {
     assert!(warning.contains("No repository was added"));
     assert!(warning.contains("cd your-repo && tasklode service install"));
     assert!(warning.contains("tasklode service add PATH"));
-    assert!(!temp.0.join("tasklode/repos.json").exists());
+    let registry = temp.0.join("tasklode/repos.json");
+    assert!(!registry.exists());
+
+    let repo = Repo::demo();
+    success(
+        temp.command(&["service", "add"])
+            .arg(&repo.0)
+            .env("XDG_CONFIG_HOME", &temp.0)
+            .output()
+            .unwrap(),
+    );
+    let contents = fs::read(&registry).unwrap();
+    let uninstall = success(
+        temp.command(&["service", "uninstall"])
+            .env("XDG_CONFIG_HOME", &temp.0)
+            .env("PATH", &temp.0)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap(),
+    );
+    assert!(uninstall.contains("The repository list was kept"));
+    assert!(uninstall.contains("tasklode service remove PATH"));
+    assert_eq!(fs::read(registry).unwrap(), contents);
 }
 
 #[test]
@@ -3414,6 +3439,7 @@ fn status_shows_board_counts_and_registered_addresses() {
     );
     assert!(stdout.contains(concat!("Tasklode ", env!("CARGO_PKG_VERSION"))));
     assert!(stdout.contains("Repository folder is missing or inaccessible"));
+    assert!(stdout.contains("tasklode service remove PATH"));
     assert!(stdout.contains("main\t.tasklode/boards/main\t1"));
     assert!(stdout.contains("seeds\t.tasklode/boards/seeds\t0"));
 

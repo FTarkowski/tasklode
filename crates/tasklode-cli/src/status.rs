@@ -90,7 +90,7 @@ pub fn run(root: Option<PathBuf>, json: bool) -> Result<(), WriteError> {
     for repo in &status.repositories {
         let warning = repo
             .warning()
-            .map(|message| format!(" ({message})"))
+            .map(|message| format!(" ({message}. {})", service::REMOVE_REPOSITORY_HINT))
             .unwrap_or_default();
         emit(single_line(&format!(
             "  {}  {}{warning}",

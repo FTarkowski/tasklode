@@ -181,7 +181,7 @@ export default function App({ repositories, repository }: { repositories?: Repos
         } catch (error) {
           if (signal.aborted) return
           if (error instanceof RequestError && error.status === 410) {
-            setSnapshot({ options: [], error: error.message })
+            setSnapshot({ options: [], error: `${error.message}. ${t('app.removeRepositoryHint')}` })
             fingerprint = undefined
           }
           setOffline(true)
