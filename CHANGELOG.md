@@ -12,6 +12,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 - Add familiar CLI help and version forms and suggest corrections for mistyped commands.
 
+### Changed
+
+- Show agents how to write structured Markdown task bodies and fill in fields from known context when creating or migrating tasks.
+
 ### Fixed
 
 - Store board folders with `/` in configuration and setup records, and load older Windows-style board paths on every platform.
