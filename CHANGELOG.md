@@ -14,6 +14,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Changed
 
+- Switch boards without a blank loading state, with a short fade and a browser history entry for each board.
 - Include the board and title in CLI task write confirmations and document how agents should verify task IDs before writing.
 
 - Show the repository folder name by default and let users set a project name in Board settings or from the CLI.

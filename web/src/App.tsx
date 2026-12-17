@@ -253,6 +253,10 @@ export default function App({ repositories: initialRepositories, repository }: {
   const hiddenCount = hiddenColumns.length
   const hiddenLabel = t(hiddenCount === 1 ? 'board.hidden.one' : 'board.hidden.other', { count: hiddenCount })
   const highlightedId = highlighted?.boardId === board?.id ? highlighted?.id : undefined
+  // Keep the previous board on screen while the next one loads, so switching does not flash.
+  const [shown, setShown] = useState<{ key: string; board: NonNullable<typeof board> }>()
+  if (board && (shown?.board !== board || shown.key !== boardContentKey)) setShown({ key: boardContentKey, board })
+  const visible = board ? { key: boardContentKey, board } : boardId !== undefined && !snapshot?.error ? shown : undefined
   const hasHighlightedCard = Boolean(highlightedId && board?.cards.some(({ id }) => highlightedId === id))
 
   useLayoutEffect(() => {
@@ -608,7 +612,8 @@ export default function App({ repositories: initialRepositories, repository }: {
                       const url = withUrlParam(location.href, 'board', id)
                       url.searchParams.delete('view')
                       url.searchParams.delete('sort')
-                      history.replaceState(history.state, '', url)
+                      // A new history entry lets Back return to the previous board.
+                      history.pushState(null, '', url)
                       setLinkedTarget(undefined)
                       setPreferredBoardId(id)
                       setViewParam(null)
@@ -756,18 +761,18 @@ export default function App({ repositories: initialRepositories, repository }: {
 
       {(!snapshot || !canSelectBoard) && !offline && <p className="notice" role="status">{t('board.loadingList')}</p>}
       {snapshot && canSelectBoard && !snapshot.error && boardId === undefined && <p className="notice">{t('board.empty')}</p>}
-      {boardId !== undefined && !board && !snapshot?.error && !offline && <p className="notice" role="status">{t('board.loading')}</p>}
+      {boardId !== undefined && !visible && !snapshot?.error && !offline && <p className="notice" role="status">{t('board.loading')}</p>}
       {snapshot?.error && (
         <p className="notice error" role="alert">{t('board.loadError', { error: snapshot.error })}</p>
       )}
       {boardId !== undefined && (
         <>
-          <div className="view-panel" id={`${viewsId}-board-panel`} role="tabpanel"
+          <div className="view-panel" id={`${viewsId}-board-panel`} role="tabpanel" aria-busy={!board}
             aria-labelledby={`${viewsId}-board-tab`} hidden={view !== 'board'}>
-            {board && view === 'board' && (
+            {visible && view === 'board' && (
               <BoardView
-                key={boardContentKey}
-                board={board}
+                key={visible.key}
+                board={visible.board}
                 locked={locked}
                 dragDisabled={pendingMove !== null}
                 onDragChange={(active) => { dragging.current = active }}
@@ -783,7 +788,7 @@ export default function App({ repositories: initialRepositories, repository }: {
                 onResizeStart={!preferencesDisabled && fitColumns ? () => resizeBoardColumn() : undefined}
                 onResize={preferencesDisabled ? undefined : resizeBoardColumn}
                 onColumnSortChange={preferencesDisabled ? undefined : (column, sort) =>
-                  profile.change({ board_column_sort: { [board.id]: { [column]: sort } } })}
+                  profile.change({ board_column_sort: { [visible.board.id]: { [column]: sort } } })}
                 dateFormat={prefs.date_format}
                 idDisplay={prefs.task_id_display}
                 cardOpen={prefs.card_open}
@@ -795,7 +800,7 @@ export default function App({ repositories: initialRepositories, repository }: {
                 activity={snapshot?.activity}
                 currentUser={profile.identity?.user}
                 onSaved={(createdId) => {
-                  if (createdId) setHighlighted({ boardId: board.id, id: createdId })
+                  if (createdId) setHighlighted({ boardId: visible.board.id, id: createdId })
                 }}
                 onHide={(id) => updateHidden(id, true)}
                 onMove={saveMove}
@@ -804,12 +809,12 @@ export default function App({ repositories: initialRepositories, repository }: {
               />
             )}
           </div>
-          <div className="view-panel" id={`${viewsId}-table-panel`} role="tabpanel"
+          <div className="view-panel" id={`${viewsId}-table-panel`} role="tabpanel" aria-busy={!board}
             aria-labelledby={`${viewsId}-table-tab`} hidden={view !== 'table'}>
-            {board && view === 'table' && (
+            {visible && view === 'table' && (
               <TableView
-                key={boardContentKey}
-                board={board}
+                key={visible.key}
+                board={visible.board}
                 query={query}
                 sort={sort}
                 fields={visibleTableColumns(tableOrder, hiddenFields)}

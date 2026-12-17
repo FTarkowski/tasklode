@@ -140,6 +140,24 @@ h1, h2, h3 {
   block-size: 14px;
 }
 
+.view-panel[aria-busy='true'] {
+  opacity: 0.55;
+  pointer-events: none;
+  transition: opacity var(--motion-duration) ease-out;
+}
+
+/* A newly shown board fades in instead of appearing like a page reload. */
+.view-panel > * {
+  animation: board-in calc(var(--motion-duration) * 1.4) ease-out;
+}
+
+@keyframes board-in {
+  from {
+    opacity: 0;
+    translate: 0 4px;
+  }
+}
+
 .view-panel:not([hidden]) {
   display: flex;
   flex: 1;
