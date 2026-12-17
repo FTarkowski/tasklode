@@ -4,19 +4,19 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.0.14] — Auto-archive, Elevated style, per-board settings
+
 ### Added
 
 - Choose an Elevated interface style with soft shadows, rounded surfaces and pill buttons, combinable with every theme and color mode.
 - Archive tasks automatically a chosen number of days after they enter a column, including days when Tasklode was not running.
 - Set `TASKLODE_BOARD` to keep CLI task lookups and creation on the working board, with an explicit `--board` override.
-
 - Customize areas, columns, priorities, and the agent queue per board, with repository defaults for settings a board inherits.
 
 ### Changed
 
 - Switch boards without a blank loading state, with a short fade and a browser history entry for each board.
 - Include the board and title in CLI task write confirmations and document how agents should verify task IDs before writing.
-
 - Show the repository folder name by default and let users set a project name in Board settings or from the CLI.
 
 ### Fixed
@@ -220,7 +220,8 @@ All notable changes to this project are documented here. The format follows [Kee
 - CLI for people and agents: `list`, `show`, `new`, `move`, `edit`, `note`, `next`, `archive`, `restore`, `validate`, `user`, `priority`, `serve`; `--json`, `--fields`, `--as`.
 - Agent workflow guide and a reusable skill.
 
-[Unreleased]: https://github.com/FTarkowski/tasklode/compare/v0.0.13...HEAD
+[Unreleased]: https://github.com/FTarkowski/tasklode/compare/v0.0.14...HEAD
+[0.0.14]: https://github.com/FTarkowski/tasklode/compare/v0.0.13...v0.0.14
 [0.0.13]: https://github.com/FTarkowski/tasklode/compare/v0.0.12...v0.0.13
 [0.0.12]: https://github.com/FTarkowski/tasklode/compare/v0.0.11...v0.0.12
 [0.0.11]: https://github.com/FTarkowski/tasklode/compare/v0.0.10...v0.0.11
