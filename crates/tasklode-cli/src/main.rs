@@ -343,6 +343,9 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
     }
     if let Command::Config(settings) = command {
         match settings {
+            BoardConfig::Name { name, .. } => {
+                Config::set_project_name(&root, name.as_deref().unwrap_or_default())?;
+            }
             BoardConfig::IdPrefix { prefix } => Config::set_id_prefix(&root, &prefix)?,
             BoardConfig::DoneStatuses { statuses } => {
                 let config = Config::load(&root).map_err(WriteError::File)?;

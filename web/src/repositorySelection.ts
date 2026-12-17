@@ -7,3 +7,7 @@ export function selectRepository(repos: RepositoryOption[], explicit: string | n
   return repos.find(({ slug, warning }) => slug === remembered && !warning)
     ?? repos.find(({ warning }) => !warning)
 }
+
+export function updateRepositoryLabel(repositories: RepositoryOption[], active?: string, name?: string | null) {
+  return repositories.map((repo) => repo.slug === active && name != null ? { ...repo, name } : repo)
+}

@@ -301,6 +301,23 @@ pub(super) async fn move_priority(
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+pub(super) struct ProjectName {
+    name: String,
+}
+
+pub(super) async fn set_project_name(
+    Extension(app): Extension<App>,
+    Json(project): Json<ProjectName>,
+) -> Response {
+    let _guard = app.writer.lock().await;
+    written(
+        Config::set_project_name(&app.root, &project.name),
+        StatusCode::NO_CONTENT,
+    )
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct IdPrefix {
     id_prefix: String,
 }

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import {
-  addPriority, deleteStatus, movePriority, moveStatus, removePriority, renamePriority, updateBoardOverride, updateIdPrefix,
+  addPriority, deleteStatus, movePriority, moveStatus, removePriority, renamePriority, updateBoardOverride, updateIdPrefix, updateProjectName,
 } from './api.ts'
 import Field from './Field.tsx'
 import type { Board, BoardColumn, BoardSettingsGroup } from './api.ts'
@@ -25,6 +25,35 @@ const groups = [
   { id: 'priorities', label: 'settings.priorities', keys: ['priorities'] },
   { id: 'agent_queue', label: 'agentQueue.heading', keys: ['next', 'handoff', 'respect_blocked_by'] },
 ] as const satisfies readonly { id: BoardSettingsGroup; label: string; keys: readonly string[] }[]
+
+export function ProjectNameSettings({ name, folder, disabled, onSaved }: {
+  name: string | null
+  folder: string | null
+  disabled: boolean
+  onSaved: () => void
+}) {
+  const [editing, setEditing] = useState(false)
+  return (
+    <section className="settings-group">
+      <div className="settings-group-header">
+        <h3>{t('settings.projectName')}</h3>
+        <button type="button" disabled={disabled}
+          onClick={() => setEditing(true)}>{t('card.menu.edit')}</button>
+      </div>
+      <p>{name ?? folder}</p>
+      {editing && <SettingsForm title={t('settings.editProjectName')} disabled={disabled}
+        description={t('settings.projectNameHelp')} onClose={() => setEditing(false)}
+        onSubmit={async (data) => {
+          await updateProjectName(String(data.get('name')))
+          onSaved()
+        }}>
+        <Field label={t('settings.projectName')}>
+          {(id) => <input id={id} name="name" defaultValue={name ?? ''} placeholder={folder ?? undefined} />}
+        </Field>
+      </SettingsForm>}
+    </section>
+  )
+}
 
 export default function BoardSettings({ board, disabled, onSaved }: {
   board: Board

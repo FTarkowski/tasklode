@@ -1,7 +1,7 @@
 /// <reference types="node" />
 
 import assert from 'node:assert/strict'
-import type { Board, CreatedTask, GitRepositoryStatus, GitStatus, Preferences, TaskDetails } from './api.ts'
+import type { Board, BoardList, CreatedTask, GitRepositoryStatus, GitStatus, Preferences, TaskDetails } from './api.ts'
 import { createDemoBackend } from './demo/backend.ts'
 import { demoSeed } from './demoSeed.ts'
 
@@ -22,6 +22,11 @@ async function write(path: string, method: string, body: object) {
 
 const git = await read<GitStatus>('/api/git?board=main')
 assert.deepEqual(await read<GitRepositoryStatus[]>('/api/git/repositories'), [{ path: '.', ...git }])
+
+await write('/api/settings/name', 'PATCH', { name: ' North Garden ' })
+assert.equal((await read<BoardList>('/api/boards')).project_name, 'North Garden')
+await write('/api/settings/name', 'PATCH', { name: '' })
+assert.equal((await read<BoardList>('/api/boards')).project_name, 'Showcase')
 
 const initial = await read<Board>(boardPath)
 assert.equal(initial.cards.length, 12)

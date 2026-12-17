@@ -99,6 +99,26 @@ const NAME_MAX: usize = 60;
 const DESCRIPTION_MAX: usize = 500;
 
 impl Config {
+    pub fn set_project_name(root: &Path, name: &str) -> Result<(), WriteError> {
+        let trimmed = name.trim();
+        if trimmed.chars().count() > NAME_MAX
+            || name
+                .chars()
+                .any(|c| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}'))
+        {
+            return Err(WriteError::Invalid(
+                "project name must be one line of up to 60 characters without control characters"
+                    .into(),
+            ));
+        }
+        let path = root.join(".tasklode/config.yml");
+        let text = read_settings(&path)?;
+        let value = (!trimmed.is_empty()).then(|| quote(trimmed));
+        let new = replace_scoped_setting(&path, &text, None, "name", value.as_deref())?;
+        parse_settings(root, &path, &new)?;
+        write_if_unchanged(&path, &text, &new)
+    }
+
     pub fn set_id_prefix(root: &Path, prefix: &str) -> Result<(), WriteError> {
         if !valid_id_prefix(prefix) {
             return Err(WriteError::Invalid(

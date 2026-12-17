@@ -70,6 +70,7 @@ The [personal display and interaction preferences](task-format.md#8-preferencesi
 | `priority rename OLD NEW` | Rename a priority and its assignments on boards using the edited list, including archived tasks. Set `--color COLOR` or `--animate true\|false`. Use `--clear-color` or `--clear-animation` to restore the default for that ID. Use the same name twice to change appearance alone. |
 | `priority move NAME up\|down` | Move a priority one place in the list. |
 | `priority remove NAME` | Remove an unused priority. Pass `--clear` to clear its assignments as well. |
+| `config name NAME` / `config name --clear` | Set the project name or restore the repository folder name. |
 | `config id-prefix PREFIX` | Set the prefix for new task IDs on all boards. Existing IDs and file names stay the same. |
 | `config done-statuses [STATUS...]` | Replace the list of columns skipped by `next`. Supply configured status IDs, for example `tasklode config done-statuses done cancelled`. Pass no IDs to clear the list. |
 | `renumber [--dry-run]` | Repair duplicate IDs across all boards, including archived tasks. Use `--dry-run` to preview and `--json` for an array of changes with `old_id`, `new_id`, `old_path` and `new_path`. |
@@ -237,7 +238,7 @@ Command errors are printed as one line on stderr beginning with `error: `. Impor
 | `user import --from-git` | `{ "imported": [id, ...] }`. With `--dry-run`, an array of proposed members with `noreply` and `keep_email` flags. |
 | `priority list` | Array of `{ "name": string, "color": string or null, "animate": boolean or null }` objects. Null means the priority uses its default for that field. |
 | `priority add\|rename\|move\|remove` | No output on success |
-| `config id-prefix\|done-statuses` | No output on success |
+| `config name\|id-prefix\|done-statuses` | No output on success |
 | `validate` | `{ "ok": boolean, "tasks": number, "problems": [{ "path": string, "error": string, "warning"?: boolean }] }` |
 | `self-update` | `{ "current": string, "release": string, "update_available": boolean, "updated": boolean, "release_notes": string }` |
 | `status` | `{ "version": string, "service": { "installed": boolean, "running": boolean, "port": number, "url": string, "repositories": [{ "slug": string, "path": string, "url": string, "warning": string or null }] }, "repository": { "root": string, "url": string or null, "boards": [{ "id": string, "folder": string, "open_task_count": number }] } or null }` |

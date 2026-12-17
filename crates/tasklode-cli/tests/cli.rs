@@ -92,6 +92,28 @@ fn ids(cards: &Value) -> Vec<&str> {
 }
 
 #[test]
+fn config_name_sets_and_clears_only_the_project_name() {
+    let repo = Repo::demo();
+    let path = repo.0.join(".tasklode/config.yml");
+    let before = fs::read_to_string(&path).unwrap();
+    assert_eq!(repo.text(&["config", "name", "  North Garden  "]), "");
+    assert_eq!(
+        Config::load(&repo.0).unwrap().name.as_deref(),
+        Some("North Garden")
+    );
+    for args in [
+        vec!["config", "name"],
+        vec!["config", "name", "Other", "--clear"],
+        vec!["config", "name", "North\nGarden"],
+    ] {
+        assert!(!repo.run(&args).status.success());
+    }
+    assert_eq!(repo.text(&["config", "name", "--clear"]), "");
+    assert_eq!(Config::load(&repo.0).unwrap().name, None);
+    assert_eq!(fs::read_to_string(path).unwrap(), before);
+}
+
+#[test]
 fn service_commands_use_the_user_list_without_a_terminal() {
     let temp = Repo::empty();
     let repo = Repo::demo();

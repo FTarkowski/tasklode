@@ -1,13 +1,13 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { getBoard, getBoards, getChanges, moveCard, RequestError, takeLocalCardChanges, taskActor, writeActivity } from './api.ts'
-import type { Board, BoardSummary, CardMove, LinkTask, Preferences, Renumbered, RepositoryOption } from './api.ts'
+import type { Board, BoardList, BoardSummary, CardMove, LinkTask, Preferences, Renumbered, RepositoryOption } from './api.ts'
 import ActionMenu from './ActionMenu.tsx'
 import ArchiveDialog from './ArchiveDialog.tsx'
 import BoardView from './BoardView.tsx'
 import { defaultBoardColumnWidth, fitBoardColumnWidth, maxColumnWidth, minBoardColumnWidth } from './columnWidths.ts'
 import CardPanel from './CardPanel.tsx'
 import PeopleManager from './PeopleManager.tsx'
-import BoardSettings from './BoardSettings.tsx'
+import BoardSettings, { ProjectNameSettings } from './BoardSettings.tsx'
 import BoardManager from './BoardManager.tsx'
 import GitPanel, { GitQuickCommit } from './GitPanel.tsx'
 import { PriorityColors } from './priorityColors.ts'
@@ -18,6 +18,7 @@ import SettingsWindow, { AboutSettings, AppearanceSettings, ProfileSettings } fr
 import { cardUrl, withUrlParam } from './cardPanel.ts'
 import { applyCardMove } from './cardMove.ts'
 import { selectBoard } from './boardSelection.ts'
+import { updateRepositoryLabel } from './repositorySelection.ts'
 import { parseBoardSort } from './boardSort.ts'
 import { AlertIcon, ChevronDownIcon, LockIcon, SearchIcon, SettingsIcon } from './icons.tsx'
 import { deferReload, detectCardActivity, retryDelay } from './liveReload.ts'
@@ -33,7 +34,7 @@ import { resolveCardFields, resolveTableColumns, visibleTableColumns } from './v
 import { t } from './i18n/index.ts'
 
 type Snapshot = {
-  projectName?: string | null
+  project?: Omit<BoardList, 'boards'>
   options: BoardSummary[]
   board?: Board
   activity?: ReadonlyMap<string, CardActivity>
@@ -79,7 +80,7 @@ function pause(ms: number, signal: AbortSignal): Promise<void> {
   })
 }
 
-export default function App({ repositories, repository }: { repositories?: RepositoryOption[]; repository?: string }) {
+export default function App({ repositories: initialRepositories, repository }: { repositories?: RepositoryOption[]; repository?: string }) {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null)
   const [preferredBoardId, setPreferredBoardId] = useState(() => new URLSearchParams(location.search).get('board'))
   const [offline, setOffline] = useState(false)
@@ -112,7 +113,7 @@ export default function App({ repositories, repository }: { repositories?: Repos
   const problemsId = useId()
   const problemsHeadingId = useId()
 
-  const readOnly = snapshot?.board?.read_only === true
+  const readOnly = snapshot?.project?.read_only === true
   const profile = usePreferences(gitRefresh, snapshot?.fingerprint, readOnly)
   const personal = Boolean(profile.identity?.user)
   const { prefs } = profile
@@ -153,10 +154,10 @@ export default function App({ repositories, repository }: { repositories?: Repos
             const { revision } = writeActivity()
             let next: Snapshot | { error: string }
             try {
-              const { boards: options, project_name: projectName } = await getBoards(signal)
+              const { boards: options, ...project } = await getBoards(signal)
               const chosen = selectBoard(options, preferredBoardId, homeBoard)
               const board = chosen && { ...await getBoard(chosen.id, signal), path: chosen.path }
-              next = { options, board, projectName, fingerprint: latest }
+              next = { options, board, project, fingerprint: latest }
             } catch (error) {
               if (!(error instanceof RequestError)) throw error
               next = { error: error.message }
@@ -211,7 +212,9 @@ export default function App({ repositories, repository }: { repositories?: Repos
     }
   }, [canSelectBoard, preferredBoardId, homeBoard, boardRevision])
 
-  const projectName = snapshot?.projectName
+  const projectName = snapshot?.project?.project_name
+  const repositories = useMemo(() => initialRepositories && updateRepositoryLabel(initialRepositories, repository, projectName),
+    [initialRepositories, repository, projectName])
   useEffect(() => {
     document.title = projectName ? t('app.projectTitle', { project: projectName }) : 'Tasklode'
   }, [projectName])
@@ -873,6 +876,8 @@ export default function App({ repositories, repository }: { repositories?: Repos
               refreshBoard()
             }} />}
           {settings === 'board' && <>
+            {snapshot?.project && <ProjectNameSettings name={snapshot.project.configured_name}
+              folder={snapshot.project.folder_name} disabled={locked || offline} onSaved={refreshBoard} />}
             <BoardManager refresh={snapshot?.fingerprint} disabled={locked || offline} onChanged={(id, replacement) => {
               if (id && replacement) {
                 renameLocalBoard(id, replacement)

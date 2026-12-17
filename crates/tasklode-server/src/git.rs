@@ -88,32 +88,12 @@ fn config_value(root: &Path, key: &str) -> Option<String> {
 }
 
 pub(super) fn project_name(root: &Path, configured: Option<String>) -> Option<String> {
-    configured
-        .or_else(|| {
-            ensure_root(root).ok()?;
-            let url = config_value(root, "remote.origin.url")?;
-            origin_name(&url).map(str::to_owned)
-        })
-        .or_else(|| {
-            let folder = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
-            Some(folder.file_name()?.to_string_lossy().into_owned())
-        })
+    configured.or_else(|| project_folder(root))
 }
 
-fn origin_name(url: &str) -> Option<&str> {
-    let path = if let Some((_, rest)) = url.split_once("://") {
-        let (_, path) = rest.split(['?', '#']).next()?.split_once('/')?;
-        path
-    } else {
-        // Git also accepts SCP-style remotes and local filesystem paths.
-        url.split_once("]:")
-            .or_else(|| url.split_once(':'))
-            .filter(|(host, _)| !host.contains(['/', '\\']))
-            .map_or(url, |(_, path)| path)
-    };
-    let name = path.rsplit(['/', '\\']).find(|part| !part.is_empty())?;
-    let name = name.strip_suffix(".git").unwrap_or(name);
-    (!matches!(name, "" | "." | "..")).then_some(name)
+pub(super) fn project_folder(root: &Path) -> Option<String> {
+    let folder = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+    Some(folder.file_name()?.to_string_lossy().into_owned())
 }
 
 fn checked(output: Output) -> Result<Vec<u8>, WriteError> {
@@ -482,7 +462,7 @@ mod tests {
     }
 
     #[test]
-    fn project_name_prefers_config_then_origin_then_folder() {
+    fn project_name_prefers_config_then_folder() {
         if !git_available() {
             return;
         }
@@ -494,21 +474,19 @@ mod tests {
 
         checked(git(root, &["init"]).unwrap()).unwrap();
         assert_eq!(project_name(root, None).as_deref(), Some(folder.as_str()));
-        for (url, name) in [
-            (
-                "https://example.invalid/team/greenhouse.git?ref=main",
-                "greenhouse",
-            ),
-            ("git@[2001:db8::1]:team/workbench.git", "workbench"),
-            ("ssh://git@example.invalid:2222/samples/ledger/", "ledger"),
-            ("file:///srv/repos/workshop.git", "workshop"),
-            ("./local/plan:draft.git", "plan:draft"),
-            ("https://example.invalid", folder.as_str()),
-            ("git@example.invalid:toolbox.git", "toolbox"),
-        ] {
-            checked(git(root, &["config", "remote.origin.url", url]).unwrap()).unwrap();
-            assert_eq!(project_name(root, None).as_deref(), Some(name));
-        }
+        checked(
+            git(
+                root,
+                &[
+                    "config",
+                    "remote.origin.url",
+                    "git@example.invalid:toolbox.git",
+                ],
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(project_name(root, None).as_deref(), Some(folder.as_str()));
         fs::create_dir(root.join(".tasklode")).unwrap();
         fs::write(
             root.join(".tasklode/config.yml"),

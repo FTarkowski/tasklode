@@ -48,7 +48,7 @@ On cards and in the table, a halo expands from the triangle when animation is en
 
 ### Controls
 
-The left side of the top bar shows **Tasklode / project / board**. With multiple boards, the board name opens a keyboard-accessible selector and the selection is reflected in the `board` URL parameter. The selector marks the current board and lists each ID with its open task count, excluding archived tasks and done statuses. A single board appears as text. Long names are shortened visually when space is limited. The browser tab is titled **project — Tasklode**.
+The left side of the top bar shows **Tasklode / project / board**. With multiple boards, the board name opens a keyboard-accessible selector and the selection is reflected in the `board` URL parameter. The selector marks the current board and lists each ID with its open task count, excluding archived tasks and done statuses. A single board appears as text. Long names are shortened visually when space is limited. The browser tab is titled **project — Tasklode**. The project name defaults to the repository folder name. Set **Project name** in **Settings → Board**, or clear the field to restore the default. The top bar, browser tab, and repository switcher update without reloading.
 
 In the background service, unavailable repositories appear disabled in the repository picker with the reason. Opening one directly shows the warning and a link back to the repository list.
 

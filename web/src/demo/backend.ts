@@ -54,6 +54,7 @@ export function createDemoBackend(seed: DemoSeed, storage?: Pick<Storage, 'getIt
   const initial = {
     ...structuredClone(seed),
     revision: 0,
+    projectName: '',
     defaultBoard: seed.boards[0].id,
     preferences: {} as Record<string, Preferences>,
     boardOptions: {} as Record<string, Partial<DemoOptions>>,
@@ -222,7 +223,10 @@ export function createDemoBackend(seed: DemoSeed, storage?: Pick<Storage, 'getIt
         open_count: state.tasks.filter((task) =>
           task.board === board.id && !task.archived && !scope(task.board, 'done').done!.includes(task.status)).length,
       })),
-      project_name: 'Showcase',
+      project_name: state.projectName || 'Showcase',
+      configured_name: state.projectName || null,
+      folder_name: 'Showcase',
+      read_only: false,
     })
     const board = state.boards.find((item) => item.id === id)
     if (!board) return error(404, 'Board not found')
@@ -279,8 +283,9 @@ export function createDemoBackend(seed: DemoSeed, storage?: Pick<Storage, 'getIt
       })
     }
     const { id, path, replacement, version, ...input } = JSON.parse(body) as
-      { id: string; path?: string; replacement?: string; version?: string; id_prefix: string } & AgentQueue
+      { id: string; path?: string; replacement?: string; version?: string; id_prefix: string; name: string } & AgentQueue
     if (version !== undefined && version !== String(state.revision)) return error(409, 'Settings changed')
+    if (resource === 'name') state.projectName = input.name.trim()
     if (resource === 'id-prefix') state.idPrefix = input.id_prefix
     if (resource === 'agent-queue') {
       const { columns, status, respect_blocked_by } = input

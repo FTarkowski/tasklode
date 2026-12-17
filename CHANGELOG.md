@@ -8,6 +8,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 - Customize areas, columns, priorities, and the agent queue per board, with repository defaults for settings a board inherits.
 
+### Changed
+
+- Show the repository folder name by default and let users set a project name in Board settings or from the CLI.
+
 ### Fixed
 
 - Keep personal board preferences when a board ID is renamed.

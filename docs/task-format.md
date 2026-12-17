@@ -183,7 +183,7 @@ git:
 
 The `version`, `rules`, and `git` keys in the sketch describe the planned format.
 
-Set `name` to a non-empty text label for the top bar and browser tab. When the label is unset, Tasklode uses the repository name from the Git remote `origin` with the trailing `.git` removed, or the repository folder name when there is no usable remote name.
+Set `name` to a single-line text label for the top bar, browser tab, and repository switcher. Tasklode uses the repository folder name when the label is missing or blank. Edit it in **Settings → Board** or with `tasklode config name NAME`. Use `tasklode config name --clear` or leave the settings field empty to restore the folder name. Saved labels are trimmed and limited to 60 characters without control characters.
 
 ### Board settings
 

@@ -14,6 +14,9 @@ export interface BoardSummary {
 
 export interface BoardList {
   project_name: string | null
+  configured_name: string | null
+  folder_name: string | null
+  read_only: boolean
   boards: BoardSummary[]
 }
 
@@ -450,6 +453,10 @@ export async function removePriority(board: string, id: string): Promise<void> {
   await write(`/api/priorities?${query}`, 'DELETE', undefined, {
     cardChange: (_, before, after) => before.priority === id && after.priority === null,
   })
+}
+
+export async function updateProjectName(name: string): Promise<void> {
+  await write('/api/settings/name', 'PATCH', { name })
 }
 
 export async function updateIdPrefix(id_prefix: string): Promise<void> {
