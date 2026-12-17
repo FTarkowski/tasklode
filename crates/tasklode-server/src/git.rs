@@ -762,10 +762,10 @@ created: 2000-01-01
             )
             .await
             .unwrap();
-        let status = response.status();
+        let code = response.status();
         let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
         assert_eq!(
-            status,
+            code,
             StatusCode::NO_CONTENT,
             "{}",
             String::from_utf8_lossy(&body)
