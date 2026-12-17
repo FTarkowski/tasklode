@@ -310,6 +310,8 @@ pub struct Board {
     pub cards: Vec<Card>,
     pub archived_count: usize,
     pub invalid: Vec<Invalid>,
+    /// Tasks whose status is not a column of this board; they can be moved to one.
+    pub stray: Vec<Stray>,
     pub link_tasks: Vec<LinkTask>,
     pub link_problems: Vec<LinkProblem>,
 }
@@ -347,6 +349,14 @@ pub struct Card {
     pub version: String,
     #[serde(skip)]
     pub archived: bool,
+}
+
+/// An active task whose status is not a column of its board.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Stray {
+    pub id: String,
+    pub path: String,
+    pub status: String,
 }
 
 /// A task file the board cannot use; shown with the reason, read-only.
@@ -678,6 +688,27 @@ impl Config {
         (cards, invalid)
     }
 
+    /// Active tasks whose status is not a column of the board; `read_board` reports them as invalid.
+    pub(crate) fn stray_cards(&self, root: &Path, def: &BoardDef) -> Vec<Card> {
+        let options = self.effective(def);
+        Self::board_markdown_paths(root, def)
+            .0
+            .into_iter()
+            .filter_map(|path| {
+                let rel = def
+                    .path
+                    .join(path.file_name().unwrap_or_default())
+                    .to_string_lossy()
+                    .replace(std::path::MAIN_SEPARATOR, "/");
+                let card = self
+                    .scan_card(rel, &fs::read_to_string(&path).ok()?)
+                    .ok()??;
+                (!card.archived && !options.statuses.iter().any(|s| s.id == card.status))
+                    .then_some(card)
+            })
+            .collect()
+    }
+
     pub(crate) fn repository_cards<'a>(
         &'a self,
         root: &'a Path,
@@ -771,7 +802,23 @@ impl Config {
         });
         let (users, users_error) = load_users(root);
         invalid.extend(users_error);
+        let stray = if invalid
+            .iter()
+            .any(|i| i.error.starts_with("unknown status"))
+        {
+            self.stray_cards(root, def)
+                .into_iter()
+                .map(|card| Stray {
+                    id: card.id,
+                    path: card.path,
+                    status: card.status,
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
         Some(Board {
+            stray,
             id: def.id.clone(),
             id_prefix: self.id_prefix.clone(),
             fields: self.fields.clone(),

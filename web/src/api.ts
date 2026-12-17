@@ -186,6 +186,8 @@ export interface Board extends BoardSummary {
   cards: Card[]
   archived_count: number
   invalid: InvalidFile[]
+  /** Tasks whose status is not a column of the board. */
+  stray?: { id: string; path: string; status: string }[]
   link_problems: InvalidFile[]
   link_tasks: LinkTask[]
   id_prefix: string

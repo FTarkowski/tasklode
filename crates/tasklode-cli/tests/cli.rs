@@ -742,6 +742,17 @@ fn creates_a_task_from_stdin_and_lists_it() {
 }
 
 #[test]
+fn moves_a_task_out_of_a_removed_column() {
+    let repo = Repo::demo();
+    // The demo keeps TL-6 in `someday`, which is not a column of the board.
+    assert_eq!(
+        repo.text(&["move", "6", "--status", "todo"]),
+        "TL-6 [main] \"This file has an unknown status\": status someday -> todo\n"
+    );
+    assert_eq!(repo.json(&["show", "TL-6"])["status"], "todo");
+}
+
+#[test]
 fn moves_a_card_and_preserves_every_other_byte() {
     let repo = Repo::demo();
     let before = fs::read_to_string(repo.task(TL2)).unwrap();

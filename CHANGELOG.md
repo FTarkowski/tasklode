@@ -21,6 +21,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Fixed
 
+- Let tasks left in a removed column be moved to an existing column from the CLI or the board diagnostics.
 - Keep personal board preferences when a board ID is renamed.
 - Keep form controls closed when clicking empty space in settings, task editors, and dialogs.
 

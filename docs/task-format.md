@@ -125,7 +125,7 @@ A Handoff is an exact level-two ATX heading outside code fences and comments. Ea
 1. Change only the keys that were edited; keep the order of all other keys, comments and formatting in the frontmatter.
 2. Rewrite the body only on an explicit body edit. Section-specific operations change only the section being edited.
 3. Write atomically (temporary file + rename) and refuse the write if the file changed since it was read (version check by content hash).
-4. An invalid task file (such as bad YAML or an unknown status) is shown on the board with a diagnostic and is **read-only** until fixed. Other cards keep working.
+4. An invalid task file (such as bad YAML or an unknown status) is shown on the board with a diagnostic and is **read-only** until fixed. Other cards keep working. A task with an unknown status, for example after its column was removed, can still be moved to an existing column: with `tasklode move ID --status COLUMN` or with **Move to…** next to its diagnostic in the web UI.
 
 ## 6. `config.yml` (sketch)
 

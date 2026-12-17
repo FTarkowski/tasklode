@@ -673,6 +673,13 @@ export default function App({ repositories: initialRepositories, repository }: {
               {diagnostics.map(({ path, error, warning }, index) => (
                 <li key={`${path}-${index}`} data-warning={warning || undefined}>
                   <code>{path}</code> · <span>{t(warning ? 'board.diagnostics.warning' : 'board.diagnostics.error', { error })}</span>
+                  {board && !locked && board.stray?.filter((task) => task.path === path).map((task) => (
+                    <select key={task.id} aria-label={t('board.moveStray', { id: task.id })} value=""
+                      onChange={(event) => void saveMove({ id: task.id, status: event.target.value, before: null })}>
+                      <option value="" disabled>{t('board.moveStrayPlaceholder')}</option>
+                      {board.columns.map((column) => <option key={column.id} value={column.id}>{column.name}</option>)}
+                    </select>
+                  ))}
                 </li>
               ))}
             </ul>

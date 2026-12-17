@@ -380,6 +380,19 @@ impl Config {
             .repository_cards(root)
             .filter(|(_, card)| matches_task_id(&card.id, input))
             .collect();
+        if matches.is_empty() && !archived {
+            // A task left in a removed column can still be found, so it can be moved back.
+            matches = self
+                .boards
+                .iter()
+                .flat_map(|def| {
+                    self.stray_cards(root, def)
+                        .into_iter()
+                        .map(|card| (def.id.as_str(), card))
+                })
+                .filter(|(_, card)| matches_task_id(&card.id, input))
+                .collect();
+        }
         let duplicates = duplicate_ids(root, matches.iter().map(|(_, card)| card));
         if let Some(id) = duplicates.iter().min() {
             return Err(duplicate_task_error(id, &matches));
@@ -896,10 +909,19 @@ impl Config {
             .load_board(root, board)
             .ok_or_else(|| invalid(format!("no board `{board}`")))?
             .cards;
-        let card = cards
-            .iter()
-            .find(|c| c.id == id)
-            .ok_or_else(|| invalid(format!("no card `{id}`")))?;
+        let stray;
+        let card = match cards.iter().find(|c| c.id == id) {
+            Some(card) => card,
+            None => {
+                stray = self
+                    .stray_cards(root, self.board(board)?)
+                    .into_iter()
+                    .find(|c| c.id == id);
+                stray
+                    .as_ref()
+                    .ok_or_else(|| invalid(format!("no card `{id}`")))?
+            }
+        };
         let column: Vec<&Card> = cards
             .iter()
             .filter(|c| c.status == status && c.id != id)
