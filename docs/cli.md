@@ -12,7 +12,14 @@ Run `tasklode` from your repository root to open the board or start the setup wi
 | `--json` | Print one JSON value to stdout. Diagnostics go to stderr. |
 | `--as @user` | Attribute a writing command to an ID from `users.yml`. When a task changes, the CLI records `updated_by` alongside `updated`. It also uses the ID as the note author. |
 
-Global options may appear before or after a command. Run `tasklode <command> --help` for a short example.
+Global options may appear before or after a command.
+
+## Help and version
+
+- Use `tasklode help`, `tasklode --help`, or `tasklode -h` for the grouped overview.
+- Use `tasklode help <command>` or `tasklode <command> --help` (also `-h`) for command help. For nested commands, use `tasklode help board add` or `tasklode board add --help`.
+- Commands without positional arguments also accept `help` after the command, as in `tasklode board help` or `tasklode user help`. Use `tasklode help agents` for the agent workflow.
+- Use `tasklode version`, `tasklode --version`, `tasklode -V`, or `tasklode -v` to print the installed version.
 
 ## Task ID arguments
 

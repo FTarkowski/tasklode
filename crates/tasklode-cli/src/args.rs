@@ -25,7 +25,10 @@ Maintenance
   validate  renumber  import  adopt  link  unlink  priority  config
   self-update  serve  setup --undo
 
-More: tasklode help <command> · tasklode help agents";
+More: tasklode help <command> · tasklode help agents
+  Use help <command> <subcommand> or <command> --help (also -h).
+  Commands without positional arguments also accept <command> help.
+  tasklode version         Print the installed version";
 
 pub const AGENT_HELP: &str = include_str!("agents.txt");
 
@@ -33,6 +36,13 @@ pub const AGENT_HELP: &str = include_str!("agents.txt");
 #[command(
     name = "tasklode",
     version,
+    disable_version_flag = true,
+    arg(clap::Arg::new("version")
+        .short('V')
+        .visible_short_alias('v')
+        .long("version")
+        .help("Print version")
+        .action(clap::ArgAction::Version)),
     about = "Task boards stored as Markdown files in git",
     help_template = "{about}\n\n{usage-heading} {usage}{after-help}\n\nOptions:\n{options}",
     after_help = GROUPED_HELP
@@ -55,6 +65,19 @@ pub struct Cli {
     pub no_open: bool,
     #[command(subcommand)]
     pub command: Option<Command>,
+}
+
+pub fn with_leaf_help(command: clap::Command) -> clap::Command {
+    if command.has_subcommands() {
+        return command.mut_subcommands(with_leaf_help);
+    }
+    if command.get_positionals().next().is_none() {
+        return command
+            .disable_help_subcommand(true)
+            .subcommand_negates_reqs(true)
+            .subcommand(clap::Command::new("help").hide(true));
+    }
+    command
 }
 
 #[derive(Clone, Copy, clap::ValueEnum)]
@@ -110,6 +133,8 @@ pub struct SetupArgs {
 pub enum Command {
     #[command(hide = true, help_template = AGENT_HELP)]
     Agents,
+    /// Print the installed version
+    Version,
     /// Find a task list and set up a board
     Setup(SetupArgs),
     /// Set up a board in an existing repository

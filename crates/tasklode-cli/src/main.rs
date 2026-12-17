@@ -12,7 +12,8 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 
-use clap::Parser;
+use clap::error::{ContextKind, ContextValue, ErrorKind};
+use clap::{CommandFactory, FromArgMatches};
 use serde_json::json;
 use tasklode_core::{
     AdoptReport, CardPosition, Config, Direction, ImportFormat, ImportReport, LinkChange, LinkKind,
@@ -24,7 +25,27 @@ use args::{BoardConfig, Body, Cli, Command, Edit, Priority, PriorityDirection};
 use output::{emit, report_error};
 
 fn main() -> ExitCode {
-    let cli = match Cli::try_parse() {
+    let mut command = args::with_leaf_help(Cli::command());
+    let parsed = command
+        .try_get_matches_from_mut(std::env::args_os())
+        .and_then(|mut matches| {
+            let mut current = &matches;
+            let mut target = &command;
+            while let Some((name, subcommand)) = current.subcommand() {
+                if name == "help" {
+                    return Err(target
+                        .clone()
+                        .try_get_matches_from([target.get_name(), "--help"])
+                        .expect_err("clap returns help as a display error"));
+                }
+                target = target
+                    .find_subcommand(name)
+                    .expect("clap matched a configured subcommand");
+                current = subcommand;
+            }
+            Cli::from_arg_matches_mut(&mut matches)
+        });
+    let cli = match parsed {
         Ok(cli) => cli,
         Err(e) if e.use_stderr() => {
             let message = e.to_string();
@@ -35,6 +56,15 @@ fn main() -> ExitCode {
                     .unwrap_or(&message)
                     .trim_start_matches("error: "),
             );
+            if e.kind() == ErrorKind::InvalidSubcommand {
+                if let Some(ContextValue::Strings(commands)) =
+                    e.get(ContextKind::SuggestedSubcommand)
+                    && let Some(command) = commands.last()
+                {
+                    eprintln!("Did you mean '{command}'?");
+                }
+                eprintln!("Run 'tasklode help' to see available commands.");
+            }
             return ExitCode::from(2);
         }
         Err(e) => e.exit(),
@@ -109,6 +139,10 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
         return Ok(ExitCode::SUCCESS);
     }
     let command = command.unwrap();
+    if matches!(command, Command::Version) {
+        emit(Cli::command().render_version().trim_end())?;
+        return Ok(ExitCode::SUCCESS);
+    }
     if matches!(command, Command::Agents) {
         emit(args::AGENT_HELP.trim_end())?;
         return Ok(ExitCode::SUCCESS);
@@ -694,6 +728,7 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
         Command::Init { .. }
         | Command::Setup(_)
         | Command::Agents
+        | Command::Version
         | Command::Board(_)
         | Command::Adopt { .. }
         | Command::Serve { .. }

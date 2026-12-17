@@ -3264,10 +3264,21 @@ fn board_default_reorders_and_list_counts_only_open_tasks() {
 }
 
 #[test]
+fn version_forms_print_the_same_version_without_a_repository() {
+    let repo = Repo::empty();
+    let expected = concat!("tasklode ", env!("CARGO_PKG_VERSION"), "\n");
+    for form in ["version", "--version", "-V", "-v"] {
+        assert_eq!(repo.text(&[form]), expected, "{form}");
+    }
+}
+
+#[test]
 fn grouped_help_and_agent_guide_are_available_without_a_repository() {
     let repo = Repo::empty();
     let help = repo.text(&["--help"]);
+    assert!(help.starts_with("Task boards stored as Markdown files in git\n"));
     assert_eq!(repo.text(&["help"]), help);
+    assert_eq!(repo.text(&["-h"]), help);
     for heading in [
         "Get started",
         "Work with tasks",
@@ -3280,7 +3291,22 @@ fn grouped_help_and_agent_guide_are_available_without_a_repository() {
     assert!(help.contains("More: tasklode help <command> · tasklode help agents"));
     assert!(help.find("Maintenance").unwrap() < help.find("Options:").unwrap());
     assert!(!help.contains("\n\n\n"), "{help}");
-    assert_eq!(repo.text(&["help", "move"]), repo.text(&["move", "--help"]));
+    for (command, heading, accepts_trailing_help) in [
+        (&["move"][..], "Move a card", false),
+        (&["board"][..], "Manage boards in this repository", true),
+        (&["user"][..], "Manage the people in users.yml", true),
+        (&["validate"][..], "Check task files", true),
+        (&["board", "list"][..], "List board IDs", true),
+        (&["board", "add"][..], "Add a board", false),
+    ] {
+        let help = repo.text(&[command, &["--help"]].concat());
+        assert!(help.starts_with(heading), "{help}");
+        assert_eq!(repo.text(&[&["help"], command].concat()), help);
+        assert!(repo.text(&[command, &["-h"]].concat()).starts_with(heading));
+        if accepts_trailing_help {
+            assert_eq!(repo.text(&[command, &["help"]].concat()), help);
+        }
+    }
     for command in [
         &["list"][..],
         &["new"],
@@ -3304,6 +3330,37 @@ fn grouped_help_and_agent_guide_are_available_without_a_repository() {
         include_str!("../../../docs/agent-install.md"),
     ] {
         assert!(doc.contains(guide));
+    }
+}
+
+#[test]
+fn help_remains_a_valid_positional_argument() {
+    let repo = Repo::demo();
+    let out = repo.run(&["show", "help"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(out.stderr, b"error: no task `help`\n");
+}
+
+#[test]
+fn unknown_commands_point_to_help_and_typos_suggest_a_command() {
+    let repo = Repo::empty();
+    for (args, typo, suggestion) in [
+        (&["baord"][..], "baord", Some("board")),
+        (&["board", "renmae"][..], "renmae", Some("rename")),
+        (&["zzzz"][..], "zzzz", None),
+    ] {
+        let out = repo.run(args);
+        assert_eq!(out.status.code(), Some(2));
+        assert!(out.stdout.is_empty());
+        let error = String::from_utf8(out.stderr).unwrap();
+        assert!(error.starts_with(&format!("error: unrecognized subcommand '{typo}'")));
+        assert!(error.contains("Run 'tasklode help'"));
+        if let Some(command) = suggestion {
+            assert!(
+                error.contains(&format!("Did you mean '{command}'?")),
+                "{error}"
+            );
+        }
     }
 }
 

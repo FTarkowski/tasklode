@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- Add familiar CLI help and version forms and suggest corrections for mistyped commands.
+
 ### Fixed
 
 - Show and commit board changes in the correct Git repository, including nested repositories, while keeping setup undo manifests local.
