@@ -10,7 +10,6 @@ import PeopleManager from './PeopleManager.tsx'
 import BoardSettings from './BoardSettings.tsx'
 import BoardManager from './BoardManager.tsx'
 import GitPanel, { GitQuickCommit } from './GitPanel.tsx'
-import { useGitCommit, useGitStatus } from './useGitStatus.ts'
 import { PriorityColors } from './priorityColors.ts'
 import { localList, readLocal, saveLocal, usePreferences } from './preferences.ts'
 import { SettingsNavigation, settingsFromUrl } from './settingsNavigation.ts'
@@ -91,7 +90,6 @@ export default function App({ repositories, repository }: { repositories?: Repos
   const [settingsClosing, setSettingsClosing] = useState(false)
   const settingsTrigger = useRef<HTMLElement | null>(null)
   const gearRef = useRef<HTMLButtonElement>(null)
-  const git = useGitStatus(gitRefresh, offline)
   const [pendingMove, setPendingMove] = useState<{ boardId: string; move: CardMove } | null>(null)
   const pendingMoveRef = useRef(false)
   const [moveError, setMoveError] = useState<{ boardId: string; message: string } | null>(null)
@@ -108,6 +106,8 @@ export default function App({ repositories, repository }: { repositories?: Repos
   const [highlighted, setHighlighted] = useState<{ boardId: string; id: string } | null>(null)
   const [linkedTarget, setLinkedTarget] = useState<LinkTask>()
   const filterRef = useRef<HTMLInputElement>(null)
+  const filterHelpId = useId()
+  const filterHelpHeadingId = useId()
   const viewsId = useId()
   const problemsId = useId()
   const problemsHeadingId = useId()
@@ -183,7 +183,7 @@ export default function App({ repositories, repository }: { repositories?: Repos
         } catch (error) {
           if (signal.aborted) return
           if (error instanceof RequestError && error.status === 410) {
-            setSnapshot({ options: [], error: error.message })
+            setSnapshot({ options: [], error: `${error.message}. ${t('app.removeRepositoryHint')}` })
             fingerprint = undefined
           }
           setOffline(true)
@@ -237,7 +237,7 @@ export default function App({ repositories, repository }: { repositories?: Repos
   )
   const editLocked = prefs.edit_locked === true
   const locked = editLocked || readOnly || (profile.identity === null && !profile.error)
-  const gitCommit = useGitCommit(git, locked || !board, offline)
+  const refreshGit = () => setGitRefresh((value) => value + 1)
   const lockLabel = readOnly ? t('lock.serverReadOnly') : locked ? t('lock.unlock') : t('lock.lock')
   const invalidFiles = board?.invalid ?? []
   const diagnostics = [...invalidFiles, ...(board?.link_problems ?? [])]
@@ -370,7 +370,6 @@ export default function App({ repositories, repository }: { repositories?: Repos
     history.replaceState(history.state, '', withUrlParam(location.href, 'settings', section))
     setSettingsClosing(false)
     setSettings(section)
-    if (section === 'git') git.reload()
   }
 
   function closeSettings() {
@@ -625,7 +624,9 @@ export default function App({ repositories, repository }: { repositories?: Repos
           {offline && <span className="toolbar-status" role="status">{t('app.offline')}</span>}
         </div>
         <div className="controls toolbar-actions">
-          {import.meta.env.MODE !== 'demo' && <GitQuickCommit git={git} state={gitCommit} onSettings={(trigger) => showSettings('git', trigger)} />}
+          {import.meta.env.MODE !== 'demo' && <GitQuickCommit key={boardContentKey} boardId={boardId}
+            refresh={gitRefresh} offline={offline} locked={locked || !board} onCommit={refreshGit}
+            onSettings={(trigger) => showSettings('git', trigger)} />}
           <button
             className="icon-button lock-button"
             type="button"
@@ -732,6 +733,21 @@ export default function App({ repositories, repository }: { repositories?: Repos
           onBoardSortChange={(sort) => profile.change({ board_sort: { [board.id]: sort } })}
           disabled={preferencesDisabled} error={profile.error} onRetry={profile.retry}
           onChange={profile.change} onToggleTableField={toggleTableField} onSortChange={setSortOverride} />}
+      </div>
+      <div className="filter-help">
+        <button type="button" className="filter-help-trigger" popoverTarget={filterHelpId}>
+          {t('filter.help')}
+        </button>
+        <section id={filterHelpId} className="filter-help-popover" popover="auto" aria-labelledby={filterHelpHeadingId}>
+          <h2 id={filterHelpHeadingId}>{t('filter.help')}</h2>
+          <ul>
+            <li>{t('filter.help.single')}</li>
+            <li>{t('filter.help.range')}</li>
+            <li>{t('filter.help.list')}</li>
+            <li>{t('filter.help.fields')}</li>
+            <li>{t('filter.help.exclude')}</li>
+          </ul>
+        </section>
       </div>
 
       {(!snapshot || !canSelectBoard) && !offline && <p className="notice" role="status">{t('board.loadingList')}</p>}
@@ -873,7 +889,7 @@ export default function App({ repositories, repository }: { repositories?: Repos
             }} />
             {board && <BoardSettings board={board} disabled={sharedDisabled} onSaved={refreshBoard} />}
           </>}
-          {settings === 'git' && <GitPanel status={git.status} state={gitCommit} locked={locked || !board} />}
+          {settings === 'git' && <GitPanel refresh={gitRefresh} offline={offline} locked={locked} onCommit={refreshGit} />}
           {settings === 'about' && <AboutSettings />}
       </SettingsWindow>}
     </main>

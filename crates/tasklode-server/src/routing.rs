@@ -99,7 +99,7 @@ pub(super) async fn local_host_only(
                         && let Some(warning) = repo.warning()
                     {
                         return Json(serde_json::json!({
-                            "repos": [{ "slug": slug, "name": slug, "warning": warning }],
+                            "repos": [unavailable_repository(repo, warning)],
                             "pinned": slug,
                         }))
                         .into_response();
@@ -176,13 +176,19 @@ fn local_authority(raw: &str, port: u16) -> Option<Authority> {
     .then_some(authority)
 }
 
+fn unavailable_repository(repo: &repositories::Repository, warning: &str) -> serde_json::Value {
+    serde_json::json!({
+        "slug": repo.slug, "name": repo.slug, "path": repo.path, "warning": warning
+    })
+}
+
 async fn repository_list(repos: Vec<repositories::Repository>) -> Response {
     let named = tokio::task::spawn_blocking(move || {
         repos
             .into_iter()
             .map(|repo| {
                 if let Some(warning) = repo.warning() {
-                    return serde_json::json!({ "slug": repo.slug, "name": repo.slug, "warning": warning });
+                    return unavailable_repository(&repo, warning);
                 }
                 let config_name = Config::load(&repo.path).ok().and_then(|config| config.name);
                 let name =

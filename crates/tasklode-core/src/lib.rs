@@ -25,7 +25,7 @@ pub use board::{
     AgentQueue, Board, BoardDef, COLORS, Card, Config, FieldMapping, Invalid, PriorityAppearance,
     Status, User, load_users, validate_actor,
 };
-pub use board_settings::{BoardChange, BoardSettings};
+pub use board_settings::{BoardChange, BoardSettings, portable_path};
 pub use edit::{Edit, EditError};
 pub use fingerprint::board_fingerprint;
 pub use import::{ImportFormat, ImportReport};

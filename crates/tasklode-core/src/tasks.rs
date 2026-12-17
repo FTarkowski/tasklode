@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::board::{BoardDef, Config, load_users, validate_assignee};
+use crate::board::{BoardDef, Config, duplicate_ids, load_users, validate_assignee};
 use crate::edit::{Edit, block_list_indent};
 use crate::fingerprint::version;
 use crate::notes::{NotesRange, notes_range};
@@ -13,6 +13,35 @@ use crate::settings::{
     WriteError, present, quote, write_changes, write_if_unchanged, write_settings_file,
 };
 use crate::{Card, TaskFile};
+
+fn matches_task_id(id: &str, input: &str) -> bool {
+    let short = input.strip_prefix('#').unwrap_or(input);
+    if !short.is_empty() && short.bytes().all(|b| b.is_ascii_digit()) {
+        id.rsplit_once('-')
+            .is_some_and(|(_, number)| number == short)
+    } else {
+        id.to_lowercase() == input.to_lowercase()
+    }
+}
+
+fn task_boards<'a>(boards: impl Iterator<Item = &'a str>) -> String {
+    let mut boards: Vec<_> = boards.collect();
+    boards.sort_unstable();
+    boards.dedup();
+    format!("board(s) `{}`", boards.join("`, `"))
+}
+
+pub(crate) fn duplicate_task_error(id: &str, cards: &[(&str, Card)]) -> WriteError {
+    let boards = task_boards(
+        cards
+            .iter()
+            .filter(|(_, card)| card.id == id)
+            .map(|(board, _)| *board),
+    );
+    WriteError::Invalid(format!(
+        "duplicate task ID `{id}` on {boards}; run `tasklode renumber`"
+    ))
+}
 
 /// Fields of a task created from the board.
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
@@ -328,27 +357,55 @@ impl Config {
         input: &str,
         archived: bool,
     ) -> Result<Card, WriteError> {
-        let short = input.strip_prefix('#').unwrap_or(input);
-        let is_short = !short.is_empty() && short.bytes().all(|b| b.is_ascii_digit());
-        let full = input.to_lowercase();
         let mut matches = self
             .load_board_with_archive_state(root, board, archived)
             .ok_or_else(|| WriteError::NotFound(format!("no board `{board}`")))?
             .cards
             .into_iter()
-            .filter(|card| {
-                if is_short {
-                    card.id
-                        .rsplit_once('-')
-                        .is_some_and(|(_, number)| number == short)
-                } else {
-                    card.id.to_lowercase() == full
-                }
-            });
+            .filter(|card| matches_task_id(&card.id, input));
         match (matches.next(), matches.next()) {
             (Some(card), None) => Ok(card),
             _ => Err(WriteError::NotFound(format!("no task `{input}`"))),
         }
+    }
+
+    /// Resolve a CLI task argument and return the board needed for subsequent operations.
+    pub fn resolve_task_location<'a>(
+        &'a self,
+        root: &'a Path,
+        board: Option<&str>,
+        input: &str,
+        archived: bool,
+    ) -> Result<(&'a str, Card), WriteError> {
+        if let Some(board) = board {
+            self.boards
+                .iter()
+                .find(|def| def.id == board)
+                .ok_or_else(|| WriteError::NotFound(format!("no board `{board}`")))?;
+        }
+        let mut matches: Vec<_> = self
+            .repository_cards(root)
+            .filter(|(_, card)| matches_task_id(&card.id, input))
+            .collect();
+        let duplicates = duplicate_ids(root, matches.iter().map(|(_, card)| card));
+        if let Some(id) = duplicates.iter().min() {
+            return Err(duplicate_task_error(id, &matches));
+        }
+        matches.retain(|(_, card)| card.archived == archived);
+        let mut candidates = matches
+            .iter()
+            .filter(|(found, _)| board.is_none_or(|id| id == *found));
+        if let Some((found, card)) = candidates.next() {
+            if candidates.all(|(_, other)| other.id == card.id) {
+                return Ok((found, card.clone()));
+            }
+        } else if let Some(board) = board.filter(|_| !matches.is_empty()) {
+            let elsewhere = task_boards(matches.iter().map(|(found, _)| *found));
+            return Err(WriteError::NotFound(format!(
+                "no task `{input}` on board `{board}`; found on {elsewhere}"
+            )));
+        }
+        Err(WriteError::NotFound(format!("no task `{input}`")))
     }
 
     pub fn task_details(

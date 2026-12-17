@@ -144,7 +144,10 @@ fn service_commands_use_the_user_list_without_a_terminal() {
         status["warnings"][0]["message"],
         ".tasklode/config.yml is missing or inaccessible"
     );
-    assert!(success(command(&["service", "status"]).output().unwrap()).contains("Warning:"));
+    let stdout = success(command(&["service", "status"]).output().unwrap());
+    assert!(stdout.contains("Warning:"));
+    assert!(stdout.contains("tasklode service remove PATH"));
+    fs::remove_dir_all(&repo.0).unwrap();
     success(command(&["service", "remove", root]).output().unwrap());
     assert_eq!(list(), json!([]));
 }
@@ -170,7 +173,29 @@ fn service_install_warns_when_no_repository_is_added() {
     assert!(warning.contains("No repository was added"));
     assert!(warning.contains("cd your-repo && tasklode service install"));
     assert!(warning.contains("tasklode service add PATH"));
-    assert!(!temp.0.join("tasklode/repos.json").exists());
+    let registry = temp.0.join("tasklode/repos.json");
+    assert!(!registry.exists());
+
+    let repo = Repo::demo();
+    success(
+        temp.command(&["service", "add"])
+            .arg(&repo.0)
+            .env("XDG_CONFIG_HOME", &temp.0)
+            .output()
+            .unwrap(),
+    );
+    let contents = fs::read(&registry).unwrap();
+    let uninstall = success(
+        temp.command(&["service", "uninstall"])
+            .env("XDG_CONFIG_HOME", &temp.0)
+            .env("PATH", &temp.0)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap(),
+    );
+    assert!(uninstall.contains("The repository list was kept"));
+    assert!(uninstall.contains("tasklode service remove PATH"));
+    assert_eq!(fs::read(registry).unwrap(), contents);
 }
 
 #[test]
@@ -266,10 +291,12 @@ fn selects_the_explicit_board_then_config_default_then_first_board() {
 #[test]
 fn adoption_previews_and_preserves_existing_bytes_and_ids() {
     let repo = Repo::empty();
-    repo.text(&["init", "--board", "notes", "--prefix", "NOTE"]);
-    let folder = repo.0.join("notes");
+    repo.text(&["init", "--board", r"docs\notes", "--prefix", "NOTE"]);
+    let folder = repo.0.join("docs/notes");
     let config = repo.0.join(".tasklode/config.yml");
-    let settings = fs::read_to_string(&config).unwrap();
+    let settings = fs::read_to_string(&config)
+        .unwrap()
+        .replace("docs/notes", r"docs\\notes\\");
     fs::write(&config, format!("{settings}fields:\n  status: column\n")).unwrap();
     let files = [
         (
@@ -299,7 +326,7 @@ fn adoption_previews_and_preserves_existing_bytes_and_ids() {
     fs::create_dir(folder.join("nested")).unwrap();
     fs::write(folder.join("nested/child.md"), "A nested note").unwrap();
 
-    let dry = repo.json(&["adopt", "./notes", "--dry-run", "--status", "review"]);
+    let dry = repo.json(&["adopt", r"docs/\\notes", "--dry-run", "--status", "review"]);
     assert_eq!(dry["dry_run"], true);
     assert_eq!(dry["changes"].as_array().unwrap().len(), 3);
     assert_eq!(dry["changes"][0]["added"][1], json!(["id", "NOTE-13"]));
@@ -307,12 +334,12 @@ fn adoption_previews_and_preserves_existing_bytes_and_ids() {
         dry["changes"][0]["added"][2],
         json!(["title", "Draft: version 2"])
     );
-    assert_eq!(dry["skipped"][0]["path"], "notes/c-other.md");
+    assert_eq!(dry["skipped"][0]["path"], "docs/notes/c-other.md");
     for (name, text) in files {
         assert_eq!(fs::read_to_string(folder.join(name)).unwrap(), text);
     }
 
-    let run = repo.json(&["adopt", "notes", "--status", "review"]);
+    let run = repo.json(&["adopt", r"docs\\notes\\", "--status", "review"]);
     assert_eq!(run["changes"], dry["changes"]);
     let note = fs::read_to_string(folder.join("a-note.md")).unwrap();
     assert!(note.starts_with("\u{feff}---\r\n"));
@@ -346,12 +373,12 @@ fn adoption_previews_and_preserves_existing_bytes_and_ids() {
         fs::read_to_string(folder.join("nested/child.md")).unwrap(),
         "A nested note"
     );
-    assert_eq!(repo.json(&["adopt", "notes"])["changes"], json!([]));
+    assert_eq!(repo.json(&["adopt", r"docs\\notes"])["changes"], json!([]));
     assert_eq!(
         fs::read_to_string(folder.join("b-existing.md")).unwrap(),
         edited
     );
-    assert_eq!(repo.json(&["show", "#13"])["path"], "notes/a-note.md");
+    assert_eq!(repo.json(&["show", "#13"])["path"], "docs/notes/a-note.md");
     assert_eq!(
         repo.json(&["edit", "13", "--status", "done"])["status"],
         "done"
@@ -479,7 +506,14 @@ fn initializes_using_existing_notes_and_registry_in_place() {
     let root = repo.0.to_str().unwrap();
     let out = repo
         .command(&[
-            "--root", root, "init", "--board", folder, "--prefix", "DOC2", "--json",
+            "--root",
+            root,
+            "init",
+            "--board",
+            r"docs\\notes # reference\\",
+            "--prefix",
+            "DOC2",
+            "--json",
         ])
         .current_dir(&board)
         .output()
@@ -493,6 +527,11 @@ fn initializes_using_existing_notes_and_registry_in_place() {
         })
     );
     let config = tasklode_core::Config::load(&repo.0).unwrap();
+    assert!(
+        fs::read_to_string(repo.0.join(".tasklode/config.yml"))
+            .unwrap()
+            .contains(folder)
+    );
     assert_eq!(config.id_prefix, "DOC2");
     assert_eq!(config.boards[0].path, Path::new(folder));
     assert_eq!(fs::read(&users_path).unwrap(), users);
@@ -2457,7 +2496,7 @@ fn setup_imports_alongside_existing_tasks_in_ignored_nested_repositories() {
             "--yes",
             "--no-serve",
             "--existing-folder",
-            existing,
+            r"docs/proj\\todo\\",
             "--source",
             first,
             "--source",
@@ -2488,9 +2527,7 @@ fn setup_imports_alongside_existing_tasks_in_ignored_nested_repositories() {
         );
         for (source, board, count) in [(first, "todo-www", 1), (second, "todo-quark", 2)] {
             let board = if layout == "separate" { board } else { "todo" };
-            let marked = fs::read_to_string(repo.0.join(source))
-                .unwrap()
-                .replace('\\', "/");
+            let marked = fs::read_to_string(repo.0.join(source)).unwrap();
             assert!(marked.starts_with("# MIGRATED TO TASKLODE: "));
             assert!(marked.contains(&format!("{count} TASKS | FOLDER: docs/proj/{board}")));
         }
@@ -2563,7 +2600,7 @@ fn setup_discovery_skips_recorded_sources_and_migration_headers() {
         source,
         "--no-mark-migrated",
     ]);
-    assert!(output.contains(".tasklode/ is ignored by git; board settings will not be shared or backed up. Add !/.tasklode/ to .gitignore."));
+    assert!(output.contains(".tasklode/ is ignored by git; board settings will not be shared or backed up. Add !/.tasklode/ to .gitignore, followed by /.tasklode/setup-manifest*.json to keep undo data local."));
     assert!(output.contains("Undo setup: tasklode setup --undo"));
     assert!(output.contains("Shortened titles: 1"));
     assert!(output.contains("with 1 task file\n"));
@@ -2613,6 +2650,30 @@ fn setup_discovery_skips_recorded_sources_and_migration_headers() {
     assert!(preview.contains("Already imported (skipped): TODO-seeds.yml -> seeds"));
     assert!(preview.contains("Suggested: e"));
     assert!(!preview.contains("entries (Markdown checklist)"));
+}
+
+#[test]
+fn validate_warns_about_task_temporary_files() {
+    let repo = Repo::empty();
+    repo.text(&["init"]);
+    let name = "TL-3-password-reset.tasklode-tmp";
+    fs::write(repo.task(name), "partial write").unwrap();
+    fs::write(repo.task("unrelated.tasklode-tmp.bak"), "keep").unwrap();
+    fs::create_dir(repo.task("directory.tasklode-tmp")).unwrap();
+
+    let result = repo.run(&["validate", "--json"]);
+    assert!(result.status.success());
+    let json: Value = serde_json::from_slice(&result.stdout).unwrap();
+    let path = format!(".tasklode/boards/main/{name}");
+    assert_eq!(json["ok"], true);
+    assert_eq!(json["problems"].as_array().unwrap().len(), 1);
+    assert_eq!(json["problems"][0]["warning"], true);
+    assert_eq!(json["problems"][0]["path"], path);
+    assert!(String::from_utf8_lossy(&result.stderr).contains(&format!("warning: {path}:")));
+    assert_eq!(
+        fs::read_to_string(repo.task(name)).unwrap(),
+        "partial write"
+    );
 }
 
 #[test]
@@ -3093,6 +3154,109 @@ fn board_repo() -> Repo {
 const BOARD_TASK: &str = "---\ntype: task\nid: TL-1\ntitle: Sort seeds\ntask_status: todo\ncreated: 2026-01-01\ncustom: 'keep' # exact\n---\n\nSort by planting season.\n";
 
 #[test]
+fn task_id_commands_find_tasks_outside_the_default_board() {
+    let repo = board_repo();
+    let seeds = repo.0.join(".tasklode/boards/seeds/TL-1-seeds.md");
+    fs::write(&seeds, BOARD_TASK).unwrap();
+
+    assert_eq!(repo.json(&["show", "#1"])["title"], "Sort seeds");
+    repo.text(&["edit", "tl-1", "--title", "Sort flower seeds"]);
+    repo.text(&["move", "1", "--status", "done"]);
+    let moved = repo.json(&["show", "TL-1"]);
+    assert_eq!(moved["title"], "Sort flower seeds");
+    assert_eq!(moved["status"], "done");
+    let expected = BOARD_TASK
+        .replace("Sort seeds", "Sort flower seeds")
+        .replace("task_status: todo", "task_status: done");
+    let written = fs::read_to_string(&seeds).unwrap();
+    // A move adds a rank and both writes update the timestamp.
+    let rank = written
+        .lines()
+        .find(|line| line.starts_with("rank: "))
+        .unwrap();
+    assert_eq!(
+        without_update(&written).replace(&format!("{rank}\n"), ""),
+        expected
+    );
+
+    let wrong = repo.run(&["show", "TL-1", "--board", "main"]);
+    assert_eq!(wrong.status.code(), Some(1));
+    let error = String::from_utf8_lossy(&wrong.stderr);
+    assert!(
+        error.contains("`main`") && error.contains("`seeds`"),
+        "{error}"
+    );
+
+    repo.text(&["archive", "TL-1"]);
+    repo.text(&["restore", "TL-1"]);
+    assert_eq!(repo.json(&["show", "TL-1"])["status"], "done");
+}
+
+#[test]
+fn duplicate_task_id_errors_name_boards_and_leave_files_untouched() {
+    let repo = board_repo();
+    let main = repo.task("TL-1-main.md");
+    let seeds = repo.0.join(".tasklode/boards/seeds/TL-1-seeds.md");
+    fs::write(&main, BOARD_TASK).unwrap();
+    fs::write(&seeds, BOARD_TASK).unwrap();
+    let edit = [
+        "edit",
+        "TL-1",
+        "--title",
+        "Must stay unchanged",
+        "--board",
+        "seeds",
+    ];
+    for args in [&["show", "TL-1"][..], &edit] {
+        let out = repo.run(args);
+        assert!(!out.status.success());
+        let error = String::from_utf8_lossy(&out.stderr);
+        for expected in [
+            "duplicate task ID `TL-1`",
+            "`main`",
+            "`seeds`",
+            "tasklode renumber",
+        ] {
+            assert!(error.contains(expected), "{error}");
+        }
+    }
+    assert_eq!(fs::read_to_string(main).unwrap(), BOARD_TASK);
+    assert_eq!(fs::read_to_string(seeds).unwrap(), BOARD_TASK);
+}
+
+#[test]
+fn links_find_owners_and_validate_targets_across_boards() {
+    let repo = board_repo();
+    let seeds = repo.0.join(".tasklode/boards/seeds/TL-1-seeds.md");
+    fs::write(&seeds, BOARD_TASK).unwrap();
+    fs::write(repo.task("TL-2-plant.md"), link_task(2, "todo", "")).unwrap();
+
+    let linked = repo.json(&["link", "TL-1", "--blocked-by", "TL-2"]);
+    assert_eq!(linked["blocked_by"], json!(["TL-2"]));
+    let cycle = repo.run(&["link", "TL-2", "--blocked-by", "TL-1"]);
+    assert!(!cycle.status.success());
+    assert!(String::from_utf8_lossy(&cycle.stderr).contains("would create a cycle"));
+
+    fs::write(
+        repo.0.join("docs/nursery/TL-2-plant.md"),
+        link_task(2, "todo", ""),
+    )
+    .unwrap();
+    let duplicate = repo.run(&["link", "TL-1", "--blocked-by", "TL-2", "--board", "seeds"]);
+    assert!(!duplicate.status.success());
+    let error = String::from_utf8_lossy(&duplicate.stderr);
+    for expected in ["`TL-2`", "`main`", "`nursery`", "tasklode renumber"] {
+        assert!(error.contains(expected), "{error}");
+    }
+    fs::remove_file(repo.0.join("docs/nursery/TL-2-plant.md")).unwrap();
+    repo.text(&["unlink", "TL-1", "--blocked-by", "TL-2"]);
+    assert_eq!(
+        without_update(&fs::read_to_string(seeds).unwrap()),
+        BOARD_TASK.replace("\n---\n\n", "\nblocked_by: []\n---\n\n")
+    );
+}
+
+#[test]
 fn board_rename_preserves_config_and_optionally_renames_folder() {
     let repo = board_repo();
     let config = repo.0.join(".tasklode/config.yml");
@@ -3126,6 +3290,14 @@ fn board_rename_preserves_config_and_optionally_renames_folder() {
             .success()
     );
     fs::remove_dir(&target).unwrap();
+    fs::write(
+        &config,
+        renamed.replace(
+            "path: .tasklode/boards/seeds",
+            r"path: .tasklode/boards\seeds\\",
+        ),
+    )
+    .unwrap();
     repo.text(&["board", "rename", "seeds", "flowers", "--move-folder"]);
     assert!(!source.exists());
     assert_eq!(fs::read_to_string(target.join(name)).unwrap(), BOARD_TASK);
@@ -3263,11 +3435,137 @@ fn board_default_reorders_and_list_counts_only_open_tasks() {
     );
 }
 
+fn status_command(settings: &Repo, args: &[&str]) -> Command {
+    let mut command = settings.command(args);
+    command
+        .env("HOME", &settings.0)
+        .env("XDG_CONFIG_HOME", &settings.0)
+        .env("XDG_STATE_HOME", &settings.0)
+        .env("APPDATA", &settings.0)
+        .env("LOCALAPPDATA", &settings.0);
+    command
+}
+
+#[test]
+fn status_shows_board_counts_and_registered_addresses() {
+    let settings = Repo::empty();
+    let repo = board_repo();
+    repo.text(&["board", "remove", "nursery"]);
+    fs::write(repo.task("TL-1-sort-seeds.md"), BOARD_TASK).unwrap();
+    fs::write(
+        repo.0.join(".tasklode/boards/seeds/TL-2-plant.md"),
+        BOARD_TASK.replace("TL-1", "TL-2").replace("todo", "done"),
+    )
+    .unwrap();
+
+    success(
+        status_command(&settings, &["service", "add"])
+            .current_dir(&repo.0)
+            .output()
+            .unwrap(),
+    );
+    let missing_root = {
+        let missing = Repo::demo();
+        success(
+            status_command(&settings, &["service", "add"])
+                .current_dir(&missing.0)
+                .output()
+                .unwrap(),
+        );
+        missing.0.canonicalize().unwrap()
+    };
+
+    let stdout = success(
+        status_command(&settings, &["status"])
+            .current_dir(repo.0.join(MAIN))
+            .output()
+            .unwrap(),
+    );
+    assert!(stdout.contains(concat!("Tasklode ", env!("CARGO_PKG_VERSION"))));
+    assert!(stdout.contains("Repository folder is missing or inaccessible"));
+    assert!(stdout.contains("tasklode service remove PATH"));
+    assert!(stdout.contains("main\t.tasklode/boards/main\t1"));
+    assert!(stdout.contains("seeds\t.tasklode/boards/seeds\t0"));
+
+    let status: Value = serde_json::from_str(&success(
+        status_command(&settings, &["--status", "--json", "--root"])
+            .arg(repo.0.join(MAIN))
+            .output()
+            .unwrap(),
+    ))
+    .unwrap();
+    let service = &status["service"];
+    let repositories = service["repositories"].as_array().unwrap();
+    let slug = repositories[0]["slug"].as_str().unwrap();
+    let board_url = format!("http://{slug}.tasklode.localhost:4280/");
+    assert!(stdout.contains(&board_url));
+    assert_eq!(
+        status,
+        json!({
+            "version": env!("CARGO_PKG_VERSION"),
+            "service": {
+                "installed": service["installed"].as_bool().unwrap(),
+                "running": service["running"].as_bool().unwrap(),
+                "port": 4280,
+                "url": "http://tasklode.localhost:4280/",
+                "repositories": repositories,
+            },
+            "repository": {
+                "root": repo.0.canonicalize().unwrap(),
+                "url": board_url,
+                "boards": repo.json(&["board", "list"]),
+            },
+        }),
+    );
+    assert_eq!(repositories.len(), 2);
+    assert_eq!(
+        repositories[0],
+        json!({
+            "slug": slug,
+            "path": repo.0.canonicalize().unwrap(),
+            "url": board_url,
+            "warning": null,
+        })
+    );
+    assert_eq!(repositories[1]["path"], json!(missing_root));
+    assert_eq!(
+        repositories[1]["warning"],
+        "Repository folder is missing or inaccessible"
+    );
+}
+
+#[test]
+fn status_succeeds_outside_a_repository() {
+    let settings = Repo::empty();
+    let stdout = success(status_command(&settings, &["status"]).output().unwrap());
+    assert!(stdout.contains("Outside a Tasklode repository"));
+    assert!(stdout.contains("Run `tasklode` to set up or `cd` into a repository"));
+    let status: Value = serde_json::from_str(&success(
+        status_command(&settings, &["status", "--json"])
+            .output()
+            .unwrap(),
+    ))
+    .unwrap();
+    assert_eq!(status["repository"], Value::Null);
+    assert_eq!(status["service"]["repositories"], json!([]));
+}
+
+#[test]
+fn version_forms_print_the_same_version_without_a_repository() {
+    let repo = Repo::empty();
+    let expected = concat!("tasklode ", env!("CARGO_PKG_VERSION"), "\n");
+    for form in ["version", "--version", "-V", "-v"] {
+        assert_eq!(repo.text(&[form]), expected, "{form}");
+    }
+}
+
 #[test]
 fn grouped_help_and_agent_guide_are_available_without_a_repository() {
     let repo = Repo::empty();
     let help = repo.text(&["--help"]);
+    assert!(help.starts_with("Task boards stored as Markdown files in git\n"));
     assert_eq!(repo.text(&["help"]), help);
+    assert_eq!(repo.text(&["-h"]), help);
     for heading in [
         "Get started",
         "Work with tasks",
@@ -3277,10 +3575,26 @@ fn grouped_help_and_agent_guide_are_available_without_a_repository() {
     ] {
         assert!(help.contains(heading), "{help}");
     }
+    assert!(help.contains("tasklode status"));
     assert!(help.contains("More: tasklode help <command> · tasklode help agents"));
     assert!(help.find("Maintenance").unwrap() < help.find("Options:").unwrap());
     assert!(!help.contains("\n\n\n"), "{help}");
-    assert_eq!(repo.text(&["help", "move"]), repo.text(&["move", "--help"]));
+    for (command, heading, accepts_trailing_help) in [
+        (&["move"][..], "Move a card", false),
+        (&["board"][..], "Manage boards in this repository", true),
+        (&["user"][..], "Manage the people in users.yml", true),
+        (&["validate"][..], "Check task files", true),
+        (&["board", "list"][..], "List board IDs", true),
+        (&["board", "add"][..], "Add a board", false),
+    ] {
+        let help = repo.text(&[command, &["--help"]].concat());
+        assert!(help.starts_with(heading), "{help}");
+        assert_eq!(repo.text(&[&["help"], command].concat()), help);
+        assert!(repo.text(&[command, &["-h"]].concat()).starts_with(heading));
+        if accepts_trailing_help {
+            assert_eq!(repo.text(&[command, &["help"]].concat()), help);
+        }
+    }
     for command in [
         &["list"][..],
         &["new"],
@@ -3304,6 +3618,37 @@ fn grouped_help_and_agent_guide_are_available_without_a_repository() {
         include_str!("../../../docs/agent-install.md"),
     ] {
         assert!(doc.contains(guide));
+    }
+}
+
+#[test]
+fn help_remains_a_valid_positional_argument() {
+    let repo = Repo::demo();
+    let out = repo.run(&["show", "help"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(out.stderr, b"error: no task `help`\n");
+}
+
+#[test]
+fn unknown_commands_point_to_help_and_typos_suggest_a_command() {
+    let repo = Repo::empty();
+    for (args, typo, suggestion) in [
+        (&["baord"][..], "baord", Some("board")),
+        (&["board", "renmae"][..], "renmae", Some("rename")),
+        (&["zzzz"][..], "zzzz", None),
+    ] {
+        let out = repo.run(args);
+        assert_eq!(out.status.code(), Some(2));
+        assert!(out.stdout.is_empty());
+        let error = String::from_utf8(out.stderr).unwrap();
+        assert!(error.starts_with(&format!("error: unrecognized subcommand '{typo}'")));
+        assert!(error.contains("Run 'tasklode help'"));
+        if let Some(command) = suggestion {
+            assert!(
+                error.contains(&format!("Did you mean '{command}'?")),
+                "{error}"
+            );
+        }
     }
 }
 
@@ -3337,7 +3682,7 @@ fn board_add_previews_without_writing_and_normalizes_folder() {
         "add",
         "herbs",
         "--folder",
-        r"docs\herbs",
+        r"docs/\herbs\\",
         "--import",
         "ideas.yml",
         "--format",

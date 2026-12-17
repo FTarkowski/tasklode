@@ -80,6 +80,8 @@ struct WrittenFile {
 
 impl Setup {
     pub fn plan(root: &Path, folder: &Path, source: SetupSource<'_>) -> Result<Self, WriteError> {
+        let normalized = crate::portable_path(folder)?;
+        let folder = Path::new(&normalized);
         Self::plan_many(
             root,
             &[(
@@ -128,7 +130,7 @@ impl Setup {
         folder: &Path,
         entry: SetupSource<'_>,
     ) -> Result<Self, WriteError> {
-        let normalized = crate::board_settings::portable_path(folder)?;
+        let normalized = crate::portable_path(folder)?;
         let folder = Path::new(&normalized);
         Config::load(root).map_err(WriteError::File)?;
         let entries = [SetupSource::Existing, entry];
@@ -144,7 +146,15 @@ impl Setup {
         root: &Path,
         boards: &[(&str, &Path, &[SetupSource<'_>])],
     ) -> Result<Self, WriteError> {
-        let &(first_id, first_folder, _) = boards
+        let root = root
+            .canonicalize()
+            .map_err(|error| settings_error(root, &error))?;
+        let root = root.as_path();
+        let normalized = boards
+            .iter()
+            .map(|&(_, folder, _)| crate::portable_path(folder))
+            .collect::<Result<Vec<_>, _>>()?;
+        let &(first_id, _, _) = boards
             .first()
             .ok_or_else(|| WriteError::Invalid("select a board".into()))?;
         let manifest_path = setup_manifest(root, true)?;
@@ -154,22 +164,12 @@ impl Setup {
             .transpose()
             .map_err(|error| settings_error(&config_path, &error))?;
         validate_board_id(first_id)?;
-        let mut text = original.clone().map_or_else(
-            || {
-                initial_config(
-                    root,
-                    first_id,
-                    &first_folder
-                        .to_str()
-                        .ok_or_else(|| WriteError::Invalid("board folder must be UTF-8".into()))?
-                        .replace('\\', "/"),
-                    "TL",
-                )
-            },
-            Ok,
-        )?;
+        let mut text = original
+            .clone()
+            .map_or_else(|| initial_config(root, first_id, &normalized[0], "TL"), Ok)?;
         let mut planned = Vec::new();
-        for (index, &(id, folder, sources)) in boards.iter().enumerate() {
+        for (index, (&(id, _, sources), folder)) in boards.iter().zip(&normalized).enumerate() {
+            let folder = Path::new(folder);
             let existing = sources
                 .iter()
                 .any(|source| matches!(source, SetupSource::Existing));
@@ -361,7 +361,7 @@ impl Setup {
                     && !checked_path(root, ancestor)?.exists()
                     && !folders.iter().any(|dir| dir == ancestor)
                 {
-                    folders.push(ancestor.to_path_buf());
+                    folders.push(manifest_path_value(ancestor.to_path_buf()));
                 }
             }
         }
@@ -371,7 +371,7 @@ impl Setup {
             .map(|(path, text)| {
                 (
                     WrittenFile {
-                        path,
+                        path: manifest_path_value(path),
                         version: version(text.as_bytes()),
                     },
                     text,
@@ -379,7 +379,7 @@ impl Setup {
             })
             .unzip();
         let manifest = Manifest {
-            board_folder: first_folder.into(),
+            board_folder: normalized[0].as_str().into(),
             extra_folders: planned
                 .iter()
                 .skip(1)
@@ -411,7 +411,12 @@ impl Setup {
 
     pub fn migrated_folder(source: &str) -> Option<String> {
         let (_, folder) = migration_header(source)?.split_once(" | FOLDER: ")?;
-        Some(folder.trim_end_matches(" -->").replace("&#45;&#45;", "--"))
+        Some(
+            folder
+                .trim_end_matches(" -->")
+                .replace("&#45;&#45;", "--")
+                .replace('\\', "/"),
+        )
     }
 
     pub fn imported_from(text: &str) -> Option<String> {
@@ -455,7 +460,7 @@ impl Setup {
             "\n"
         };
         let mut displayed = String::new();
-        for ch in folder.to_string_lossy().chars() {
+        for ch in crate::portable_path(folder)?.chars() {
             if ch.is_control() {
                 displayed.extend(ch.escape_default());
             } else {
@@ -475,7 +480,7 @@ impl Setup {
             format!("# {summary}{eol}# {MIGRATION_NOTICE}{eol}")
         };
         self.manifest.migrations.push(Migration {
-            path: path.into(),
+            path: manifest_path_value(path.into()),
             header,
             before: version(original.as_bytes()),
         });
@@ -876,6 +881,14 @@ fn lock(file: &File, path: &Path) -> Result<(), WriteError> {
         .map_err(|error| settings_error(path, &error))
 }
 
+fn manifest_path_value(path: PathBuf) -> PathBuf {
+    #[cfg(windows)]
+    if let Some(text) = path.to_str() {
+        return PathBuf::from(text.replace('\\', "/"));
+    }
+    path
+}
+
 fn safe_relative(path: &Path) -> bool {
     !path.as_os_str().is_empty()
         && path
@@ -969,6 +982,57 @@ mod tests {
         let config = Config::load(&root.0).unwrap();
         assert_eq!(config.agent_queue.status.as_deref(), Some("review"));
         assert_eq!(config.agent_queue.columns, Some(vec!["todo".into()]));
+    }
+
+    #[test]
+    fn setup_normalizes_board_paths_in_config_headers_and_undo() {
+        let root = Dir::new();
+        let folder = Path::new(r"docs\\todo\\");
+        let extra = Path::new(r"docs/next\items");
+        let source = Path::new("docs/list.yml");
+        let original = "- title: Plant mint\r\n";
+        fs::create_dir(root.0.join("docs")).unwrap();
+        fs::write(root.0.join(source), original).unwrap();
+        let sources = [SetupSource::Collection(original, ImportFormat::Yaml)];
+        let mut plan = Setup::plan_many(
+            &root.0,
+            &[
+                ("todo", folder, &sources),
+                ("next", extra, &[SetupSource::Empty]),
+            ],
+        )
+        .unwrap();
+        plan.mark_migrated(source, original, ImportFormat::Yaml, folder, 1)
+            .unwrap();
+        plan.apply(&root.0).unwrap();
+        let config = fs::read_to_string(root.0.join(CONFIG)).unwrap();
+        assert!(config.contains("docs/todo"));
+        assert!(config.contains("docs/next/items"));
+        assert!(!config.contains('\\'));
+        let manifest = fs::read_to_string(root.0.join(MANIFEST)).unwrap();
+        assert!(manifest.contains("docs/todo/TL-1-plant-mint.md"));
+        assert!(manifest.contains("docs/next/items"));
+        assert!(!manifest.contains("\\\\"));
+        let marked = fs::read_to_string(root.0.join(source)).unwrap();
+        assert_eq!(
+            Setup::migrated_folder(&marked).as_deref(),
+            Some("docs/todo")
+        );
+        assert!(marked.contains("FOLDER: docs/todo\r\n"));
+        Setup::undo(&root.0, false).unwrap();
+        assert_eq!(fs::read_to_string(root.0.join(source)).unwrap(), original);
+        assert!(!root.0.join("docs/todo").exists());
+        assert!(!root.0.join("docs/next").exists());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn manifest_paths_from_native_joins_use_forward_slashes() {
+        let path = Path::new(r"docs\todo").join("task.md");
+        assert_eq!(
+            manifest_path_value(path).to_str(),
+            Some("docs/todo/task.md")
+        );
     }
 
     #[test]

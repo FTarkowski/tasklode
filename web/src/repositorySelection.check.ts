@@ -12,4 +12,6 @@ const unavailable = { ...repos[0], warning: 'Missing config' }
 assert.equal(selectRepository([unavailable, repos[1]], null, 'garden'), repos[1])
 assert.equal(selectRepository([unavailable, repos[1]], 'garden', 'studio'), unavailable)
 assert.equal(selectRepository([unavailable], null, null), undefined)
-console.log('repository selection: 9 checks passed')
+// The same explicit URL works again after a refreshed catalog reports the restored repository.
+assert.equal(selectRepository(repos, unavailable.slug, null), repos[0])
+console.log('repository selection: 10 checks passed')

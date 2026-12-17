@@ -94,6 +94,7 @@ fn repository_router(access: routing::Access) -> Router {
         .route("/api/about", get(about))
         .route("/api/changes", get(changes))
         .route("/api/git", get(git_status))
+        .route("/api/git/repositories", get(git_repositories))
         .route("/api/git/commit", post(git_commit))
         .route("/api/boards", get(boards))
         .route("/api/boards/{id}", get(board))
@@ -335,8 +336,18 @@ fn task_config(app: &App, actor: &Actor) -> Result<Config, WriteError> {
         .with_actor(&app.root, actor.id.as_deref())
 }
 
-async fn git_status(Extension(app): Extension<App>) -> Result<Response, Response> {
-    let result = tokio::task::spawn_blocking(move || git::status(&app.root))
+async fn git_status(
+    Extension(app): Extension<App>,
+    Query(target): Query<git::Target>,
+) -> Result<Response, Response> {
+    let result = tokio::task::spawn_blocking(move || git::status(&app.root, &target))
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response())?;
+    Ok(written(result.map(Json), StatusCode::OK))
+}
+
+async fn git_repositories(Extension(app): Extension<App>) -> Result<Response, Response> {
+    let result = tokio::task::spawn_blocking(move || git::repository_statuses(&app.root))
         .await
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response())?;
     Ok(written(result.map(Json), StatusCode::OK))
@@ -350,12 +361,13 @@ struct CommitMessage {
 
 async fn git_commit(
     Extension(app): Extension<App>,
+    Query(target): Query<git::Target>,
     Json(commit): Json<CommitMessage>,
 ) -> Result<Response, Response> {
     let guard = app.writer.lock_owned().await;
     let result = tokio::task::spawn_blocking(move || {
         let _guard = guard;
-        git::commit(&app.root, &commit.message)
+        git::commit(&app.root, &target, &commit.message)
     })
     .await
     .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response())?;
@@ -1058,6 +1070,14 @@ mod tests {
                 .contains("Waiting")
         );
         std::fs::remove_file(first.join(".tasklode/config.yml")).unwrap();
+        let response = send(read("/api/about", "tasklode.localhost:4280", None))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let about: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        let second_path = second.canonicalize().unwrap();
+        assert_eq!(about["path"], serde_json::json!(second_path));
         std::fs::remove_dir_all(&second).unwrap();
         let response = send(read("/api/repositories", "tasklode.localhost:4280", None))
             .await
@@ -1094,6 +1114,7 @@ mod tests {
         let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
         let pinned: serde_json::Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(pinned["repos"][0], catalog["repos"][1]);
+        assert_eq!(pinned["repos"][0]["path"], serde_json::json!(second_path));
         std::fs::write(first.join(".tasklode/config.yml"), before).unwrap();
         assert_eq!(
             send(read("/api/boards", "tasklode.localhost:4280", None))
@@ -1101,6 +1122,15 @@ mod tests {
                 .unwrap()
                 .status(),
             StatusCode::OK
+        );
+        let response = send(read("/api/repositories", "tasklode.localhost:4280", None))
+            .await
+            .unwrap();
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let restored: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(
+            restored["repos"][0],
+            serde_json::json!({"slug": "first", "name": "first"})
         );
         repositories::remove(&list, &second).unwrap();
         assert_eq!(
@@ -1254,7 +1284,7 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&config_path).unwrap(), before);
         assert_eq!(
             app.clone()
-                .oneshot(write(Method::POST, path, &add("new/work")))
+                .oneshot(write(Method::POST, path, &add(r"new\\work\\")))
                 .await
                 .unwrap()
                 .status(),

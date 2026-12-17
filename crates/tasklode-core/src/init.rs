@@ -20,8 +20,11 @@ impl Config {
         if exists(&config_path)? {
             return Ok(None);
         }
-        let text = initial_config(root, "main", board, prefix)?;
-        let board_path = Path::new(board);
+        let board = crate::portable_path(Path::new(board)).map_err(|error| {
+            WriteError::Invalid(format!("board `main` path `{board}`: {error}"))
+        })?;
+        let text = initial_config(root, "main", &board, prefix)?;
+        let board_path = Path::new(&board);
 
         let mut created = Vec::new();
         let folder = root.join(board_path);

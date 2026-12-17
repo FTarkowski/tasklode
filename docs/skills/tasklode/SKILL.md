@@ -15,20 +15,64 @@ Use `--root` and `--board` when the repository or board needs to be explicit. Ed
 Working with Tasklode as an agent
 
 Register your ID with the human's approval, then use it with --as on task writes.
-  tasklode user add @helper --kind agent
+  tasklode user add @coder-bot --kind agent
 
 Find, claim and read the task. If a claim exits with code 3, choose another task.
   tasklode next --json
-  tasklode claim TL-7 --as @helper
+  tasklode claim TL-7 --as @coder-bot
   tasklode show TL-7 --body-only
-  tasklode next --claim --as @helper --json   # Select and claim in one step
+  tasklode next --claim --as @coder-bot --json   # Select and claim in one step
 
 Record progress, then move the task or hand it off for review.
-  tasklode note TL-7 'Checked the logs' --as @helper
-  tasklode move TL-7 --status review --as @helper
-  tasklode handoff TL-7 --as @helper --done 'Updated the parser' --checked 'cargo test'
+  tasklode note TL-7 'Checked the logs' --as @coder-bot
+  tasklode move TL-7 --status review --as @coder-bot
+  tasklode handoff TL-7 --as @coder-bot --done 'Updated the parser' --checked 'cargo test'
 
-Use --board ID to select a board. Use --dry-run to preview board changes.
+Create well-formed tasks
+
+Use a short, imperative title. Fill in priority, area (if the board uses areas),
+tags, and assignees from the request or established context. Use configured
+priorities and areas and registered assignees. Set the due date and task links
+(blocked_by and next_steps) when the request or context provides them. Use
+tasklode link with --blocked-by or --next and full task IDs to add links after
+creation.
+
+Leave unknown fields empty and never guess, especially for due dates. If the
+missing information matters, ask the human or add a question under ## Notes.
+Propose the board's highest priority and set it only after the human approves.
+
+Write the body in Markdown. Use ## Description for context and why the task
+matters, ## Acceptance criteria for a checklist (- [ ]), and ## Notes for dated
+entries (- YYYY-MM-DD @member: ...), newest last. Keep paragraphs short, use
+lists for multiple points, put commands in fenced code blocks, and refer to
+related work with links or full task IDs.
+
+Example with a configured Website area, a high priority below the highest, and
+registered @coder-bot and @review-bot. Save this Markdown as task-body.md.
+
+    ## Description
+
+    Check the help page links so readers can find the guides.
+
+    ## Acceptance criteria
+
+    - [ ] Fix any broken links on the help page.
+    - [ ] Run the link checker.
+
+    ## Notes
+
+    - 2026-12-17 @coder-bot: The help page is the only page in scope.
+
+Create the task, then use its returned ID to update fields when the plan changes
+(TL-42 is an example ID).
+
+  tasklode new --title 'Check help page links' --priority high \
+    --area Website --tag docs --assignee @coder-bot --due 2026-12-20 \
+    --body-file task-body.md --as @coder-bot
+  tasklode edit TL-42 --priority medium --assignee @review-bot \
+    --add-tag review --as @coder-bot
+
+Task ID commands search all boards by default. Use --board ID to restrict task selection or choose a board for list, next, new, or import. Use --dry-run to preview board changes.
 Manage boards with the human's approval.
   tasklode board list --json
   tasklode board add nursery --folder boards/nursery
@@ -45,5 +89,3 @@ For an overview, use `tasklode list --fields id,title,status --json`. For a cond
 Check the repository queue in `.tasklode/config.yml` or **Settings → Board → Agent queue**. `next.columns` controls the search order for `next` and `next --claim`, skipping done columns. If omitted, only the first non-done column is searched. An empty list selects no work. Use `claim ID` for a known task. `handoff.status` sets the target column for `handoff`, which otherwise moves the task one column forward. An explicit `--status` overrides either setting for that invocation.
 
 Pass `--as @your-id` on task writes. It must be registered in `users.yml` and also serves as the note author. IDs accept `3`, `'#3'` or `TL-3` with the default prefix. JSON goes to stdout and errors go to stderr. Exit codes are `0` for success, `1` for a refused operation or no next task, `2` for invalid syntax or an existing config during `init`, and `3` for a file or claim conflict. Re-read and review before retrying a conditional edit.
-
-Use the priorities defined on the board as agreed with the user. Priorities can be customized, and agents and people have the same rights to set them.

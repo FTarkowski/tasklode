@@ -1,11 +1,10 @@
-import { useEffect, useId, useRef, useState } from 'react'
-import type { GitStatus } from './api.ts'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { getGit, getGitRepositories } from './api.ts'
+import type { GitRepositoryStatus } from './api.ts'
 import { withUrlParam } from './cardPanel.ts'
 import { gitStatusPreview } from './gitStatus.ts'
 import { t } from './i18n/index.ts'
-import type { useGitCommit, useGitStatus } from './useGitStatus.ts'
-
-type Git = ReturnType<typeof useGitStatus>
+import { useGitCommit, useGitData } from './useGitStatus.ts'
 
 type GitCommit = ReturnType<typeof useGitCommit>
 
@@ -42,9 +41,12 @@ function CommitForm({ state, showMessage }: { state: GitCommit; showMessage: boo
   )
 }
 
-export function GitQuickCommit({ git, state, onSettings }: {
-  git: Git
-  state: GitCommit
+export function GitQuickCommit({ boardId, refresh, offline, locked, onCommit, onSettings }: {
+  boardId?: string
+  refresh: number
+  offline: boolean
+  locked: boolean
+  onCommit: () => void
   onSettings: (trigger: HTMLButtonElement) => void
 }) {
   const trigger = useRef<HTMLButtonElement>(null)
@@ -54,7 +56,10 @@ export function GitQuickCommit({ git, state, onSettings }: {
   const panelId = useId()
   const [open, setOpen] = useState(false)
   const [hideTooltip, setHideTooltip] = useState(false)
-  const { status, reload } = git
+  const load = useCallback((signal: AbortSignal) => getGit(boardId, signal), [boardId])
+  const { status, error, reload } = useGitData(load, refresh, offline)
+  const state = useGitCommit({ status, error, reload: onCommit }, boardId === undefined ? undefined : { board: boardId },
+    locked || boardId === undefined, offline)
   const preview = status && gitStatusPreview(status)
 
   function position() {
@@ -132,22 +137,40 @@ export function GitQuickCommit({ git, state, onSettings }: {
   )
 }
 
-export default function GitPanel({ status, state, locked }: { status?: GitStatus; state: GitCommit; locked: boolean }) {
-  if (!status) return <p role="status">{state.unavailable}</p>
+function RepositoryPanel({ status, locked, offline, onCommit }: {
+  status: GitRepositoryStatus
+  locked: boolean
+  offline: boolean
+  onCommit: () => void
+}) {
+  const state = useGitCommit({ status, error: '', reload: onCommit }, { repository: status.path }, locked, offline)
   return (
-    <>
+    <section className="settings-group">
+      <h3>{status.path === '.' ? t('git.rootRepository') : status.path}</h3>
       <p>{gitStatusPreview(status).summary}</p>
-      <ChangedFiles paths={status.dirty} />
-      <section className="settings-group">
-        <h3>{t('git.lastCommit')}</h3>
-        {status.last_commit ? <>
-          <p>{status.last_commit.subject}</p>
-          <p className="git-commit-meta"><code title={status.last_commit.hash}>{status.last_commit.hash.slice(0, 7)}</code>
-            {' · '}{status.last_commit.author}{' · '}<time dateTime={status.last_commit.date}>{status.last_commit.date.slice(0, 10)}</time>
-          </p>
-        </> : <p>{t('git.noCommits')}</p>}
-      </section>
-      {!!status.dirty.length && !locked && <CommitForm state={state} showMessage />}
-    </>
+      {!!status.dirty.length && <ul className="git-files" aria-label={t('git.changedFiles')}>
+        {status.dirty.map((path, index) => <li key={index}>{path}</li>)}
+      </ul>}
+      {status.last_commit ? <>
+        <p>{t('git.lastCommit')}</p>
+        <p>{status.last_commit.subject}</p>
+        <p className="git-commit-meta"><code title={status.last_commit.hash}>{status.last_commit.hash.slice(0, 7)}</code>
+          {' · '}{status.last_commit.author}{' · '}<time dateTime={status.last_commit.date}>{status.last_commit.date.slice(0, 10)}</time>
+        </p>
+      </> : <p>{t('git.noCommits')}</p>}
+      <CommitForm state={state} showMessage={!!status.dirty.length} />
+    </section>
   )
+}
+
+export default function GitPanel({ refresh, offline, locked, onCommit }: {
+  refresh: number
+  offline: boolean
+  locked: boolean
+  onCommit: () => void
+}) {
+  const { status, error } = useGitData(getGitRepositories, refresh, offline)
+  if (!status) return <p role="status">{offline ? t('git.offline') : error || t('git.loading')}</p>
+  return status.map((repository) => <RepositoryPanel key={repository.path}
+    status={repository} locked={locked} offline={offline} onCommit={onCommit} />)
 }

@@ -25,7 +25,11 @@ Maintenance
   validate  renumber  import  adopt  link  unlink  priority  config
   self-update  serve  setup --undo
 
-More: tasklode help <command> · tasklode help agents";
+More: tasklode help <command> · tasklode help agents
+  Use help <command> <subcommand> or <command> --help (also -h).
+  Commands without positional arguments also accept <command> help.
+  tasklode version         Print the installed version
+  tasklode status          Show service and repository status";
 
 pub const AGENT_HELP: &str = include_str!("agents.txt");
 
@@ -33,6 +37,13 @@ pub const AGENT_HELP: &str = include_str!("agents.txt");
 #[command(
     name = "tasklode",
     version,
+    disable_version_flag = true,
+    arg(clap::Arg::new("version")
+        .short('V')
+        .visible_short_alias('v')
+        .long("version")
+        .help("Print version")
+        .action(clap::ArgAction::Version)),
     about = "Task boards stored as Markdown files in git",
     help_template = "{about}\n\n{usage-heading} {usage}{after-help}\n\nOptions:\n{options}",
     after_help = GROUPED_HELP
@@ -41,7 +52,7 @@ pub struct Cli {
     /// Repository folder (default: discover from the current directory)
     #[arg(long, global = true, value_name = "DIR")]
     pub root: Option<PathBuf>,
-    /// Board ID (default: first configured board), or a folder for init
+    /// Board ID (task ID commands search all boards by default), or a folder for init
     #[arg(long, global = true, value_name = "ID_OR_FOLDER")]
     pub board: Option<String>,
     /// Print JSON to stdout
@@ -53,8 +64,24 @@ pub struct Cli {
     /// Print the board URL without opening a browser on startup
     #[arg(long, global = true)]
     pub no_open: bool,
+    /// Show service and repository status
+    #[arg(long)]
+    pub status: bool,
     #[command(subcommand)]
     pub command: Option<Command>,
+}
+
+pub fn with_leaf_help(command: clap::Command) -> clap::Command {
+    if command.has_subcommands() {
+        return command.mut_subcommands(with_leaf_help);
+    }
+    if command.get_positionals().next().is_none() {
+        return command
+            .disable_help_subcommand(true)
+            .subcommand_negates_reqs(true)
+            .subcommand(clap::Command::new("help").hide(true));
+    }
+    command
 }
 
 #[derive(Clone, Copy, clap::ValueEnum)]
@@ -110,6 +137,10 @@ pub struct SetupArgs {
 pub enum Command {
     #[command(hide = true, help_template = AGENT_HELP)]
     Agents,
+    /// Print the installed version
+    Version,
+    /// Show service and repository status
+    Status,
     /// Find a task list and set up a board
     Setup(SetupArgs),
     /// Set up a board in an existing repository

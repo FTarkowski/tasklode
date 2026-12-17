@@ -7,16 +7,25 @@ Run `tasklode` from your repository root to open the board or start the setup wi
 | Option | Default and behavior |
 |---|---|
 | `--root <dir>` | Walk up from the current directory and use the first directory containing `.tasklode/`. `init`, `setup`, and bare `tasklode` default to the current directory. |
-| `--board <id>` | Select a board explicitly. If omitted, use `default_board` from `config.yml` or the first listed board when that setting is absent or points to a missing board. With `init`, pass a folder instead. `adopt` selects its board by the folder argument. `validate` and `serve` use all boards. |
+| `--board <id>` | Restrict task selection to this board. With no flag, [task ID commands](#task-id-arguments) search all boards. `new`, `import`, `list`, and `next` use `default_board` from `config.yml` or the first listed board if that setting is absent or points to a missing board. With `init`, pass a folder instead. `adopt` selects its board by the folder argument. `validate` and `serve` use all boards. |
 | `--no-open` | Skip launching a browser with bare `tasklode`, `setup`, or `serve --all`. |
 | `--json` | Print one JSON value to stdout. Diagnostics go to stderr. |
 | `--as @user` | Attribute a writing command to an ID from `users.yml`. When a task changes, the CLI records `updated_by` alongside `updated`. It also uses the ID as the note author. |
 
-Global options may appear before or after a command. Run `tasklode <command> --help` for a short example.
+Global options may appear before or after a command.
+
+## Help and version
+
+- Use `tasklode help`, `tasklode --help`, or `tasklode -h` for the grouped overview.
+- Use `tasklode help <command>` or `tasklode <command> --help` (also `-h`) for command help. For nested commands, use `tasklode help board add` or `tasklode board add --help`.
+- Commands without positional arguments also accept `help` after the command, as in `tasklode board help` or `tasklode user help`. Use `tasklode help agents` for the agent workflow.
+- Use `tasklode version`, `tasklode --version`, `tasklode -V`, or `tasklode -v` to print the installed version.
 
 ## Task ID arguments
 
-Task ID arguments for the selected board, including `move --before`, accepts `3`, `'#3'`, or the full ID `TL-3` with a case-insensitive prefix. Quote `'#3'` in the shell to pass it as an argument. An unknown or ambiguous ID gives `error: no task` with the supplied argument. Output uses the full ID as stored in the task file. Link targets in `--blocked-by`, `--next`, `--after`, and `--before` use the exact full ID and can refer to tasks on other boards.
+Use `show`, `edit`, `move`, `note`, `archive`, `restore`, `claim`, `handoff`, `link`, and `unlink` with a task ID from any configured board. If you pass `--board` and the task is elsewhere, the error names its board. Duplicate IDs are rejected, with the boards listed and a hint to run `tasklode renumber`.
+
+These commands accept `3`, `'#3'`, or the full ID `TL-3` with a case-insensitive prefix. Quote `'#3'` in the shell. Unknown IDs and ambiguous short IDs give `error: no task` with the supplied argument. Output uses the full ID stored in the file. The `move --before` task must be on the same board as the task being moved. Link targets in `--blocked-by`, `--next`, `--after`, and `--before` use exact full IDs and can refer to tasks on other boards, including when `--board` selects the link owner’s board.
 
 The [personal display and interaction preferences](task-format.md#8-preferencesidyml) apply to the web views. CLI input and output use the ID forms above.
 
@@ -25,6 +34,7 @@ The [personal display and interaction preferences](task-format.md#8-preferencesi
 | Command | Options and behavior |
 |---|---|
 | `tasklode` | Start the local board server and launch a browser when `.tasklode/config.yml` exists. Start the setup wizard otherwise. |
+| `status`, `--status` | Show the version, background service and registered repositories, and this repository’s board URL and open task counts. Discovers the repository from the current directory or `--root`. Outside a Tasklode repository, prints setup guidance and exits successfully. |
 | `setup` | Find task sources and configure one or more boards. See [First run](#first-run) for all flags and undo. |
 | `board list` | List configured boards in order with their ID, folder and open task count. JSON rows use `id`, `folder` and `open_task_count`. Done and archived tasks are excluded. |
 | `board add ID --folder PATH [--import FILE --format F]` | Append one board to an existing configuration. Use a repository-relative folder and an explicit board ID. Optional import formats are `gfm`, `csv`, `yaml`, and `todotxt`. |
@@ -70,7 +80,7 @@ The [personal display and interaction preferences](task-format.md#8-preferencesi
 | `service remove [PATH]` | Remove a repository from the list. Omit the path to discover it from the current directory. |
 | `service list` | Show repository paths and their direct addresses on the default port. |
 | `service install` | Register and start the current user's login service. Also register the current repository when it has a Tasklode config. |
-| `service uninstall` | Stop and unregister the login service. Keep the repository list. |
+| `service uninstall` | Stop and unregister the login service. Keep the repository list. To clear it, run `tasklode service list` and remove each entry with `tasklode service remove PATH`. |
 | `service status` | Show login registration, whether the multi-repository server responds on port 4280, the log path, and the repository list. |
 
 For `new` and `edit`, pass `--body TEXT` for inline Markdown or `--body-file PATH` for a UTF-8 file. Use `--body-file -` to read stdin. An empty `--body ''` clears the body on edit.
@@ -85,7 +95,7 @@ The line editor can add fields to a flow-style YAML mapping during adoption. To 
 
 Without `--version V`, `edit` reads the current task and uses that version in the write. Pass an earlier version to check that the task still matches what you reviewed. After a conflict, read the task again and review the change before retrying.
 
-A writable server repairs duplicate IDs at startup and after disk changes, even with no browser open. CLI commands that modify the board or its configuration check for duplicate IDs before writing. Repairs record `system` or the supplied `--as` member. Use `renumber --dry-run --json` to inspect the proposed repairs without writing. `validate` and `serve --read-only` leave the files untouched. See [task IDs and collision repair](task-format.md#duplicate-task-ids).
+A writable server repairs duplicate IDs at startup and after disk changes, even with no browser open. CLI write commands that operate on a board or its configuration can repair duplicates automatically. Commands that take a task ID report a collision for the requested ID before editing it. Repairs record `system` or the supplied `--as` member. Use `renumber --dry-run --json` to inspect the proposed repairs without writing. `validate` and `serve --read-only` leave the files untouched. See [task IDs and collision repair](task-format.md#duplicate-task-ids).
 
 Use `--dry-run` on board changes to validate and preview without writing. Use `--json` for structured output. `tasklode help` groups commands by job, and `tasklode help agents` shows the agent workflow.
 
@@ -128,7 +138,7 @@ Run `tasklode setup --undo` from the same directory or pass the same `--root`. U
 
 When the multi-repository server is already on port 4280, single-repository startup picks a free port by default. An explicit `--port` still uses the given value.
 
-The user-level list is stored in `$XDG_CONFIG_HOME/tasklode/repos.json` on Linux (defaults to `~/.config/tasklode/repos.json`), `~/Library/Application Support/tasklode/repos.json` on macOS, or `%APPDATA%\tasklode\repos.json` on Windows. Add and remove repositories while the server is running. Reload an open page to refresh the switcher. Each board uses the configuration and Git working copy of its repository. Repositories with a missing folder or missing `.tasklode/config.yml` are skipped. The repository picker and `tasklode service status` show a warning. Remove a stale entry with `tasklode service remove PATH`.
+The user-level list is stored in `$XDG_CONFIG_HOME/tasklode/repos.json` on Linux (defaults to `~/.config/tasklode/repos.json`), `~/Library/Application Support/tasklode/repos.json` on macOS, or `%APPDATA%\tasklode\repos.json` on Windows. Add and remove repositories while the server is running. Reload an open page to refresh the switcher. Each board uses the configuration and Git working copy of its repository. Repositories with a missing folder or missing `.tasklode/config.yml` are skipped. The repository picker, `tasklode service status`, and `tasklode status` show a warning. A restored repository is available again on reload without restarting the service. Remove a stale entry with `tasklode service remove PATH` using the path shown by `tasklode service list`.
 
 At `http://tasklode.localhost:4280/`, choose a repository in the header. The browser remembers the choice. A registered repository also opens directly at `http://<slug>.tasklode.localhost:4280/`. Slugs come from folder names, with numeric suffixes for collisions. Removed addresses stay unassigned to keep old links from opening the wrong repository. Run `tasklode service list` for the assigned addresses.
 
@@ -223,7 +233,10 @@ Command errors are printed as one line on stderr beginning with `error: `. Impor
 | `config id-prefix\|done-statuses` | No output on success |
 | `validate` | `{ "ok": boolean, "tasks": number, "problems": [{ "path": string, "error": string, "warning"?: boolean }] }` |
 | `self-update` | `{ "current": string, "release": string, "update_available": boolean, "updated": boolean, "release_notes": string }` |
+| `status` | `{ "version": string, "service": { "installed": boolean, "running": boolean, "port": number, "url": string, "repositories": [{ "slug": string, "path": string, "url": string, "warning": string or null }] }, "repository": { "root": string, "url": string or null, "boards": [{ "id": string, "folder": string, "open_task_count": number }] } or null }` |
 | `serve` | `{ "url": string, "read_only": boolean }` at startup |
+
+For `status`, `repository` is null outside a configured repository. The board URL uses the registered service address when available or the default `serve` address. If the background service occupies the default port and the repository is unregistered, the board URL is null and `tasklode serve` prints the address when started. Custom and dynamically assigned ports are reported by `serve` at startup. A missing registered folder or configuration is marked in `warning`. Board counts follow `board list`.
 
 A card has string fields `id`, `path`, `title`, `status` and `version`, string arrays `assignees`, `tags`, `blocked_by`, `blocks`, `next_steps`, and `previous_steps`, a boolean `ready`, nullable string fields `priority`, `due`, `rank` and `updated`, an optional `has_handoff: true` flag, and optional strings `area` and `updated_by`. The version is a hash of the full task file. Task details add the strings `created` and `body`. Paths are relative to the repository. `validate` counts each successfully parsed task file once, including archived tasks and tasks with duplicate IDs or unknown references. It emits its JSON report even when it finds problems.
 

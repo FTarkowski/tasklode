@@ -550,6 +550,19 @@ pub(crate) fn rename_if_unchanged(
     write_file(path, destination, Some(expected.as_bytes()), new.as_bytes())
 }
 
+// shortcut: age cannot prove a writer has exited, use OS locks if writes can
+// stay in flight for ten minutes.
+fn stale_task_temp(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|metadata| {
+        metadata.is_file()
+            && metadata
+                .modified()
+                .ok()
+                .and_then(|modified| modified.elapsed().ok())
+                .is_some_and(|age| age >= std::time::Duration::from_secs(10 * 60))
+    })
+}
+
 fn write_file(
     path: &Path,
     destination: &Path,
@@ -557,18 +570,32 @@ fn write_file(
     new: &[u8],
 ) -> Result<(), WriteError> {
     let file_err = |e: std::io::Error| settings_error(path, &e);
-    let tmp = path.with_extension("tasklode-tmp");
-    let mut f = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&tmp)
-        .map_err(|error| {
-            if expected.is_some() && error.kind() == std::io::ErrorKind::AlreadyExists {
-                WriteError::Busy(path.into())
-            } else {
-                file_err(error)
+    let mut tmp = path.with_extension("tasklode-tmp");
+    let mut recovery = 0;
+    let mut f = loop {
+        match fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp)
+        {
+            Ok(file) => break file,
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                if path.extension().is_some_and(|ext| ext == "md") && stale_task_temp(&tmp) {
+                    // Keep the old entry intact. All recovering writers contend
+                    // for the same next name with create_new.
+                    recovery += 1;
+                    tmp = path.with_extension(format!("tasklode-recovery-{recovery}.tasklode-tmp"));
+                    continue;
+                }
+                return Err(if expected.is_some() {
+                    WriteError::Busy(path.into())
+                } else {
+                    file_err(error)
+                });
             }
-        })?;
+            Err(error) => return Err(file_err(error)),
+        }
+    };
     let write = f.write_all(new).and_then(|_| f.sync_all());
     drop(f);
     let result = write.map_err(file_err).and_then(|()| {

@@ -398,16 +398,30 @@ fn edit_entries(
     Ok(new)
 }
 
-pub(crate) fn portable_path(path: &Path) -> Result<String, WriteError> {
+/// Normalize a repository-relative board folder independently of the host OS.
+pub fn portable_path(path: &Path) -> Result<String, WriteError> {
     let path = path
         .to_str()
         .ok_or_else(|| WriteError::Invalid("board folder must be UTF-8".into()))?;
-    if path.as_bytes().get(1) == Some(&b':') && path.as_bytes()[0].is_ascii_alphabetic() {
+    let path = path.replace('\\', "/");
+    let parts = path.split('/');
+    if path.is_empty()
+        || path.starts_with('/')
+        || parts.clone().any(|part| {
+            part == ".."
+                || (part.as_bytes().get(1) == Some(&b':')
+                    && part.as_bytes()[0].is_ascii_alphabetic())
+        })
+    {
         return Err(WriteError::Invalid(
-            "use a repository-relative board folder".into(),
+            "use a repository-relative board folder without `..`".into(),
         ));
     }
-    Ok(path.replace('\\', "/"))
+    let path = parts
+        .filter(|part| !part.is_empty() && *part != ".")
+        .collect::<Vec<_>>()
+        .join("/");
+    Ok(if path.is_empty() { ".".into() } else { path })
 }
 
 fn overlaps(a: &Path, b: &Path) -> bool {

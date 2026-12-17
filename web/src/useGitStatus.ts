@@ -1,18 +1,18 @@
 import { useEffect, useMemo, useState } from 'react'
-import { commitTasks, getGit } from './api.ts'
-import type { GitStatus } from './api.ts'
+import { commitTasks } from './api.ts'
+import type { GitStatus, GitTarget } from './api.ts'
 import { gitCommitUnavailable, taskCommitMessage } from './gitStatus.ts'
 import { t } from './i18n/index.ts'
 
-export function useGitStatus(refresh: number, offline: boolean) {
-  const [status, setStatus] = useState<GitStatus>()
+export function useGitData<T>(load: (signal: AbortSignal) => Promise<T>, refresh: number, offline: boolean) {
+  const [status, setStatus] = useState<T>()
   const [error, setError] = useState('')
   const [revision, setRevision] = useState(0)
 
   useEffect(() => {
     if (offline) return
     const controller = new AbortController()
-    getGit(controller.signal).then((next) => {
+    load(controller.signal).then((next) => {
       if (controller.signal.aborted) return
       setStatus(next)
       setError('')
@@ -24,12 +24,16 @@ export function useGitStatus(refresh: number, offline: boolean) {
         ? t('git.notRepository') : message || t('git.readError'))
     })
     return () => controller.abort()
-  }, [refresh, revision, offline])
+  }, [load, refresh, revision, offline])
 
   return { status, error, reload: () => setRevision((value) => value + 1) }
 }
 
-export function useGitCommit({ status, error, reload }: ReturnType<typeof useGitStatus>, locked: boolean, offline: boolean) {
+export function useGitCommit({ status, error, reload }: {
+  status?: GitStatus
+  error: string
+  reload: () => void
+}, target: GitTarget | undefined, locked: boolean, offline: boolean) {
   const [commitError, setCommitError] = useState('')
   const [draft, setDraft] = useState<string>()
   const [saving, setSaving] = useState(false)
@@ -41,11 +45,11 @@ export function useGitCommit({ status, error, reload }: ReturnType<typeof useGit
   const message = draft ?? suggestion
 
   async function commit() {
-    if (unavailable || committing || !message.trim()) return
+    if (!target || unavailable || committing || !message.trim()) return
     setSaving(true)
     setCommitError('')
     try {
-      await commitTasks(message)
+      await commitTasks(message, target)
       setCommittedStatus(status)
       setDraft(undefined)
       reload()

@@ -31,9 +31,9 @@ handoff:
 
 `next` and `next --claim` search the listed columns in order, skipping `done_statuses`. With the setting omitted, they search only the first non-done column. An empty list selects no work. `claim ID` selects the named task directly. Without a configured handoff target, `handoff` moves the task one column forward. Pass `--status` to `next` or `handoff` to override the repository setting for that run.
 
-## Choose a priority
+## Create a task
 
-Use the priorities defined on the board as agreed with the user. Priorities can be customized, and agents and people have the same rights to set them.
+Run `tasklode help agents` or see the [Tasklode skill](skills/tasklode/SKILL.md#agent-workflow-and-board-commands) for the Markdown structure, field guidance, and creation and edit example. Propose the board's highest priority and set it only after the human approves.
 
 See the [priority standard](decisions/0012-priority-standard.md).
 

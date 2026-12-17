@@ -56,7 +56,10 @@ pub fn run(
     let explicit_folder = options
         .existing_folder
         .as_deref()
-        .map(|path| source_path(&root, path, true))
+        .map(|path| {
+            let folder = tasklode_core::portable_path(path)?;
+            source_path(&root, Path::new(&folder), true)
+        })
         .transpose()?;
     let (mut candidates, notes, skipped) = detect(
         &root,
@@ -345,7 +348,7 @@ pub fn run(
             .is_ok_and(|status| status.success())
     {
         emit(
-            ".tasklode/ is ignored by git; board settings will not be shared or backed up. Add !/.tasklode/ to .gitignore.",
+            ".tasklode/ is ignored by git; board settings will not be shared or backed up. Add !/.tasklode/ to .gitignore, followed by /.tasklode/setup-manifest*.json to keep undo data local.",
         )?;
     }
     let areas: Vec<_> = selected.iter().map(source_area).collect();
@@ -1051,6 +1054,10 @@ fn detect<'a>(
     };
     for candidate in &mut candidates {
         candidate.changed = if has_git && !candidate.existing && score(candidate, 0).0 >= floor {
+            #[cfg(windows)]
+            let pathspec = candidate.path.to_string_lossy().replace('\\', "/");
+            #[cfg(not(windows))]
+            let pathspec = &candidate.path;
             git(root)
                 .args([
                     "--literal-pathspecs",
@@ -1061,7 +1068,7 @@ fn detect<'a>(
                     "--format=%ct",
                     "--",
                 ])
-                .arg(&candidate.path)
+                .arg(pathspec)
                 .output()
                 .ok()
                 .filter(|output| output.status.success())

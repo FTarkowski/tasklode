@@ -5,6 +5,7 @@ mod people;
 mod service;
 mod setup;
 mod setup_ignore;
+mod status;
 mod update;
 
 use std::io::{self, IsTerminal, Read, Write};
@@ -12,7 +13,8 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 
-use clap::Parser;
+use clap::error::{ContextKind, ContextValue, ErrorKind};
+use clap::{CommandFactory, FromArgMatches};
 use serde_json::json;
 use tasklode_core::{
     AdoptReport, CardPosition, Config, Direction, ImportFormat, ImportReport, LinkChange, LinkKind,
@@ -24,7 +26,27 @@ use args::{BoardConfig, Body, Cli, Command, Edit, Priority, PriorityDirection};
 use output::{emit, report_error};
 
 fn main() -> ExitCode {
-    let cli = match Cli::try_parse() {
+    let mut command = args::with_leaf_help(Cli::command());
+    let parsed = command
+        .try_get_matches_from_mut(std::env::args_os())
+        .and_then(|mut matches| {
+            let mut current = &matches;
+            let mut target = &command;
+            while let Some((name, subcommand)) = current.subcommand() {
+                if name == "help" {
+                    return Err(target
+                        .clone()
+                        .try_get_matches_from([target.get_name(), "--help"])
+                        .expect_err("clap returns help as a display error"));
+                }
+                target = target
+                    .find_subcommand(name)
+                    .expect("clap matched a configured subcommand");
+                current = subcommand;
+            }
+            Cli::from_arg_matches_mut(&mut matches)
+        });
+    let cli = match parsed {
         Ok(cli) => cli,
         Err(e) if e.use_stderr() => {
             let message = e.to_string();
@@ -35,6 +57,15 @@ fn main() -> ExitCode {
                     .unwrap_or(&message)
                     .trim_start_matches("error: "),
             );
+            if e.kind() == ErrorKind::InvalidSubcommand {
+                if let Some(ContextValue::Strings(commands)) =
+                    e.get(ContextKind::SuggestedSubcommand)
+                    && let Some(command) = commands.last()
+                {
+                    eprintln!("Did you mean '{command}'?");
+                }
+                eprintln!("Run 'tasklode help' to see available commands.");
+            }
             return ExitCode::from(2);
         }
         Err(e) => e.exit(),
@@ -61,8 +92,16 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
         json,
         actor,
         no_open,
+        status,
         command,
     } = cli;
+    if status && command.is_some() {
+        return Err(WriteError::Invalid(
+            "--status is an alias for the status command and cannot be combined with a command"
+                .into(),
+        ));
+    }
+    let command = command.or(status.then_some(Command::Status));
     if command.is_none() || matches!(command, Some(Command::Setup(_))) {
         if actor.is_some() {
             return Err(WriteError::Invalid(
@@ -109,6 +148,17 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
         return Ok(ExitCode::SUCCESS);
     }
     let command = command.unwrap();
+    if matches!(command, Command::Status) {
+        if actor.is_some() {
+            return Err(WriteError::Invalid("status does not accept --as".into()));
+        }
+        status::run(root, json)?;
+        return Ok(ExitCode::SUCCESS);
+    }
+    if matches!(command, Command::Version) {
+        emit(Cli::command().render_version().trim_end())?;
+        return Ok(ExitCode::SUCCESS);
+    }
     if matches!(command, Command::Agents) {
         emit(args::AGENT_HELP.trim_end())?;
         return Ok(ExitCode::SUCCESS);
@@ -238,16 +288,7 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
         Command::Adopt { dry_run: false, .. }
             | Command::Import { dry_run: false, .. }
             | Command::New(_)
-            | Command::Edit(_)
-            | Command::Move { .. }
-            | Command::Note { .. }
-            | Command::Archive { .. }
-            | Command::Restore { .. }
-            | Command::Link { .. }
-            | Command::Unlink { .. }
-            | Command::Claim { .. }
             | Command::Next { claim: true, .. }
-            | Command::Handoff { .. }
             | Command::Config(_)
             | Command::Priority(
                 Priority::Add { .. }
@@ -396,11 +437,11 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
         }
         return Ok(ExitCode::SUCCESS);
     }
-    let board = board
-        .as_deref()
+    let selected_board = board.as_deref();
+    let board = selected_board
         .or_else(|| config.default_board_id())
         .ok_or_else(|| WriteError::Invalid(".tasklode/config.yml: no boards configured".into()))?;
-    let active_id = |id: &str| config.resolve_task_id(&root, board, id, false);
+    let active_task = |id: &str| config.resolve_task_location(&root, selected_board, id, false);
     match command {
         Command::Import {
             file,
@@ -457,7 +498,8 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
                 .as_deref()
                 .map(|value| output::parse_fields(value, true))
                 .transpose()?;
-            let id = active_id(&id)?;
+            let (board, card) = active_task(&id)?;
+            let id = card.id;
             let task = config.task_details(&root, board, &id)?;
             output::show(&task, json, fields.as_deref(), body_only)?;
         }
@@ -467,7 +509,8 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
             before: Some(before),
             ..
         } => {
-            let id = active_id(&id)?;
+            let (board, card) = active_task(&id)?;
+            let id = card.id;
             config.insert_link(&root, board, &id, &after, &before)?;
             if json {
                 emit(json!(config.task_details(&root, board, &id)?))?;
@@ -488,7 +531,8 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
                     "supply --blocked-by, --next or an insertion".into(),
                 ));
             };
-            let id = active_id(&id)?;
+            let (board, card) = active_task(&id)?;
+            let id = card.id;
             config.change_links(&root, board, &id, None, &LinkChange { kind, ids, remove })?;
             if json {
                 emit(json!(config.task_details(&root, board, &id)?))?;
@@ -559,7 +603,7 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
             output::show(&task, json, fields.as_deref(), false)?;
         }
         Command::Claim { id } => {
-            let current = config.resolve_task(&root, board, &id, false)?;
+            let (board, current) = active_task(&id)?;
             let id = &current.id;
             let claimed = config.claim_task(&root, board, &current)?;
             if json {
@@ -579,7 +623,7 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
             ask,
             status,
         } => {
-            let current = config.resolve_task(&root, board, &id, false)?;
+            let (board, current) = active_task(&id)?;
             let id = &current.id;
             let entries: Vec<_> = [
                 ("Done", &done),
@@ -630,8 +674,13 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
             top,
             ..
         } => {
-            let id = active_id(&id)?;
-            let before = before.as_deref().map(active_id).transpose()?;
+            let (board, card) = active_task(&id)?;
+            let id = card.id;
+            let before = before
+                .as_deref()
+                .map(|id| config.resolve_task_location(&root, Some(board), id, false))
+                .transpose()?
+                .map(|(_, card)| card.id);
             let position = before.as_deref().map_or(
                 if top {
                     CardPosition::Top
@@ -653,9 +702,13 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
                 )))?;
             }
         }
-        Command::Edit(edit) => edit_task(&config, &root, board, edit, json)?,
+        Command::Edit(edit) => {
+            let (board, card) = active_task(&edit.id)?;
+            edit_task(&config, &root, board, &card.id, edit, json)?;
+        }
         Command::Note { id, text, author } => {
-            let id = active_id(&id)?;
+            let (board, card) = active_task(&id)?;
+            let id = card.id;
             let current = config.task_details(&root, board, &id)?;
             let task = config.add_note(
                 &root,
@@ -674,7 +727,8 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
             }
         }
         Command::Archive { id } => {
-            let id = active_id(&id)?;
+            let (board, card) = active_task(&id)?;
+            let id = card.id;
             config.archive_task(&root, board, &id)?;
             if json {
                 emit(json!({ "id": id, "archived": true }))?;
@@ -683,7 +737,8 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
             }
         }
         Command::Restore { id } => {
-            let id = config.resolve_task_id(&root, board, &id, true)?;
+            let (board, card) = config.resolve_task_location(&root, selected_board, &id, true)?;
+            let id = card.id;
             let status = config.restore_task(&root, board, &id)?;
             if json {
                 emit(json!({ "id": id, "status": status, "archived": false }))?;
@@ -694,6 +749,8 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
         Command::Init { .. }
         | Command::Setup(_)
         | Command::Agents
+        | Command::Version
+        | Command::Status
         | Command::Board(_)
         | Command::Adopt { .. }
         | Command::Serve { .. }
@@ -724,12 +781,12 @@ fn edit_task(
     config: &Config,
     root: &Path,
     board: &str,
+    id: &str,
     edit: Edit,
     json: bool,
 ) -> Result<(), WriteError> {
     let body = read_body(edit.body)?;
-    let id = config.resolve_task_id(root, board, &edit.id, false)?;
-    let current = config.task_details(root, board, &id)?;
+    let current = config.task_details(root, board, id)?;
     let task_error = |e| match e {
         WriteError::Invalid(message) => {
             WriteError::Invalid(format!("{}: {message}", current.card.path))
@@ -755,7 +812,7 @@ fn edit_task(
         body,
     };
     let updated = config
-        .edit_task(root, board, &id, &patch)
+        .edit_task(root, board, id, &patch)
         .map_err(|e| match e {
             // The task existed when its version was read.
             WriteError::NotFound(_) => WriteError::Conflict(root.join(&current.card.path)),
@@ -792,7 +849,9 @@ fn init(root: &Path, board: &str, prefix: &str, json: bool) -> Result<ExitCode, 
     };
     let next = ["tasklode validate", "tasklode serve"];
     if json {
-        emit(json!({ "board": board, "created": created, "next": next }))?;
+        emit(
+            json!({ "board": tasklode_core::portable_path(Path::new(board))?, "created": created, "next": next }),
+        )?;
     } else {
         for path in created {
             emit(format!(

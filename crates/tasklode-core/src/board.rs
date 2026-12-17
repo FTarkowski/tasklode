@@ -383,6 +383,8 @@ impl Config {
             .iter()
             .map(|b| match (text_of(b, "id"), text_of(b, "path")) {
                 (Some(id), Some(path)) => {
+                    let path = crate::portable_path(Path::new(&path))
+                        .map_err(|error| format!("board `{id}` path `{path}`: {error}"))?;
                     let path = PathBuf::from(path);
                     let resolved_path = resolve_board_path(root, &id, &path)?;
                     Ok(BoardDef {
@@ -562,6 +564,18 @@ impl Config {
         (cards, invalid)
     }
 
+    pub(crate) fn repository_cards<'a>(
+        &'a self,
+        root: &'a Path,
+    ) -> impl Iterator<Item = (&'a str, Card)> {
+        self.boards.iter().flat_map(|board| {
+            self.read_board(root, board)
+                .0
+                .into_iter()
+                .map(|card| (board.id.as_str(), card))
+        })
+    }
+
     pub fn open_task_count(&self, root: &Path, board: &BoardDef) -> usize {
         self.read_board(root, board)
             .0
@@ -721,6 +735,31 @@ impl Config {
                 error: format!("area {area:?} is not listed in config.yml areas"),
                 warning: true,
             })
+        }));
+        let mut temporary_paths = Vec::new();
+        for board in &self.boards {
+            let Ok(entries) = fs::read_dir(root.join(&board.path)) else {
+                continue;
+            };
+            temporary_paths.extend(entries.flatten().filter_map(|entry| {
+                let name = PathBuf::from(entry.file_name());
+                (name.extension().is_some_and(|ext| ext == "tasklode-tmp")
+                    && entry.file_type().is_ok_and(|kind| kind.is_file()))
+                .then(|| {
+                    board
+                        .path
+                        .join(name)
+                        .to_string_lossy()
+                        .replace(std::path::MAIN_SEPARATOR, "/")
+                })
+            }));
+        }
+        temporary_paths.sort_unstable();
+        temporary_paths.dedup();
+        checks.extend(temporary_paths.into_iter().map(|path| LinkProblem {
+            path,
+            error: "Tasklode temporary file remains on disk".into(),
+            warning: true,
         }));
         (cards.len(), problems, checks)
     }
@@ -1226,22 +1265,32 @@ mod tests {
             )
         };
         let absolute = repo.0.to_str().unwrap();
-        for path in [absolute, "../docs", "docs/../notes"] {
-            assert!(config(path).unwrap_err().contains("board `project`"));
-        }
-        #[cfg(windows)]
         for path in [
+            absolute,
+            "../docs",
+            "docs/../notes",
             r"C:notes",
+            r"C:\notes",
             r"\notes",
             r"docs\..\notes",
             r"\\server\share\notes",
+            "docs/C:notes",
         ] {
-            assert!(config(path).unwrap_err().contains("board `project`"));
+            assert!(
+                config(path).unwrap_err().contains("board `project`"),
+                "{path}"
+            );
         }
-        assert_eq!(
-            config("docs/notes").unwrap().boards[0].path,
-            Path::new("docs/notes")
-        );
+        fs::create_dir_all(repo.0.join("docs/todo")).unwrap();
+        for path in ["docs/todo", r"docs\todo", r"docs\\todo\\", r"docs/\todo"] {
+            let config = config(path).unwrap();
+            let board = &config.boards[0];
+            assert_eq!(board.path.to_str(), Some("docs/todo"));
+            assert_eq!(
+                board.resolved_path,
+                repo.0.join("docs/todo").canonicalize().unwrap()
+            );
+        }
     }
 
     #[cfg(unix)]
