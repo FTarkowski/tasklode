@@ -4,7 +4,9 @@ import { SettingsNavigation } from './settingsNavigation.ts'
 import { ChevronDownIcon } from './icons.tsx'
 import { t } from './i18n/index.ts'
 
-export default function AssigneePicker({ value, children }: { value?: string; children: ReactNode }) {
+export default function AssigneePicker({ triggerId, value, children }: {
+  triggerId: string; value?: string; children: ReactNode
+}) {
   const id = useId()
   const trigger = useRef<HTMLButtonElement>(null)
   const options = useRef<HTMLDivElement>(null)
@@ -12,7 +14,7 @@ export default function AssigneePicker({ value, children }: { value?: string; ch
 
   return (
     <>
-      <button ref={trigger} className="assignee-trigger" type="button" popoverTarget={id}
+      <button id={triggerId} ref={trigger} className="assignee-trigger" type="button" popoverTarget={id}
         aria-label={value ? t('assignee.current', { assignees: value }) : t('assignee.select')}>
         <span>{value ?? t('assignee.select')}</span>
         <ChevronDownIcon />

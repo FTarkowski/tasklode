@@ -48,7 +48,7 @@ On cards and in the table, a halo expands from the triangle when animation is en
 
 ### Controls
 
-The left side of the top bar shows **Tasklode / project / board**. With multiple boards, the board name opens a keyboard-accessible selector and the selection is reflected in the `board` URL parameter. The selector marks the current board and lists each ID with its open task count, excluding archived tasks and done statuses. A single board appears as text. Long names are shortened visually when space is limited. The browser tab is titled **project — Tasklode**.
+The left side of the top bar shows **Tasklode / project / board**. With multiple boards, the board name opens a keyboard-accessible selector and the selection is reflected in the `board` URL parameter. Switching keeps the current board on screen until the next one has loaded, then fades it in; the browser's Back button returns to the previous board. The selector marks the current board and lists each ID with its open task count, excluding archived tasks and done statuses. A single board appears as text. Long names are shortened visually when space is limited. The browser tab is titled **project — Tasklode**. The project name defaults to the repository folder name. Set **Project name** in **Settings → Board**, or clear the field to restore the default. The top bar, browser tab, and repository switcher update without reloading.
 
 In the background service, unavailable repositories appear disabled in the repository picker with the reason. Opening one directly shows the warning and a link back to the repository list.
 
@@ -64,7 +64,7 @@ By default, when an existing Board card's file version changes between loads of 
 
 Each column header has two icon buttons:
 
-- **⋯ Actions**, grouped as *Column* (edit details: name, color, description, limit; hide from view; delete when empty), *Items* (archive all) and *Position* (move left, move right). Hidden columns are personal and appear under an "N hidden" button.
+- **⋯ Actions**, grouped as *Column* (edit details: name, color, description, limit, auto-archive after a number of days; hide from view; delete when empty), *Items* (archive all) and *Position* (move left, move right). Hidden columns are personal and appear under an "N hidden" button.
 - **+ Add task** opens the new-task dialog for that column; the task becomes a new Markdown file.
 
 All headers reserve one line for the description, so their cards start at the same height. **Add task** also appears below the last card on hover or keyboard focus and stays visible on touch. It opens the same form as the header button. Click outside a column or task dialog to cancel it.
@@ -88,7 +88,7 @@ The gear opens a centered window up to 960 × 680 px with a 24 px margin and a l
 The URL records the open section in `?settings=profile|appearance|members|board|git|about`.
 
 - **Profile** shows the current member and whether Git email or the browser selection provided it. Pick a browser fallback, set a member's Git email, or add yourself to the registry. **Home board** chooses which board opens when the URL has no `board` parameter. Choose **First board** to use the list order. A link or preference pointing to a missing board also opens the first board.
-- **Appearance** controls theme, light/dark mode, English, and reduced motion. The reduced-motion preference disables the priority ripple and non-essential animations even when the OS permits motion. **Open cards with** chooses single-click or double-click for Board cards and Table rows. **Keyboard shortcuts** controls `/` and card copy and paste shortcuts. **Card activity** controls how Board cards show recent external changes. **Show member avatars** is off by default. When enabled, Board cards, Table rows and Members can load GitHub avatars from `github.com` and its image CDN `avatars.githubusercontent.com`. Initials occupy the same space when a GitHub image fails to load. Members with only a GitLab username use initials because profile pages have no reliable username-based image URL.
+- **Appearance** controls theme, style, light/dark mode, English, and reduced motion. The reduced-motion preference disables the priority ripple and non-essential animations even when the OS permits motion. **Open cards with** chooses single-click or double-click for Board cards and Table rows. **Keyboard shortcuts** controls `/` and card copy and paste shortcuts. **Card activity** controls how Board cards show recent external changes. **Show member avatars** is off by default. When enabled, Board cards, Table rows and Members can load GitHub avatars from `github.com` and its image CDN `avatars.githubusercontent.com`. Initials occupy the same space when a GitHub image fails to load. Members with only a GitLab username use initials because profile pages have no reliable username-based image URL.
 - **Members** shows the ID, name, email, kind, and task count across all boards, including archived tasks. Search by ID, name, email or forge username and filter humans or agents. Add or edit a member and their optional GitHub and GitLab usernames in the side form. Public profile links open in a new tab. Change ID updates assignments. Remove asks before clearing them. The task-count link closes settings and filters the current board with `assignee:@id`. **Manage members…** at the bottom of the assignee picker opens this section.
 
   **Import from git history** previews human members from local Git authors. Choose which members to import and which emails to keep. GitHub and GitLab noreply addresses start selected. Check an individual personal email to keep it. Everyone who can read the repository can read addresses saved in `users.yml`.
@@ -202,6 +202,8 @@ Every theme has a dark and a light variant. The default follows the system setti
 | **GitHub** | GitHub Dark, GitHub Light | colors of GitHub's Primer design system, blue accent |
 
 Themes are sets of CSS custom properties; components use only the variables, never raw colors. Adding a theme means adding one block of variables.
+
+**Style** is independent of the theme and works with every theme in dark and light mode. **Outlined** (default) separates surfaces with borders. **Elevated** drops the outlines of cards, columns, menus and dialogs in favor of soft shadows and larger rounded corners, and shows buttons and view tabs as filled pills. Text fields keep their outline.
 
 ### Tokens
 

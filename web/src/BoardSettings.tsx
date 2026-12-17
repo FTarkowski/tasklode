@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import {
-  addPriority, deleteStatus, movePriority, moveStatus, removePriority, renamePriority, updateIdPrefix,
+  addPriority, deleteStatus, movePriority, moveStatus, removePriority, renamePriority, updateBoardOverride, updateIdPrefix, updateProjectName,
 } from './api.ts'
-import type { Board, BoardColumn } from './api.ts'
+import Field from './Field.tsx'
+import type { Board, BoardColumn, BoardSettingsGroup } from './api.ts'
 import AgentQueueSettings from './AgentQueueSettings.tsx'
 import AreaManager from './AreaManager.tsx'
 import ActionMenu from './ActionMenu.tsx'
@@ -17,6 +18,42 @@ import { t } from './i18n/index.ts'
 
 type ColumnAction = { trigger: HTMLButtonElement; column?: BoardColumn; remove?: boolean }
 type PriorityAction = { kind: 'add' } | { kind: 'edit' | 'remove'; name: string }
+
+const groups = [
+  { id: 'areas', label: 'area.manage', keys: ['areas'] },
+  { id: 'columns', label: 'settings.columns', keys: ['statuses', 'done_statuses'] },
+  { id: 'priorities', label: 'settings.priorities', keys: ['priorities'] },
+  { id: 'agent_queue', label: 'agentQueue.heading', keys: ['next', 'handoff', 'respect_blocked_by'] },
+] as const satisfies readonly { id: BoardSettingsGroup; label: string; keys: readonly string[] }[]
+
+export function ProjectNameSettings({ name, folder, disabled, onSaved }: {
+  name: string | null
+  folder: string | null
+  disabled: boolean
+  onSaved: () => void
+}) {
+  const [editing, setEditing] = useState(false)
+  return (
+    <section className="settings-group">
+      <div className="settings-group-header">
+        <h3>{t('settings.projectName')}</h3>
+        <button type="button" disabled={disabled}
+          onClick={() => setEditing(true)}>{t('card.menu.edit')}</button>
+      </div>
+      <p>{name ?? folder}</p>
+      {editing && <SettingsForm title={t('settings.editProjectName')} disabled={disabled}
+        description={t('settings.projectNameHelp')} onClose={() => setEditing(false)}
+        onSubmit={async (data) => {
+          await updateProjectName(String(data.get('name')))
+          onSaved()
+        }}>
+        <Field label={t('settings.projectName')}>
+          {(id) => <input id={id} name="name" defaultValue={name ?? ''} placeholder={folder ?? undefined} />}
+        </Field>
+      </SettingsForm>}
+    </section>
+  )
+}
 
 export default function BoardSettings({ board, disabled, onSaved }: {
   board: Board
@@ -48,6 +85,22 @@ export default function BoardSettings({ board, disabled, onSaved }: {
     <>
       {error && <p className="editor-error" role="alert">{error}</p>}
       <section className="settings-group">
+        <h3>{t('settings.boardOverrides')}</h3>
+        {groups.map(({ id, label, keys }) => (
+          <Field className="settings-option" key={id} label={t(label)}>
+            {(controlId) => <select id={controlId} disabled={sharedDisabled}
+              value={keys.some((key) => board.overrides.includes(key)) ? 'custom' : 'defaults'}
+              onChange={(event) => {
+                const customize = event.currentTarget.value === 'custom'
+                void reorder(() => updateBoardOverride(board.id, board.config_version, id, customize))
+              }}>
+              <option value="defaults">{t('settings.useRepositoryDefaults')}</option>
+              <option value="custom">{t('settings.customizeBoard')}</option>
+            </select>}
+          </Field>
+        ))}
+      </section>
+      <section className="settings-group">
         <div className="settings-group-header">
           <h3>{t('settings.columns')}</h3>
           <button type="button" disabled={sharedDisabled}
@@ -61,13 +114,14 @@ export default function BoardSettings({ board, disabled, onSaved }: {
                 {column.description && <p>{column.description}</p>}
               </div>
               {column.limit !== null && <span className="settings-meta">{t('settings.limitValue', { limit: column.limit })}</span>}
+              {column.auto_archive_days && <span className="settings-meta">{t('settings.autoArchiveValue', { days: column.auto_archive_days })}</span>}
               {!disabled && <ActionMenu className="icon-button" label={t('column.menu.forColumn', { name: column.name })}
                 groups={[{ actions: [
                   { label: t('column.menu.edit'), disabled: busy, run: (trigger) => setColumnAction({ column, trigger }) },
-                  { label: t('settings.moveUp'), disabled: busy || index === 0, run: () => void reorder(() => moveStatus(column.id, 'left')) },
-                  { label: t('settings.moveDown'), disabled: busy || index === board.columns.length - 1, run: () => void reorder(() => moveStatus(column.id, 'right')) },
+                  { label: t('settings.moveUp'), disabled: busy || index === 0, run: () => void reorder(() => moveStatus(board.id, column.id, 'left')) },
+                  { label: t('settings.moveDown'), disabled: busy || index === board.columns.length - 1, run: () => void reorder(() => moveStatus(board.id, column.id, 'right')) },
                   { label: t('column.delete'), danger: true,
-                    disabled: busy || board.columns.length < 2 || board.cards.some((card) => card.status === column.id),
+                    disabled: busy || (board.columns.length < 2 && !board.overrides.includes('statuses')) || board.cards.some((card) => card.status === column.id),
                     run: (trigger) => setColumnAction({ column, trigger, remove: true }) },
                 ] }]}>
                 <MoreIcon />
@@ -76,13 +130,13 @@ export default function BoardSettings({ board, disabled, onSaved }: {
           ))}
         </ul>
       </section>
-      {columnAction && (!columnAction.remove ? <ColumnEditor column={columnAction.column} trigger={columnAction.trigger}
+      {columnAction && (!columnAction.remove ? <ColumnEditor board={board.id} column={columnAction.column} trigger={columnAction.trigger}
         onSaved={onSaved} onClose={() => setColumnAction(undefined)} /> : columnAction.column && (
         <EditorDialog trigger={columnAction.trigger} title={t('column.deleteTitle')} danger
           description={t('column.confirmDelete', { name: columnAction.column.name })}
           submitLabel={t('column.delete')} pendingLabel={t('common.deleting')}
           onClose={() => setColumnAction(undefined)} onSubmit={async () => {
-            await deleteStatus(columnAction.column!.id)
+            await deleteStatus(board.id, columnAction.column!.id)
             onSaved()
           }} />
       ))}
@@ -99,8 +153,8 @@ export default function BoardSettings({ board, disabled, onSaved }: {
               {!disabled && <ActionMenu className="icon-button" label={t('settings.priorityActions', { name })}
                 groups={[{ actions: [
                   { label: t('settings.editPriority'), disabled: busy, run: () => setPriorityAction({ kind: 'edit', name }) },
-                  { label: t('settings.moveUp'), disabled: busy || index === 0, run: () => void reorder(() => movePriority(name, 'left')) },
-                  { label: t('settings.moveDown'), disabled: busy || index === board.priorities.length - 1, run: () => void reorder(() => movePriority(name, 'right')) },
+                  { label: t('settings.moveUp'), disabled: busy || index === 0, run: () => void reorder(() => movePriority(board.id, name, 'left')) },
+                  { label: t('settings.moveDown'), disabled: busy || index === board.priorities.length - 1, run: () => void reorder(() => movePriority(board.id, name, 'right')) },
                   { label: t('settings.removePriority'), danger: true, disabled: busy, run: () => setPriorityAction({ kind: 'remove', name }) },
                 ] }]}>
                 <MoreIcon />
@@ -122,7 +176,7 @@ export default function BoardSettings({ board, disabled, onSaved }: {
           ))}
         </ul>
       </section>
-      <AreaManager areas={board.areas ?? []} disabled={sharedDisabled} onSaved={onSaved} />
+      <AreaManager board={board.id} areas={board.areas ?? []} disabled={sharedDisabled} onSaved={onSaved} />
       <section className="settings-group">
         <div className="settings-group-header">
           <h3>{t('settings.idPrefix')}</h3>
@@ -137,11 +191,10 @@ export default function BoardSettings({ board, disabled, onSaved }: {
               await updateIdPrefix(String(data.get('prefix')))
               onSaved()
             }}>
-            <label className="editor-field">
-              {t('settings.idPrefix')}
-              <input name="prefix" required spellCheck={false} pattern="[A-Z][A-Z0-9]{0,9}" maxLength={10}
-                title={t('settings.prefixFormat')} defaultValue={board.id_prefix} />
-            </label>
+            <Field label={t('settings.idPrefix')}>
+              {(controlId) => <input id={controlId} name="prefix" required spellCheck={false} pattern="[A-Z][A-Z0-9]{0,9}" maxLength={10}
+                title={t('settings.prefixFormat')} defaultValue={board.id_prefix} />}
+            </Field>
           </SettingsForm>
         )}
       </section>
@@ -166,28 +219,26 @@ function PriorityEditor({ action, board, disabled, onClose, onSaved }: {
       submitLabel={removing ? t('people.removeAndClear') : name ? t('common.save') : t('settings.addPriority')}
       onSubmit={async (data) => {
         const replacement = String(data.get('name') ?? '').trim()
-        if (action.kind === 'remove') await removePriority(action.name)
-        else if (action.kind === 'edit') await renamePriority(action.name, replacement, color, animate)
-        else await addPriority(replacement, color, animate ?? undefined)
+        if (action.kind === 'remove') await removePriority(board.id, action.name)
+        else if (action.kind === 'edit') await renamePriority(board.id, action.name, replacement, color, animate)
+        else await addPriority(board.id, replacement, color, animate ?? undefined)
         onSaved()
       }}>
       {!removing && <>
-        <label className="editor-field">
-          {t('column.name')}
-          <input required name="name" maxLength={60} defaultValue={name} />
-        </label>
+        <Field label={t('column.name')}>
+          {(controlId) => <input id={controlId} required name="name" maxLength={60} defaultValue={name} />}
+        </Field>
         <ColorOptions color={color === undefined ? savedColor : color} onChange={setColor} defaultLabel={t('settings.defaultColor')} />
-        <label className="settings-option">
-          {t('settings.priorityAnimation')}
-          <select value={animation == null ? 'default' : String(animation)} onChange={(event) => {
+        <Field className="settings-option" label={t('settings.priorityAnimation')}>
+          {(controlId) => <select id={controlId} value={animation == null ? 'default' : String(animation)} onChange={(event) => {
             const value = event.target.value
             setAnimate(value === 'default' ? null : value === 'true')
           }}>
             <option value="default">{t('settings.defaultAnimation')}</option>
             <option value="true">{t('settings.animationOn')}</option>
             <option value="false">{t('settings.animationOff')}</option>
-          </select>
-        </label>
+          </select>}
+        </Field>
       </>}
     </SettingsForm>
   )

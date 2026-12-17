@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
+import Field from './Field.tsx'
 import { changePerson, getAbout } from './api.ts'
 import type { BoardSummary, BoardUser, Preferences } from './api.ts'
 import type { usePreferences } from './preferences.ts'
@@ -104,82 +105,82 @@ export function AppearanceSettings({ prefs, disabled, onChange }: {
 }) {
   return (
     <fieldset className="settings-appearance" disabled={disabled}>
-      <label className="settings-option">{t('theme.label')}
-        <select value={prefs.theme ?? 'tasklode'} onChange={(event) => onChange({ theme: event.target.value === 'github' ? 'github' : 'tasklode' })}>
+      <Field className="settings-option" label={t('theme.label')}>
+        {(controlId) => <select id={controlId} value={prefs.theme ?? 'tasklode'} onChange={(event) => onChange({ theme: event.target.value === 'github' ? 'github' : 'tasklode' })}>
           <option value="tasklode">{t('theme.tasklode')}</option>
           <option value="github">{t('theme.github')}</option>
-        </select>
-      </label>
-      <label className="settings-option">{t('theme.colorMode')}
-        <select value={prefs.mode ?? 'system'} onChange={(event) => {
+        </select>}
+      </Field>
+      <Field className="settings-option" label={t('theme.style')}>
+        {(controlId) => <select id={controlId} value={prefs.style ?? 'outlined'} onChange={(event) => onChange({ style: event.target.value === 'elevated' ? 'elevated' : 'outlined' })}>
+          <option value="outlined">{t('theme.outlined')}</option>
+          <option value="elevated">{t('theme.elevated')}</option>
+        </select>}
+      </Field>
+      <Field className="settings-option" label={t('theme.colorMode')}>
+        {(controlId) => <select id={controlId} value={prefs.mode ?? 'system'} onChange={(event) => {
           const value = event.target.value
           onChange({ mode: value === 'dark' || value === 'light' ? value : 'system' })
         }}>
           <option value="system">{t('theme.system')}</option>
           <option value="dark">{t('theme.dark')}</option>
           <option value="light">{t('theme.light')}</option>
-        </select>
-      </label>
-      <label className="settings-option">{t('settings.dateFormat')}
-        <select value={prefs.date_format ?? 'short'} onChange={(event) =>
+        </select>}
+      </Field>
+      <Field className="settings-option" label={t('settings.dateFormat')}>
+        {(controlId) => <select id={controlId} value={prefs.date_format ?? 'short'} onChange={(event) =>
           onChange({ date_format: parseDateFormat(event.target.value) ?? 'short' })}>
           <option value="short">{t('settings.dateFormatShort')}</option>
           <option value="dmy">{t('settings.dateFormatDayMonth')}</option>
           <option value="mdy">{t('settings.dateFormatMonthDay')}</option>
-        </select>
-      </label>
-      <label className="settings-option">{t('settings.language')}
-        <select value={prefs.language ?? 'en'} onChange={() => onChange({ language: 'en' })}>
+        </select>}
+      </Field>
+      <Field className="settings-option" label={t('settings.language')}>
+        {(controlId) => <select id={controlId} value={prefs.language ?? 'en'} onChange={() => onChange({ language: 'en' })}>
           <option value="en">{t('settings.english')}</option>
-        </select>
-      </label>
-      <label className="settings-option">
-        <span>{t('settings.reduceMotion')}<small>{t('settings.reduceMotionHelp')}</small></span>
-        <input type="checkbox" checked={prefs.reduce_motion === true}
-          onChange={(event) => onChange({ reduce_motion: event.target.checked })} />
-      </label>
-      <label className="settings-option">{t('settings.cardOpen')}
-        <select value={prefs.card_open ?? 'double_click'} onChange={(event) => {
+        </select>}
+      </Field>
+      <Field className="settings-option" label={<>{t('settings.reduceMotion')}<small>{t('settings.reduceMotionHelp')}</small></>}>
+        {(controlId) => <input id={controlId} type="checkbox" checked={prefs.reduce_motion === true}
+          onChange={(event) => onChange({ reduce_motion: event.target.checked })} />}
+      </Field>
+      <Field className="settings-option" label={t('settings.cardOpen')}>
+        {(controlId) => <select id={controlId} value={prefs.card_open ?? 'double_click'} onChange={(event) => {
           onChange({ card_open: event.target.value === 'single_click' ? 'single_click' : 'double_click' })
         }}>
           <option value="double_click">{t('settings.cardOpenDoubleClick')}</option>
           <option value="single_click">{t('settings.cardOpenSingleClick')}</option>
-        </select>
-      </label>
-      <label className="settings-option">
-        <span>{t('settings.showAvatars')}<small>{t('settings.showAvatarsHelp')}</small></span>
-        <input type="checkbox" checked={prefs.show_avatars === true}
-          onChange={(event) => onChange({ show_avatars: event.target.checked })} />
-      </label>
-      <label className="settings-option">
-        <span>{t('settings.shortcuts')}<small>{t('settings.shortcutsHelp')}</small></span>
-        <input type="checkbox" checked={prefs.shortcuts_enabled !== false}
-          onChange={(event) => onChange({ shortcuts_enabled: event.target.checked })} />
-      </label>
-      <label className="settings-option">
-        {t('settings.showLinkArrows')}
-        <input type="checkbox" checked={prefs.show_link_arrows !== false}
-          onChange={(event) => onChange({ show_link_arrows: event.target.checked })} />
-      </label>
-      <label className="settings-option">
-        {t('settings.linkArrowSeconds')}
-        <select value={prefs.link_arrow_seconds ?? 5} disabled={prefs.show_link_arrows === false}
+        </select>}
+      </Field>
+      <Field className="settings-option" label={<>{t('settings.showAvatars')}<small>{t('settings.showAvatarsHelp')}</small></>}>
+        {(controlId) => <input id={controlId} type="checkbox" checked={prefs.show_avatars === true}
+          onChange={(event) => onChange({ show_avatars: event.target.checked })} />}
+      </Field>
+      <Field className="settings-option" label={<>{t('settings.shortcuts')}<small>{t('settings.shortcutsHelp')}</small></>}>
+        {(controlId) => <input id={controlId} type="checkbox" checked={prefs.shortcuts_enabled !== false}
+          onChange={(event) => onChange({ shortcuts_enabled: event.target.checked })} />}
+      </Field>
+      <Field className="settings-option" label={t('settings.showLinkArrows')}>
+        {(controlId) => <input id={controlId} type="checkbox" checked={prefs.show_link_arrows !== false}
+          onChange={(event) => onChange({ show_link_arrows: event.target.checked })} />}
+      </Field>
+      <Field className="settings-option" label={t('settings.linkArrowSeconds')}>
+        {(controlId) => <select id={controlId} value={prefs.link_arrow_seconds ?? 5} disabled={prefs.show_link_arrows === false}
           onChange={(event) => onChange({ link_arrow_seconds: Number(event.target.value) })}>
           {Array.from({ length: 30 }, (_, index) => index + 1).map((value) =>
             <option key={value} value={value}>{t('settings.seconds', { value })}</option>)}
-        </select>
-      </label>
-      <label className="settings-option">
-        <span>{t('settings.activityDisplay')}<small>{t('settings.activityDisplayHelp')}</small></span>
-        <select value={prefs.activity_display ?? 'highlight_and_label'} onChange={(event) => {
+        </select>}
+      </Field>
+      <Field className="settings-option" label={<>{t('settings.activityDisplay')}<small>{t('settings.activityDisplayHelp')}</small></>}>
+        {(controlId) => <select id={controlId} value={prefs.activity_display ?? 'highlight_and_label'} onChange={(event) => {
           const value = event.target.value
           onChange({ activity_display: value === 'label' || value === 'off' ? value : 'highlight_and_label' })
         }}>
           <option value="highlight_and_label">{t('settings.activityHighlightAndLabel')}</option>
           <option value="label">{t('settings.activityLabelOnly')}</option>
           <option value="off">{t('settings.activityOff')}</option>
-        </select>
-      </label>
+        </select>}
+      </Field>
     </fieldset>
   )
 }
@@ -206,27 +207,25 @@ export function ProfileSettings({ profile, users, boards, disabled, preferencesD
         <dt>{t('settings.detectedBy')}</dt>
         <dd>{t(source === 'git' ? 'settings.detectedGit' : source === 'browser' ? 'settings.detectedBrowser' : 'common.none')}</dd>
       </dl> : <p role="status">{t('settings.detecting')}</p>}
-      <label className="editor-field settings-profile-pick">
-        {t('settings.browserMember')}
-        <select value={profile.browser ?? ''} disabled={users.length === 0} onChange={(event) => profile.chooseBrowser(event.target.value || null)}>
+      <Field className="editor-field settings-profile-pick" label={t('settings.browserMember')}>
+        {(controlId) => <select id={controlId} value={profile.browser ?? ''} disabled={users.length === 0} onChange={(event) => profile.chooseBrowser(event.target.value || null)}>
           <option value="">{t('common.none')}</option>
           {users.map(({ id, name }) => <option key={id} value={id}>{name ? t('people.nameWithId', { name, id }) : id}</option>)}
-        </select>
-      </label>
+        </select>}
+      </Field>
       <p className="settings-meta">{t('settings.browserHelp')}</p>
       <div className="settings-tools">
         <button type="button" disabled={disabled || !user} onClick={() => setAction('email')}>{t('settings.setEmail')}</button>
         <button type="button" disabled={disabled} onClick={() => setAction('add')}>{t('settings.addYourself')}</button>
       </div>
-      <label className="editor-field settings-profile-pick">
-        {t('settings.homeBoard')}
-        <select value={homeBoard} disabled={preferencesDisabled || (boards.length === 0 && !missingHomeBoard)}
+      <Field className="editor-field settings-profile-pick" label={t('settings.homeBoard')}>
+        {(controlId) => <select id={controlId} value={homeBoard} disabled={preferencesDisabled || (boards.length === 0 && !missingHomeBoard)}
           onChange={(event) => profile.change({ home_board: event.target.value || null })}>
           <option value="">{t('settings.firstBoard')}</option>
           {missingHomeBoard && <option value={homeBoard} disabled>{t('settings.unavailableHomeBoard', { id: homeBoard })}</option>}
           {boards.map(({ id }) => <option key={id} value={id}>{id}</option>)}
-        </select>
-      </label>
+        </select>}
+      </Field>
       {action === 'add' && <MemberForm disabled={disabled} onClose={() => setAction(undefined)}
         onSaved={(id) => {
           profile.chooseBrowser(id)
@@ -238,9 +237,9 @@ export function ProfileSettings({ profile, users, boards, disabled, preferencesD
           profile.chooseBrowser(user.id)
           onSaved()
         }}>
-        <label className="editor-field">{t('people.emailOptional')}
-          <input name="email" type="email" maxLength={254} defaultValue={user.email ?? ''} aria-describedby={emailPrivacy} />
-        </label>
+        <Field label={t('people.emailOptional')}>
+          {(controlId) => <input id={controlId} name="email" type="email" maxLength={254} defaultValue={user.email ?? ''} aria-describedby={emailPrivacy} />}
+        </Field>
         <p className="settings-meta" id={emailPrivacy}>{t('people.emailPrivacy')}</p>
       </SettingsForm>}
     </>

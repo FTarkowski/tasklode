@@ -72,7 +72,7 @@ pub struct LinkTask {
 
 pub(crate) struct LinkGraph<'a> {
     cards: BTreeMap<&'a str, (&'a str, &'a Card)>,
-    done: &'a [String],
+    config: &'a Config,
     blocks: HashMap<&'a str, Vec<&'a str>>,
     previous: HashMap<&'a str, Vec<&'a str>>,
 }
@@ -80,7 +80,7 @@ pub(crate) struct LinkGraph<'a> {
 impl<'a> LinkGraph<'a> {
     pub(crate) fn new(
         cards: impl IntoIterator<Item = (&'a str, &'a Card)>,
-        done: &'a [String],
+        config: &'a Config,
     ) -> Self {
         let cards: BTreeMap<_, _> = cards
             .into_iter()
@@ -88,7 +88,7 @@ impl<'a> LinkGraph<'a> {
             .collect();
         let mut graph = Self {
             cards,
-            done,
+            config,
             blocks: HashMap::new(),
             previous: HashMap::new(),
         };
@@ -108,9 +108,11 @@ impl<'a> LinkGraph<'a> {
 
     fn ready(&self, card: &Card) -> bool {
         card.blocked_by.iter().all(|id| {
-            self.cards
-                .get(id.as_str())
-                .is_some_and(|(_, blocker)| self.done.contains(&blocker.status))
+            self.cards.get(id.as_str()).is_some_and(|(board, blocker)| {
+                self.config
+                    .board_options(board)
+                    .is_ok_and(|settings| settings.done_statuses.contains(&blocker.status))
+            })
         })
     }
 
@@ -156,19 +158,16 @@ impl<'a> LinkGraph<'a> {
             .filter(|id| self.cards.contains_key(id))
     }
 
-    pub(crate) fn problems(
-        &self,
-        config: &Config,
-        duplicates: &HashSet<String>,
-    ) -> Vec<LinkProblem> {
+    pub(crate) fn problems(&self, duplicates: &HashSet<String>) -> Vec<LinkProblem> {
         let mut problems = Vec::new();
-        let started: HashSet<_> = config
-            .statuses
-            .iter()
-            .filter(|status| status.is_in_progress() || self.done.contains(&status.id))
-            .map(|status| status.id.as_str())
-            .collect();
-        for (_, card) in self.cards.values() {
+        for (board, card) in self.cards.values() {
+            let started = self.config.board_options(board).is_ok_and(|options| {
+                options.done_statuses.contains(&card.status)
+                    || options
+                        .statuses
+                        .iter()
+                        .any(|status| status.id == card.status && status.is_in_progress())
+            });
             let path = &card.path;
             for kind in [LinkKind::BlockedBy, LinkKind::NextSteps] {
                 let mut seen = HashSet::new();
@@ -182,7 +181,7 @@ impl<'a> LinkGraph<'a> {
                     }
                 }
             }
-            if started.contains(card.status.as_str()) && !self.ready(card) {
+            if started && !self.ready(card) {
                 problems.push(LinkProblem {
                     path: path.clone(),
                     error: format!(
@@ -297,12 +296,18 @@ impl Config {
         id: &str,
         after: &str,
         before: &str,
+        restrict_to_board: bool,
     ) -> Result<(), WriteError> {
         let cards = self.link_cards(root, board)?;
         let graph = self.link_graph(root, &cards, [id, after, before])?;
         let (owner_board, middle) = graph.task(id)?;
         graph.task(after)?;
-        let (_, successor) = graph.task(before)?;
+        let (successor_board, successor) = graph.task(before)?;
+        if restrict_to_board && successor_board != board {
+            return Err(WriteError::Invalid(format!(
+                "insertion would edit `{before}` on board `{successor_board}`; unset TASKLODE_BOARD to insert across boards"
+            )));
+        }
         if owner_board != board
             || middle.archived
             || successor.archived
@@ -350,7 +355,7 @@ impl Config {
                 };
                 (board, card)
             }),
-            &self.done_statuses,
+            self,
         );
         let kind = LinkKind::BlockedBy;
         if new_prerequisite {
@@ -394,7 +399,7 @@ impl Config {
                 .iter()
                 .filter(|(_, card)| !duplicates.contains(&card.id))
                 .map(|(board, card)| (*board, card)),
-            &self.done_statuses,
+            self,
         ))
     }
 

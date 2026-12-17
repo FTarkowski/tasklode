@@ -11,7 +11,7 @@ use tasklode_core::{
     AgentQueue, BoardChange, Config, ImportFormat, Setup, SetupSource, WriteError,
 };
 
-use crate::{App, Move, written};
+use crate::{App, Move, SettingsScope, written};
 
 pub(super) async fn boards(Extension(app): Extension<App>) -> Response {
     written(
@@ -204,11 +204,18 @@ pub(super) struct NewPriority {
 
 pub(super) async fn add_priority(
     Extension(app): Extension<App>,
+    Query(scope): Query<SettingsScope>,
     Json(new): Json<NewPriority>,
 ) -> Response {
     let _guard = app.writer.lock().await;
     written(
-        Config::add_priority(&app.root, &new.name, new.color.as_deref(), new.animate),
+        Config::add_priority(
+            &app.root,
+            scope.board.as_deref(),
+            &new.name,
+            new.color.as_deref(),
+            new.animate,
+        ),
         StatusCode::CREATED,
     )
 }
@@ -234,6 +241,7 @@ where
 #[derive(Deserialize)]
 pub(super) struct PriorityId {
     id: String,
+    board: Option<String>,
 }
 
 pub(super) async fn rename_priority(
@@ -245,6 +253,7 @@ pub(super) async fn rename_priority(
     written(
         Config::rename_priority(
             &app.root,
+            priority.board.as_deref(),
             &priority.id,
             &change.name,
             change.color.as_ref().map(|value| value.as_deref()),
@@ -257,6 +266,7 @@ pub(super) async fn rename_priority(
 #[derive(Deserialize)]
 pub(super) struct Remove {
     id: String,
+    board: Option<String>,
     #[serde(default)]
     clear: bool,
 }
@@ -267,7 +277,7 @@ pub(super) async fn remove_priority(
 ) -> Response {
     let _guard = app.writer.lock().await;
     written(
-        Config::remove_priority(&app.root, &query.id, query.clear),
+        Config::remove_priority(&app.root, query.board.as_deref(), &query.id, query.clear),
         StatusCode::NO_CONTENT,
     )
 }
@@ -279,7 +289,29 @@ pub(super) async fn move_priority(
 ) -> Response {
     let _guard = app.writer.lock().await;
     written(
-        Config::move_priority(&app.root, &priority.id, movement.direction),
+        Config::move_priority(
+            &app.root,
+            priority.board.as_deref(),
+            &priority.id,
+            movement.direction,
+        ),
+        StatusCode::NO_CONTENT,
+    )
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ProjectName {
+    name: String,
+}
+
+pub(super) async fn set_project_name(
+    Extension(app): Extension<App>,
+    Json(project): Json<ProjectName>,
+) -> Response {
+    let _guard = app.writer.lock().await;
+    written(
+        Config::set_project_name(&app.root, &project.name),
         StatusCode::NO_CONTENT,
     )
 }
@@ -314,18 +346,54 @@ pub(super) struct AgentQueueChange {
 
 pub(super) async fn set_agent_queue(
     Extension(app): Extension<App>,
+    Query(scope): Query<SettingsScope>,
     Json(change): Json<AgentQueueChange>,
 ) -> Response {
     let _guard = app.writer.lock().await;
-    let queue = AgentQueue {
-        columns: change.columns,
-        status: change.status,
-        respect_blocked_by: change.respect_blocked_by.unwrap_or_else(|| {
-            Config::load(&app.root).map_or(true, |config| config.agent_queue.respect_blocked_by)
-        }),
-    };
     written(
-        Config::set_agent_queue(&app.root, &change.version, &queue),
+        (|| {
+            let config = Config::load(&app.root).map_err(WriteError::File)?;
+            let options = scope
+                .board
+                .as_deref()
+                .map(|id| config.board_options(id))
+                .transpose()?
+                .unwrap_or(&config.defaults);
+            let queue = AgentQueue {
+                columns: change.columns,
+                status: change.status,
+                respect_blocked_by: change
+                    .respect_blocked_by
+                    .unwrap_or(options.agent_queue.respect_blocked_by),
+            };
+            Config::set_agent_queue(&app.root, &change.version, scope.board.as_deref(), &queue)
+        })(),
+        StatusCode::NO_CONTENT,
+    )
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct BoardOverride {
+    version: String,
+    board: String,
+    group: String,
+    customize: bool,
+}
+
+pub(super) async fn set_board_override(
+    Extension(app): Extension<App>,
+    Json(change): Json<BoardOverride>,
+) -> Response {
+    let _guard = app.writer.lock().await;
+    written(
+        Config::set_board_override(
+            &app.root,
+            &change.version,
+            &change.board,
+            &change.group,
+            change.customize,
+        ),
         StatusCode::NO_CONTENT,
     )
 }

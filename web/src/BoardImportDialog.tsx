@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import Field from './Field.tsx'
 import { importBoard } from './api.ts'
 import type { BoardImportPreview } from './api.ts'
 import EditorDialog from './EditorDialog.tsx'
@@ -39,25 +40,22 @@ export default function BoardImportDialog({ trigger, version, disabled, onChange
       onChanged()
     }}>
     <fieldset className="editor-content" disabled={disabled || loading} onChange={() => { setPreview(undefined); setError('') }}>
-      <label className="editor-field">
-        {t('boardSettings.importPath')}
-        <input name="path" required autoComplete="off" spellCheck={false} data-initial-focus />
-      </label>
-      <label className="editor-field">
-        {t('boardSettings.importFormat')}
-        <select name="format" defaultValue="">
+      <Field label={t('boardSettings.importPath')}>
+        {(controlId) => <input id={controlId} name="path" required autoComplete="off" spellCheck={false} data-initial-focus />}
+      </Field>
+      <Field label={t('boardSettings.importFormat')}>
+        {(controlId) => <select id={controlId} name="format" defaultValue="">
           <option value="">{t('boardSettings.importAuto')}</option>
           <option value="gfm">{t('boardSettings.format.gfm')}</option>
           <option value="csv">{t('boardSettings.format.csv')}</option>
           <option value="yaml">{t('boardSettings.format.yaml')}</option>
           <option value="todotxt">{t('boardSettings.format.todotxt')}</option>
-        </select>
-      </label>
-      <label className="editor-field">
-        {t('boardSettings.id')}
-        <input name="id" placeholder={preview?.id ?? t('boardSettings.importDefaultId')}
-          maxLength={60} pattern={'[A-Za-z0-9][A-Za-z0-9_\\-]*'} autoComplete="off" spellCheck={false} />
-      </label>
+        </select>}
+      </Field>
+      <Field label={t('boardSettings.id')}>
+        {(controlId) => <input id={controlId} name="id" placeholder={preview?.id ?? t('boardSettings.importDefaultId')}
+          maxLength={60} pattern={'[A-Za-z0-9][A-Za-z0-9_\\-]*'} autoComplete="off" spellCheck={false} />}
+      </Field>
       <label>
         <input type="checkbox" name="mark_migrated" defaultChecked /> {t('boardSettings.markMigrated')}
       </label>

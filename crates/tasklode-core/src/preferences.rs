@@ -49,6 +49,8 @@ pub struct Preferences {
     #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "present")]
     pub theme: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "present")]
+    pub style: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "present")]
     pub mode: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "present")]
     pub language: Option<String>,
@@ -125,6 +127,7 @@ impl Preferences {
         };
         for (key, value, field) in [
             ("theme", self.theme, &mut current.theme),
+            ("style", self.style, &mut current.style),
             ("mode", self.mode, &mut current.mode),
             ("language", self.language, &mut current.language),
             ("date_format", self.date_format, &mut current.date_format),
@@ -293,6 +296,7 @@ impl Preferences {
             }
         };
         allowed("theme", self.theme.as_deref(), &["tasklode", "github"])?;
+        allowed("style", self.style.as_deref(), &["outlined", "elevated"])?;
         allowed("mode", self.mode.as_deref(), &["system", "dark", "light"])?;
         allowed("language", self.language.as_deref(), &["en"])?;
         allowed(
@@ -419,6 +423,7 @@ impl Preferences {
         };
         let prefs = Self {
             theme: string("theme")?,
+            style: string("style")?,
             mode: string("mode")?,
             language: string("language")?,
             reduce_motion: boolean("reduce_motion")?,
@@ -539,6 +544,92 @@ pub(crate) fn preference_path(root: &Path, id: &str) -> Result<PathBuf, WriteErr
         }
     }
     Ok(path)
+}
+
+pub(crate) fn board_rename_changes(
+    root: &Path,
+    id: &str,
+    replacement: &str,
+) -> Result<Vec<(PathBuf, String, String)>, WriteError> {
+    let dir = root.join(".tasklode/preferences");
+    match fs::symlink_metadata(&dir) {
+        Ok(meta) if meta.is_dir() => {}
+        Ok(_) => return Err(settings_error(&dir, &"expected a preferences directory")),
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(settings_error(&dir, &error)),
+    }
+    let mut changes = Vec::new();
+    for entry in fs::read_dir(&dir).map_err(|error| settings_error(&dir, &error))? {
+        let path = entry.map_err(|error| settings_error(&dir, &error))?.path();
+        if path.extension().is_none_or(|ext| ext != "yml") {
+            continue;
+        }
+        let Some(name) = path.file_stem().and_then(|name| name.to_str()) else {
+            continue;
+        };
+        let member = format!("@{name}");
+        if valid_id(&member).is_err() {
+            continue;
+        }
+        let path = preference_path(root, &member)?;
+        let text = crate::settings::read_settings(&path)?;
+        let yaml = edit::read_mapping(&text).map_err(|error| settings_error(&path, &error))?;
+        let mut new = text.clone();
+        let rename = |map: &mut saphyr::Mapping, old: &str, next: &str| {
+            let Some(value) = map.remove(&Yaml::Value(Scalar::String(old.to_owned().into())))
+            else {
+                return false;
+            };
+            map.insert(Yaml::Value(Scalar::String(next.to_owned().into())), value);
+            true
+        };
+        for key in [
+            "default_view",
+            "hidden_columns",
+            "hidden_fields",
+            "table_sort",
+            "board_sort",
+            "board_column_sort",
+            "board_column_widths",
+            "board_fit_columns",
+        ] {
+            let Some(mut map) = yaml
+                .get(&edit::yaml_key(key))
+                .and_then(Yaml::as_mapping)
+                .cloned()
+            else {
+                continue;
+            };
+            let changed = if key == "hidden_fields" {
+                let changes = ["board", "table"].map(|view| {
+                    rename(
+                        &mut map,
+                        &format!("{view}:{id}"),
+                        &format!("{view}:{replacement}"),
+                    )
+                });
+                changes.contains(&true)
+            } else {
+                rename(&mut map, id, replacement)
+            };
+            if changed {
+                new = crate::board_settings::replace_node(&path, &new, key, Yaml::Mapping(map))?;
+            }
+        }
+        if yaml
+            .get(&edit::yaml_key("home_board"))
+            .and_then(Yaml::as_str)
+            == Some(id)
+        {
+            new = replace_setting(&path, &new, "home_board", &quote(replacement))?;
+        }
+        drop(yaml);
+        if new != text {
+            changes.push((path, text, new));
+        }
+    }
+    changes.sort_by(|a, b| a.0.cmp(&b.0));
+    Ok(changes)
 }
 
 pub(crate) fn move_file(root: &Path, id: &str, replacement: &str) -> Result<(), WriteError> {

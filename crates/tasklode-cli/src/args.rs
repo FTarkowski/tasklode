@@ -245,7 +245,7 @@ pub enum Command {
     /// Manage the people in users.yml
     #[command(subcommand)]
     User(People),
-    /// Edit repository-wide board settings in config.yml
+    /// Edit board settings in config.yml
     #[command(subcommand)]
     Config(BoardConfig),
     /// Manage boards in this repository
@@ -428,6 +428,14 @@ pub struct BoardPreview {
 
 #[derive(Subcommand)]
 pub enum BoardConfig {
+    /// Set or clear the project name shown on the board
+    Name {
+        #[arg(required_unless_present = "clear")]
+        name: Option<String>,
+        /// Use the repository folder name
+        #[arg(long, conflicts_with = "name")]
+        clear: bool,
+    },
     /// Set the prefix for newly created task IDs
     IdPrefix { prefix: String },
     /// Set the columns skipped by next (no arguments clears the list)

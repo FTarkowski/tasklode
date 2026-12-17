@@ -1,7 +1,7 @@
 /// <reference types="node" />
 
 import assert from 'node:assert/strict'
-import type { Board, CreatedTask, GitRepositoryStatus, GitStatus, Preferences, TaskDetails } from './api.ts'
+import type { Board, BoardList, CreatedTask, GitRepositoryStatus, GitStatus, Preferences, TaskDetails } from './api.ts'
 import { createDemoBackend } from './demo/backend.ts'
 import { demoSeed } from './demoSeed.ts'
 
@@ -22,6 +22,11 @@ async function write(path: string, method: string, body: object) {
 
 const git = await read<GitStatus>('/api/git?board=main')
 assert.deepEqual(await read<GitRepositoryStatus[]>('/api/git/repositories'), [{ path: '.', ...git }])
+
+await write('/api/settings/name', 'PATCH', { name: ' North Garden ' })
+assert.equal((await read<BoardList>('/api/boards')).project_name, 'North Garden')
+await write('/api/settings/name', 'PATCH', { name: '' })
+assert.equal((await read<BoardList>('/api/boards')).project_name, 'Showcase')
 
 const initial = await read<Board>(boardPath)
 assert.equal(initial.cards.length, 12)
@@ -81,5 +86,29 @@ const preferences = await read<Preferences>(preferencesPath)
 assert.equal(preferences.date_format, 'mdy')
 assert.deepEqual(preferences.board_fit_columns, { main: false, other: true })
 assert.deepEqual(preferences.board_column_widths, { main: { todo: 520, done: 360 } })
+
+
+const demoSettings = await read<{ version: string }>('/api/settings/boards')
+await write('/api/settings/boards', 'POST', { id: 'samples', path: 'samples', version: demoSettings.version })
+const samples = await read<Board>('/api/boards/samples')
+await write('/api/settings/board-override', 'PUT', {
+  board: 'samples', version: samples.config_version, group: 'areas', customize: true,
+})
+await write('/api/areas?board=samples', 'POST', { name: 'Local samples' })
+const customized = await read<Board>('/api/boards/samples')
+assert.deepEqual(customized.overrides, ['areas'])
+assert.deepEqual(customized.areas, [...(initial.areas ?? []), 'Local samples'])
+assert.deepEqual((await read<Board>(boardPath)).areas, initial.areas)
+
+await write(preferencesPath, 'PUT', {
+  default_view: { samples: 'table' }, table_sort: { samples: 'title' }, hidden_fields: { 'table:samples': ['tags'] },
+})
+const beforeRename = await read<Board>('/api/boards/samples')
+await write('/api/settings/boards', 'PATCH', { id: 'samples', replacement: 'examples', version: beforeRename.config_version })
+assert.deepEqual((await read<Board>('/api/boards/examples')).areas, customized.areas)
+const renamedPreferences = await read<Preferences>(preferencesPath)
+assert.deepEqual(renamedPreferences.default_view, { examples: 'table' })
+assert.deepEqual(renamedPreferences.table_sort, { examples: 'title' })
+assert.deepEqual(renamedPreferences.hidden_fields, { 'table:examples': ['tags'] })
 
 console.log('Demo backend check passed')

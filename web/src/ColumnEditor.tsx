@@ -1,4 +1,5 @@
 import { useId, useState } from 'react'
+import Field from './Field.tsx'
 import { createStatus, statusColors, updateStatus } from './api.ts'
 import type { BoardColumn, StatusPatch } from './api.ts'
 import EditorDialog from './EditorDialog.tsx'
@@ -71,8 +72,9 @@ function slug(name: string) {
 }
 
 export default function ColumnEditor({
-  column, trigger, onSaved, onClose,
+  board, column, trigger, onSaved, onClose,
 }: {
+  board: string
   column?: BoardColumn
   trigger: HTMLButtonElement
   onSaved: () => void
@@ -91,18 +93,24 @@ export default function ColumnEditor({
     if (limit !== null && (!Number.isSafeInteger(limit) || limit < 1)) {
       throw new Error(t('column.invalidLimit'))
     }
+    const daysInput = String(data.get('auto_archive_days'))
+    const days = daysInput === '' ? null : Number(daysInput)
+    if (days !== null && (!Number.isSafeInteger(days) || days < 1)) {
+      throw new Error(t('column.invalidAutoArchive'))
+    }
 
     if (!column) {
-      await createStatus({ id: customId ?? slug(name), name: name.trim(), color, description: description.trim() || null, limit })
+      await createStatus(board, { id: customId ?? slug(name), name: name.trim(), color, description: description.trim() || null, limit, auto_archive_days: days })
     } else {
       const patch: StatusPatch = {}
       if (name !== column.name) patch.name = name
       if (color !== column.color) patch.color = color
       if (description !== (column.description ?? '')) patch.description = description.trim() ? description : null
       if (limit !== column.limit) patch.limit = limit
+      if (days !== (column.auto_archive_days ?? null)) patch.auto_archive_days = days
 
       if (Object.keys(patch).length === 0) return
-      await updateStatus(column.id, patch)
+      await updateStatus(board, column.id, patch)
     }
 
     onSaved()
@@ -117,32 +125,32 @@ export default function ColumnEditor({
       onSubmit={save}
       onClose={onClose}
     >
-      <label className="editor-field">
-        {t('column.name')}
-        <input data-initial-focus required value={name} onChange={(event) => setName(event.target.value)} />
-      </label>
+      <Field label={t('column.name')}>
+        {(controlId) => <input id={controlId} data-initial-focus required value={name} onChange={(event) => setName(event.target.value)} />}
+      </Field>
       {!column && (
-        <label className="editor-field">
-          {t('column.id')}
-          <input
+        <Field label={t('column.id')}>
+          {(controlId) => <input
+            id={controlId}
             required
             spellCheck={false}
             pattern="[a-z0-9][a-z0-9\-]*"
             title={t('column.idHint')}
             value={customId ?? slug(name)}
             onChange={(event) => setCustomId(event.target.value)}
-          />
-        </label>
+          />}
+        </Field>
       )}
       <ColorOptions color={color} onChange={setColor} />
-      <label className="editor-field">
-        {t('column.limit')}
-        <input name="limit" type="number" min={1} step={1} placeholder={t('column.noLimit')} defaultValue={column?.limit ?? ''} />
-      </label>
-      <label className="editor-field">
-        {t('field.description')}
-        <textarea name="description" rows={3} defaultValue={column?.description ?? ''} />
-      </label>
+      <Field label={t('column.limit')}>
+        {(controlId) => <input id={controlId} name="limit" type="number" min={1} step={1} placeholder={t('column.noLimit')} defaultValue={column?.limit ?? ''} />}
+      </Field>
+      <Field label={t('column.autoArchive')}>
+        {(controlId) => <input id={controlId} name="auto_archive_days" type="number" min={1} step={1} placeholder={t('column.autoArchiveOff')} defaultValue={column?.auto_archive_days ?? ''} title={t('column.autoArchiveHint')} />}
+      </Field>
+      <Field label={t('field.description')}>
+        {(controlId) => <textarea id={controlId} name="description" rows={3} defaultValue={column?.description ?? ''} />}
+      </Field>
     </EditorDialog>
   )
 }

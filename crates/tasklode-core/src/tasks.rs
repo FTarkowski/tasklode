@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::board::{BoardDef, Config, duplicate_ids, load_users, validate_assignee};
+use crate::board::{BoardDef, BoardOptions, Config, duplicate_ids, load_users, validate_assignee};
 use crate::edit::{Edit, block_list_indent};
 use crate::fingerprint::version;
 use crate::notes::{NotesRange, notes_range};
@@ -143,26 +143,18 @@ impl Config {
     ) -> Result<Created, WriteError> {
         let def = self.board(board)?;
         let id = format!("{}-{}", self.id_prefix, self.next_number(root)?);
-        let (title, text) = self.render_new_task(root, task, &id)?;
+        let (title, text) = self.render_task(root, self.effective(def), task, &id, true)?;
         self.write_new_task(root, def, id, title, &text)
-    }
-
-    pub(crate) fn render_new_task<'a>(
-        &self,
-        root: &Path,
-        task: &'a NewTask,
-        id: &str,
-    ) -> Result<(&'a str, String), WriteError> {
-        self.render_task(root, task, id, true)
     }
 
     pub(crate) fn render_imported_task<'a>(
         &self,
         root: &Path,
+        options: &BoardOptions,
         task: &'a NewTask,
         id: &str,
     ) -> Result<(&'a str, String), WriteError> {
-        self.render_task(root, task, id, false)
+        self.render_task(root, options, task, id, false)
     }
 
     pub(crate) fn create_imported_task(
@@ -173,21 +165,22 @@ impl Config {
     ) -> Result<Created, WriteError> {
         let board = self.board(board)?;
         let id = format!("{}-{}", self.id_prefix, self.next_number(root)?);
-        let (title, text) = self.render_imported_task(root, task, &id)?;
+        let (title, text) = self.render_imported_task(root, self.effective(board), task, &id)?;
         self.write_new_task(root, board, id, title, &text)
     }
 
     fn render_task<'a>(
         &self,
         root: &Path,
+        options: &BoardOptions,
         task: &'a NewTask,
         id: &str,
         limit_body: bool,
     ) -> Result<(&'a str, String), WriteError> {
         let title = valid_title(&task.title)?;
-        self.validate_status(&task.status)?;
+        options.validate_status(&task.status)?;
         if let Some(priority) = &task.priority {
-            self.validate_priority(priority)?;
+            options.validate_priority(priority)?;
         }
         validate_assignees(root, &task.assignees)?;
         let tags = valid_tags(&task.tags)?;
@@ -222,7 +215,7 @@ impl Config {
             quote(&task.status)
         );
         if let Some(area) = &task.area {
-            self.validate_area(area)?;
+            options.validate_area(area)?;
             text += &format!("{}: {}\n", self.fields.area, quote(area));
         }
         if !task.assignees.is_empty() {
@@ -282,7 +275,7 @@ impl Config {
         status: &str,
     ) -> Result<Created, WriteError> {
         let def = self.board(board)?;
-        self.validate_status(status)?;
+        self.effective(def).validate_status(status)?;
         let (snapshot, text) = self.read_task(root, board, source)?;
         let mut file = TaskFile::parse(&text).map_err(|e| WriteError::Invalid(e.to_string()))?;
         let original = self.details(snapshot.path, &file)?.card;
@@ -387,6 +380,19 @@ impl Config {
             .repository_cards(root)
             .filter(|(_, card)| matches_task_id(&card.id, input))
             .collect();
+        if matches.is_empty() && !archived {
+            // A task left in a removed column can still be found, so it can be moved back.
+            matches = self
+                .boards
+                .iter()
+                .flat_map(|def| {
+                    self.stray_cards(root, def)
+                        .into_iter()
+                        .map(|card| (def.id.as_str(), card))
+                })
+                .filter(|(_, card)| matches_task_id(&card.id, input))
+                .collect();
+        }
         let duplicates = duplicate_ids(root, matches.iter().map(|(_, card)| card));
         if let Some(id) = duplicates.iter().min() {
             return Err(duplicate_task_error(id, &matches));
@@ -401,8 +407,9 @@ impl Config {
             }
         } else if let Some(board) = board.filter(|_| !matches.is_empty()) {
             let elsewhere = task_boards(matches.iter().map(|(found, _)| *found));
+            let found = matches[0].0;
             return Err(WriteError::NotFound(format!(
-                "no task `{input}` on board `{board}`; found on {elsewhere}"
+                "no task `{input}` on board `{board}`; found on {elsewhere}. Select its board explicitly with `--board {found}`."
             )));
         }
         Err(WriteError::NotFound(format!("no task `{input}`")))
@@ -432,9 +439,13 @@ impl Config {
         id: &str,
         patch: &TaskPatch,
     ) -> Result<TaskDetails, WriteError> {
-        self.update_task(root, board, id, &patch.version, |file, _| {
+        let options = self.board_options(board)?;
+        self.update_task(root, board, id, &patch.version, |file, snapshot| {
             if let Some(fields) = &patch.fields {
-                self.edit_task_fields(root, file, fields)?;
+                self.edit_task_fields(root, options, file, fields)?;
+                if let Some(status) = &fields.status {
+                    stamp_status_change(file, &snapshot.status, status)?;
+                }
             }
             if let Some(body) = &patch.body
                 && body != file.body()
@@ -452,23 +463,24 @@ impl Config {
         card: &Card,
     ) -> Result<TaskDetails, WriteError> {
         let actor = self.require_actor("claim")?;
-        let current = self.column_index(&card.status)?;
-        if self.done_statuses.contains(&card.status) {
+        let options = self.board_options(board)?;
+        let current = options.column_index(&card.status)?;
+        if options.done_statuses.contains(&card.status) {
             return Err(WriteError::Refused(format!(
                 "{} is in a done column",
                 card.id
             )));
         }
-        let second = self
+        let second = options
             .statuses
             .get(1)
-            .filter(|column| !self.done_statuses.contains(&column.id));
+            .filter(|column| !options.done_statuses.contains(&column.id));
         let in_progress = |column: &&crate::Status| {
-            column.is_in_progress() && !self.done_statuses.contains(&column.id)
+            column.is_in_progress() && !options.done_statuses.contains(&column.id)
         };
-        let forward = self.statuses[current + 1..].iter().find(in_progress);
+        let forward = options.statuses[current + 1..].iter().find(in_progress);
         if !card.assignees.is_empty()
-            && (self.statuses[current].is_in_progress()
+            && (options.statuses[current].is_in_progress()
                 || forward.is_none() && second.is_some_and(|column| column.id == card.status))
         {
             return Err(WriteError::ClaimConflict(format!(
@@ -485,7 +497,7 @@ impl Config {
         }
 
         self.update_task(root, board, &card.id, &card.version, |file, snapshot| {
-            if self.agent_queue.respect_blocked_by && !snapshot.ready {
+            if options.agent_queue.respect_blocked_by && !snapshot.ready {
                 return Err(WriteError::Refused(format!(
                     "{} is waiting for unfinished prerequisites",
                     card.id
@@ -498,6 +510,7 @@ impl Config {
                     value: &quote(&status.id),
                 },
             )?;
+            stamp_status_change(file, &snapshot.status, &status.id)?;
             apply_list(file, &self.fields.assignees, &assignees)
         })
         .map_err(|error| match error {
@@ -520,20 +533,21 @@ impl Config {
         status: Option<&str>,
     ) -> Result<TaskDetails, WriteError> {
         self.require_actor("handoff")?;
-        let status = match status.or(self.agent_queue.status.as_deref()) {
+        let options = self.board_options(board)?;
+        let status = match status.or(options.agent_queue.status.as_deref()) {
             Some(status) => {
-                self.validate_status(status)?;
+                options.validate_status(status)?;
                 status
             }
-            None => self
+            None => options
                 .statuses
-                .get(self.column_index(&card.status)? + 1)
+                .get(options.column_index(&card.status)? + 1)
                 .map(|column| column.id.as_str())
                 .ok_or_else(|| {
                     WriteError::Refused("no next column for handoff; specify --status".into())
                 })?,
         };
-        self.update_task(root, board, &card.id, &card.version, |file, _| {
+        self.update_task(root, board, &card.id, &card.version, |file, snapshot| {
             file.replace_handoff(entries)?;
             apply(
                 file,
@@ -541,7 +555,8 @@ impl Config {
                     key: &self.fields.status,
                     value: &quote(status),
                 },
-            )
+            )?;
+            stamp_status_change(file, &snapshot.status, status)
         })
         .map_err(|error| match error {
             WriteError::NotFound(_) => WriteError::Conflict(root.join(&card.path)),
@@ -553,13 +568,6 @@ impl Config {
         self.actor
             .as_deref()
             .ok_or_else(|| WriteError::Invalid(format!("{command} requires --as @member")))
-    }
-
-    fn column_index(&self, status: &str) -> Result<usize, WriteError> {
-        self.statuses
-            .iter()
-            .position(|column| column.id == status)
-            .ok_or_else(|| WriteError::Invalid(format!("no status `{status}`")))
     }
 
     fn update_task(
@@ -737,6 +745,7 @@ impl Config {
     fn edit_task_fields(
         &self,
         root: &Path,
+        options: &BoardOptions,
         file: &mut TaskFile,
         fields: &TaskFields,
     ) -> Result<(), WriteError> {
@@ -751,7 +760,7 @@ impl Config {
             )?;
         }
         if let Some(status) = &fields.status {
-            self.validate_status(status)?;
+            options.validate_status(status)?;
             apply(
                 file,
                 Edit::Set {
@@ -768,8 +777,8 @@ impl Config {
             match field {
                 Some(Some(value)) => {
                     match name {
-                        "priority" => self.validate_priority(value)?,
-                        "area" => self.validate_area(value)?,
+                        "priority" => options.validate_priority(value)?,
+                        "area" => options.validate_area(value)?,
                         _ => validate_due(value)?,
                     }
                     apply(
@@ -795,25 +804,6 @@ impl Config {
         Ok(())
     }
 
-    pub(crate) fn validate_status(&self, status: &str) -> Result<(), WriteError> {
-        if self.statuses.iter().any(|s| s.id == status) {
-            Ok(())
-        } else {
-            Err(WriteError::Invalid(format!("no status `{status}`")))
-        }
-    }
-
-    pub(crate) fn validate_priority(&self, priority: &str) -> Result<(), WriteError> {
-        // An empty list in config.yml means any priority is allowed.
-        if self.priorities.is_empty() || self.priorities.iter().any(|p| p == priority) {
-            Ok(())
-        } else {
-            Err(WriteError::Invalid(format!(
-                "unknown priority `{priority}`"
-            )))
-        }
-    }
-
     pub fn archive_task(&self, root: &Path, board: &str, id: &str) -> Result<(), WriteError> {
         let card = self.find_task(root, board, id, false)?;
         self.change_archive_state(root, &card).map(|_| ())
@@ -825,7 +815,11 @@ impl Config {
         self.change_archive_state(root, &card)
     }
 
-    fn change_archive_state(&self, root: &Path, card: &Card) -> Result<String, WriteError> {
+    pub(crate) fn change_archive_state(
+        &self,
+        root: &Path,
+        card: &Card,
+    ) -> Result<String, WriteError> {
         let conflict = || WriteError::Conflict(root.join(&card.path));
         let text = read_task_file(root, card).map_err(|e| match e {
             WriteError::NotFound(_) => conflict(),
@@ -850,7 +844,19 @@ impl Config {
             }
         };
         apply(&mut file, edit).map_err(|e| WriteError::Invalid(format!("{}: {e}", card.path)))?;
-        stamp_update(&mut file, &now(), self.actor.as_deref())
+        let timestamp = now();
+        if current.archived {
+            // A restored task starts a new stay in its column.
+            apply(
+                &mut file,
+                Edit::Set {
+                    key: "status_since",
+                    value: &quote(&timestamp),
+                },
+            )
+            .map_err(|e| WriteError::Invalid(format!("{}: {e}", card.path)))?;
+        }
+        stamp_update(&mut file, &timestamp, self.actor.as_deref())
             .map_err(|e| WriteError::Invalid(format!("{}: {e}", card.path)))?;
         let updated = self
             .card_from_file(card.path.clone(), &file)
@@ -898,15 +904,24 @@ impl Config {
         position: CardPosition<'_>,
     ) -> Result<String, WriteError> {
         let invalid = |m: String| WriteError::Invalid(m);
-        self.validate_status(status)?;
+        self.board_options(board)?.validate_status(status)?;
         let cards = self
             .load_board(root, board)
             .ok_or_else(|| invalid(format!("no board `{board}`")))?
             .cards;
-        let card = cards
-            .iter()
-            .find(|c| c.id == id)
-            .ok_or_else(|| invalid(format!("no card `{id}`")))?;
+        let stray;
+        let card = match cards.iter().find(|c| c.id == id) {
+            Some(card) => card,
+            None => {
+                stray = self
+                    .stray_cards(root, self.board(board)?)
+                    .into_iter()
+                    .find(|c| c.id == id);
+                stray
+                    .as_ref()
+                    .ok_or_else(|| invalid(format!("no card `{id}`")))?
+            }
+        };
         let column: Vec<&Card> = cards
             .iter()
             .filter(|c| c.status == status && c.id != id)
@@ -943,6 +958,7 @@ impl Config {
         let mut fields = vec![("rank", quote(&new_rank))];
         if card.status != status {
             fields.push((self.fields.status.as_str(), quote(status)));
+            fields.push(("status_since", quote(&timestamp)));
         }
         let fields: Vec<(&str, &str)> = fields.iter().map(|(k, v)| (*k, v.as_str())).collect();
         changes.push(self.move_change(root, card, &fields, Some(&timestamp))?);
@@ -983,14 +999,6 @@ impl Config {
                 .map_err(|e| WriteError::File(format!("{}: {e}", card.path)))?;
         }
         Ok((path, text, file.to_text()))
-    }
-
-    fn validate_area(&self, area: &str) -> Result<(), WriteError> {
-        if self.areas.iter().any(|name| name == area) {
-            Ok(())
-        } else {
-            Err(WriteError::Invalid(format!("unknown task area `{area}`")))
-        }
     }
 
     pub(crate) fn board(&self, id: &str) -> Result<&BoardDef, WriteError> {
@@ -1044,6 +1052,42 @@ impl Config {
     }
 }
 
+impl BoardOptions {
+    fn column_index(&self, status: &str) -> Result<usize, WriteError> {
+        self.statuses
+            .iter()
+            .position(|column| column.id == status)
+            .ok_or_else(|| WriteError::Invalid(format!("no status `{status}`")))
+    }
+
+    pub(crate) fn validate_area(&self, area: &str) -> Result<(), WriteError> {
+        if self.areas.iter().any(|name| name == area) {
+            Ok(())
+        } else {
+            Err(WriteError::Invalid(format!("unknown task area `{area}`")))
+        }
+    }
+
+    pub(crate) fn validate_status(&self, status: &str) -> Result<(), WriteError> {
+        if self.statuses.iter().any(|s| s.id == status) {
+            Ok(())
+        } else {
+            Err(WriteError::Invalid(format!("no status `{status}`")))
+        }
+    }
+
+    pub(crate) fn validate_priority(&self, priority: &str) -> Result<(), WriteError> {
+        // An empty list in config.yml means any priority is allowed.
+        if self.priorities.is_empty() || self.priorities.iter().any(|p| p == priority) {
+            Ok(())
+        } else {
+            Err(WriteError::Invalid(format!(
+                "unknown priority `{priority}`"
+            )))
+        }
+    }
+}
+
 pub(crate) fn task_number(id: &str) -> Option<u64> {
     id.rsplit_once('-')?.1.parse().ok()
 }
@@ -1052,6 +1096,20 @@ pub(crate) fn next_after(number: u64) -> Result<u64, WriteError> {
     number.checked_add(1).ok_or_else(|| {
         WriteError::Refused("task number is too large to allocate another ID".into())
     })
+}
+
+/// Record when a task entered its column; auto-archive counts from this time.
+fn stamp_status_change(file: &mut TaskFile, from: &str, to: &str) -> Result<(), WriteError> {
+    if from == to {
+        return Ok(());
+    }
+    apply(
+        file,
+        Edit::Set {
+            key: "status_since",
+            value: &quote(&now()),
+        },
+    )
 }
 
 pub(crate) fn stamp_update(

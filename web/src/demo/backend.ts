@@ -4,13 +4,17 @@ import type {
 } from '../api.ts'
 import { sectionRange } from '../handoff.ts'
 import { parseDateFormat } from '../cardDisplay.ts'
-import { mergePreferences } from '../preferences.ts'
+import { mergePreferences, renamePreferenceKey } from '../preferences.ts'
 
 type DemoTask = Omit<TaskDetails, 'notes'> & {
   board: string
   archived: boolean
   blocked_by: string[]
   next_steps: string[]
+}
+type DemoOptions = Pick<DemoSeed, 'areas' | 'columns' | 'done' | 'priorities'> & {
+  queue: AgentQueue
+  appearance: Record<string, Partial<Appearance>>
 }
 type Appearance = { color: NonNullable<BoardColumn['color']>; animate: boolean }
 
@@ -50,8 +54,10 @@ export function createDemoBackend(seed: DemoSeed, storage?: Pick<Storage, 'getIt
   const initial = {
     ...structuredClone(seed),
     revision: 0,
+    projectName: '',
     defaultBoard: seed.boards[0].id,
     preferences: {} as Record<string, Preferences>,
+    boardOptions: {} as Record<string, Partial<DemoOptions>>,
     appearance: {} as Record<string, Partial<Appearance>>,
     queue: { respect_blocked_by: true, columns: null, status: null } as AgentQueue,
   }
@@ -59,9 +65,19 @@ export function createDemoBackend(seed: DemoSeed, storage?: Pick<Storage, 'getIt
   let state = initial
   try {
     const saved = storage?.getItem(storageKey)
-    if (saved) state = JSON.parse(saved) as typeof initial
+    if (saved) state = { ...initial, ...JSON.parse(saved) }
   } catch {
     // The demo can run in memory when storage is unavailable.
+  }
+
+  function scope(board: string | null, key: keyof DemoOptions) {
+    const options = board && Object.hasOwn(state.boardOptions, board) ? state.boardOptions[board] : undefined
+    return options && Object.hasOwn(options, key) ? options : state
+  }
+
+  function scopedTasks(board: string | null, key: keyof DemoOptions) {
+    const options = scope(board, key)
+    return state.tasks.filter((task) => scope(task.board, key) === options)
   }
 
   function save() {
@@ -86,7 +102,7 @@ export function createDemoBackend(seed: DemoSeed, storage?: Pick<Storage, 'getIt
       ...fields,
       blocks: state.tasks.filter((item) => item.blocked_by.includes(task.id)).map((item) => item.id),
       previous_steps: state.tasks.filter((item) => item.next_steps.includes(task.id)).map((item) => item.id),
-      ready: task.blocked_by.every((id) => state.tasks.some((item) => item.id === id && state.done.includes(item.status))),
+      ready: task.blocked_by.every((id) => state.tasks.some((item) => item.id === id && scope(item.board, 'done').done!.includes(item.status))),
       ...(sectionRange(task.body, 'Handoff') && { has_handoff: true }),
     }
   }
@@ -205,9 +221,12 @@ export function createDemoBackend(seed: DemoSeed, storage?: Pick<Storage, 'getIt
       boards: state.boards.map((board) => ({
         ...board,
         open_count: state.tasks.filter((task) =>
-          task.board === board.id && !task.archived && !state.done.includes(task.status)).length,
+          task.board === board.id && !task.archived && !scope(task.board, 'done').done!.includes(task.status)).length,
       })),
-      project_name: 'Showcase',
+      project_name: state.projectName || 'Showcase',
+      configured_name: state.projectName || null,
+      folder_name: 'Showcase',
+      read_only: false,
     })
     const board = state.boards.find((item) => item.id === id)
     if (!board) return error(404, 'Board not found')
@@ -226,23 +245,34 @@ export function createDemoBackend(seed: DemoSeed, storage?: Pick<Storage, 'getIt
       return item ? taskRequest(board, item, action, method, body, actor)
         : Response.json(create(board, JSON.parse(body), actor), { status: 201 })
     }
-    const appearances = Object.entries(state.appearance)
+    const appearances = Object.entries(scope(id, 'appearance').appearance!)
+    const overrides = Object.hasOwn(state.boardOptions, id) ? state.boardOptions[id] : {}
+    const columns = scope(id, 'columns').columns!
+    const queue = scope(id, 'queue').queue!
+    const statusExists = (id: string) => columns.some((column) => column.id === id)
     const snapshot: Board = {
-      ...board, read_only: false, columns: state.columns, agent_queue: state.queue,
+      ...board, read_only: false, columns,
+      agent_queue: { ...queue, columns: queue.columns?.filter(statusExists) ?? null,
+        status: queue.status !== null && statusExists(queue.status) ? queue.status : null },
+      overrides: Object.keys(overrides).flatMap((key) => ({
+        columns: ['statuses'], done: ['done_statuses'], queue: ['next'],
+        areas: ['areas'], priorities: ['priorities'], appearance: [],
+      }[key] ?? [])),
+      done_statuses: scope(id, 'done').done!,
       config_version: String(state.revision), cards: cards(id).map(card),
       archived_count: cards(id, true).length, invalid: [], link_problems: [],
       link_tasks: state.tasks.map(({ id, title, version, board, archived }) => ({ id, title, version, board, archived })),
-      id_prefix: state.idPrefix, priorities: state.priorities, priority_defaults: priorityDefaults,
+      id_prefix: state.idPrefix, priorities: scope(id, 'priorities').priorities!, priority_defaults: priorityDefaults,
       priority_colors: Object.fromEntries(appearances.flatMap(([name, value]) => value.color ? [[name, value.color]] : [])),
       priority_animations: Object.fromEntries(appearances.flatMap(([name, value]) => value.animate == null ? [] : [[name, value.animate]])),
-      areas: state.areas, users: state.users,
+      areas: scope(id, 'areas').areas!, users: state.users,
       fields: { title: 'title', status: 'task_status', area: 'task_area', assignees: 'assignees',
         priority: 'priority', tags: 'tags', due: 'due', created: 'created' },
     }
     return Response.json(snapshot)
   }
 
-  function settingsRequest(resource: string, method: string, body: string) {
+  function settingsRequest(resource: string, method: string, body: string, boardId: string | null) {
     if (resource === 'board-import') return new Response('File import is unavailable in the demo.', { status: 403 })
     if (resource === 'boards' && method === 'GET') {
       return Response.json({
@@ -253,12 +283,25 @@ export function createDemoBackend(seed: DemoSeed, storage?: Pick<Storage, 'getIt
       })
     }
     const { id, path, replacement, version, ...input } = JSON.parse(body) as
-      { id: string; path?: string; replacement?: string; version?: string; id_prefix: string } & AgentQueue
+      { id: string; path?: string; replacement?: string; version?: string; id_prefix: string; name: string } & AgentQueue
     if (version !== undefined && version !== String(state.revision)) return error(409, 'Settings changed')
+    if (resource === 'name') state.projectName = input.name.trim()
     if (resource === 'id-prefix') state.idPrefix = input.id_prefix
     if (resource === 'agent-queue') {
       const { columns, status, respect_blocked_by } = input
-      state.queue = { columns, status, respect_blocked_by }
+      scope(boardId, 'queue').queue = { columns, status, respect_blocked_by }
+    }
+    if (resource === 'board-override') {
+      const { board, group, customize } = JSON.parse(body)
+      const groups: Record<string, (keyof DemoOptions)[]> = {
+        areas: ['areas'], columns: ['columns', 'done'], priorities: ['priorities', 'appearance'], agent_queue: ['queue'],
+      }
+      if (!state.boards.some(({ id }) => id === board) || !Object.hasOwn(groups, group)) return error(404, 'Unknown board or settings group')
+      const options = Object.hasOwn(state.boardOptions, board) ? state.boardOptions[board] : {}
+      const values = groups[group].map((key) => [key, structuredClone(scope(board, key)[key])])
+      if (customize) Object.assign(options, Object.fromEntries(values))
+      else for (const key of groups[group]) delete options[key]
+      state.boardOptions = { ...state.boardOptions, [board]: options }
     }
     if (resource === 'boards') {
       const board = state.boards.find((item) => item.id === id)
@@ -272,10 +315,25 @@ export function createDemoBackend(seed: DemoSeed, storage?: Pick<Storage, 'getIt
       } else if (method === 'DELETE') {
         if (tasks.length || state.boards.length === 1) return error(409, 'Board cannot be removed')
         state.boards = state.boards.filter((item) => item !== board)
+        delete state.boardOptions[id]
         if (state.defaultBoard === id) state.defaultBoard = state.boards[0].id
       } else if (replacement) {
         if (state.boards.some((item) => item !== board && item.id === replacement)) return error(409, 'Board already exists')
         board.id = replacement
+        if (Object.hasOwn(state.boardOptions, id)) {
+          state.boardOptions = { ...state.boardOptions, [replacement]: state.boardOptions[id] }
+          delete state.boardOptions[id]
+        }
+        for (const prefs of Object.values(state.preferences)) {
+          for (const key of ['default_view', 'hidden_columns', 'table_sort', 'board_sort',
+            'board_column_sort', 'board_column_widths', 'board_fit_columns'] as const) {
+            renamePreferenceKey(prefs[key], id, replacement)
+          }
+          for (const view of ['board', 'table']) {
+            renamePreferenceKey(prefs.hidden_fields, `${view}:${id}`, `${view}:${replacement}`)
+          }
+          if (prefs.home_board === id) prefs.home_board = replacement
+        }
         for (const task of tasks) task.board = replacement
         if (state.defaultBoard === id) state.defaultBoard = replacement
       } else if (path) {
@@ -286,51 +344,60 @@ export function createDemoBackend(seed: DemoSeed, storage?: Pick<Storage, 'getIt
     return empty()
   }
 
-  function statusRequest(id: string, action: string, method: string, body: string) {
-    const index = state.columns.findIndex((column) => column.id === id)
+  function statusRequest(id: string, action: string, method: string, body: string, board: string | null) {
+    const columns = scope(board, 'columns').columns!
+    const tasks = scopedTasks(board, 'columns')
+    const queueUsesStatus = state.boards.some(({ id: boardId }) => {
+      if (scope(boardId, 'columns').columns !== columns) return false
+      const queue = scope(boardId, 'queue').queue!
+      return queue.columns?.includes(id) || queue.status === id
+    })
+    const index = columns.findIndex((column) => column.id === id)
     if (method === 'DELETE') {
-      if (state.columns.length === 1 || state.tasks.some((task) => task.status === id) ||
-        state.queue.columns?.includes(id) || state.queue.status === id) return error(409, 'Status is in use')
-      if (index >= 0) state.columns.splice(index, 1)
-      state.done = state.done.filter((status) => status !== id)
+      if ((columns.length === 1 && columns === state.columns) || tasks.some((task) => task.status === id) || queueUsesStatus) return error(409, 'Status is in use')
+      if (index >= 0) columns.splice(index, 1)
     } else {
       const patch = JSON.parse(body)
-      if (action === 'move') reorder(state.columns, index, patch.direction)
-      else if (id && index >= 0) Object.assign(state.columns[index], patch)
+      if (action === 'move') reorder(columns, index, patch.direction)
+      else if (id && index >= 0) Object.assign(columns[index], patch)
       else if (id) return error(404, 'Status not found')
       else {
-        if (state.columns.some((column) => column.id === patch.id)) return error(409, 'Status already exists')
-        state.columns.push({ name: patch.id, color: null, description: null, limit: null, ...patch })
+        if (columns.some((column) => column.id === patch.id)) return error(409, 'Status already exists')
+        columns.push({ name: patch.id, color: null, description: null, limit: null, ...patch })
       }
     }
     return empty()
   }
 
-  function priorityRequest(id: string, action: string, method: string, body: string) {
-    const index = state.priorities.indexOf(id)
+  function priorityRequest(id: string, action: string, method: string, body: string, board: string | null) {
+    const priorities = scope(board, 'priorities').priorities!
+    const options = scope(board, 'appearance')
+    const appearanceOverrides = options.appearance!
+    const tasks = scopedTasks(board, 'priorities')
+    const index = priorities.indexOf(id)
     if (method === 'DELETE') {
-      if (index >= 0) state.priorities.splice(index, 1)
-      delete state.appearance[id]
-      for (const task of state.tasks.filter((item) => item.priority === id)) {
+      if (index >= 0) priorities.splice(index, 1)
+      delete appearanceOverrides[id]
+      for (const task of tasks.filter((item) => item.priority === id)) {
         task.priority = null
         touch(task, null)
       }
     } else {
       const { name, color, animate, direction } = JSON.parse(body)
-      if (action === 'move') reorder(state.priorities, index, direction)
+      if (action === 'move') reorder(priorities, index, direction)
       else {
-        if (name !== id && state.priorities.includes(name)) return error(409, 'Priority already exists')
-        if (index < 0) state.priorities.push(name)
-        else state.priorities[index] = name
-        const appearance = { ...(Object.hasOwn(state.appearance, id) ? state.appearance[id] : undefined) }
+        if (name !== id && priorities.includes(name)) return error(409, 'Priority already exists')
+        if (index < 0) priorities.push(name)
+        else priorities[index] = name
+        const appearance = { ...(Object.hasOwn(appearanceOverrides, id) ? appearanceOverrides[id] : undefined) }
         if (color === null) delete appearance.color
         else if (color !== undefined) appearance.color = color
         if (animate === null) delete appearance.animate
         else if (animate !== undefined) appearance.animate = animate
-        delete state.appearance[id]
-        state.appearance = { ...state.appearance, [name]: appearance }
+        delete appearanceOverrides[id]
+        options.appearance = { ...appearanceOverrides, [name]: appearance }
         if (id && id !== name) {
-          for (const task of state.tasks.filter((item) => item.priority === id)) {
+          for (const task of tasks.filter((item) => item.priority === id)) {
             task.priority = name
             touch(task, null)
           }
@@ -378,19 +445,22 @@ export function createDemoBackend(seed: DemoSeed, storage?: Pick<Storage, 'getIt
     return empty()
   }
 
-  function areasRequest(method: string, body: string) {
+  function areasRequest(method: string, body: string, board: string | null) {
+    const options = scope(board, 'areas')
+    const areas = options.areas!
+    const tasks = scopedTasks(board, 'areas')
     const { name, replacement } = JSON.parse(body)
     const next = method === 'POST' ? name : replacement
-    if (next && next !== (method === 'POST' ? null : name) && state.areas.includes(next)) return error(409, 'Area already exists')
-    if (method === 'POST') state.areas.push(name)
+    if (next && next !== (method === 'POST' ? null : name) && areas.includes(next)) return error(409, 'Area already exists')
+    if (method === 'POST') areas.push(name)
     else {
-      state.areas = state.areas.flatMap((area) => area === name ? replacement ?? [] : area)
-      for (const task of state.tasks.filter((item) => item.area === name)) {
+      options.areas = areas.flatMap((area) => area === name ? replacement ?? [] : area)
+      for (const task of tasks.filter((item) => item.area === name)) {
         task.area = replacement
         touch(task, null)
       }
     }
-    return Response.json(state.areas)
+    return Response.json(options.areas)
   }
 
   async function request(path: string, options: RequestInit = {}): Promise<Response> {
@@ -400,6 +470,7 @@ export function createDemoBackend(seed: DemoSeed, storage?: Pick<Storage, 'getIt
     const [, , resource, id, action, ...rest] = pathname.split('/').map(decodeURIComponent)
     const input = typeof body === 'string' ? body : '{}'
     const actor = searchParams.get('as')
+    const board = searchParams.get('board')
 
     function dispatch() {
       switch (resource) {
@@ -409,11 +480,11 @@ export function createDemoBackend(seed: DemoSeed, storage?: Pick<Storage, 'getIt
           if (id === 'commit') return empty()
           return Response.json(id === 'repositories' ? [{ path: '.', ...git }] : git)
         case 'boards': return boardRequest(id, [action, ...rest], method, input, actor)
-        case 'settings': return settingsRequest(id, method, input)
-        case 'statuses': return statusRequest(id, action, method, input)
-        case 'priorities': return priorityRequest(searchParams.get('id') ?? '', id, method, input)
+        case 'settings': return settingsRequest(id, method, input, board)
+        case 'statuses': return statusRequest(id, action, method, input, board)
+        case 'priorities': return priorityRequest(searchParams.get('id') ?? '', id, method, input, board)
         case 'users': return userRequest(id, method, input, searchParams.get('clear') === 'true')
-        case 'areas': return areasRequest(method, input)
+        case 'areas': return areasRequest(method, input, board)
         case 'me': {
           const browser = searchParams.get('browser')
           const user = state.users.find((item) => item.id === browser) ?? state.users[0]

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import Field from './Field.tsx'
 import { addArea, changeArea } from './api.ts'
 import SettingsForm from './SettingsForm.tsx'
 import ActionMenu from './ActionMenu.tsx'
@@ -7,7 +8,8 @@ import { t } from './i18n/index.ts'
 
 type AreaAction = { kind: 'add' } | { kind: 'rename' | 'delete'; name: string }
 
-export default function AreaManager({ areas, disabled, onSaved }: {
+export default function AreaManager({ board, areas, disabled, onSaved }: {
+  board: string
   areas: string[]
   disabled: boolean
   onSaved: () => void
@@ -44,14 +46,13 @@ export default function AreaManager({ areas, disabled, onSaved }: {
           disabled={disabled} onClose={() => setAction(undefined)}
           onSubmit={async (data) => {
             const replacement = String(data.get('name') ?? '').trim()
-            if (name) await changeArea(name, deleting ? null : replacement)
-            else await addArea(replacement)
+            if (name) await changeArea(board, name, deleting ? null : replacement)
+            else await addArea(board, replacement)
             onSaved()
           }}>
-          {!deleting && <label className="editor-field">
-            {t('area.name')}
-            <input name="name" required maxLength={60} defaultValue={name} />
-          </label>}
+          {!deleting && <Field label={t('area.name')}>
+            {(controlId) => <input id={controlId} name="name" required maxLength={60} defaultValue={name} />}
+          </Field>}
         </SettingsForm>
       )}
     </section>

@@ -51,6 +51,13 @@ Working with Tasklode as an agent
 Register your ID with the human's approval, then use it with --as on task writes.
   tasklode user add @coder-bot --kind agent
 
+When working on one board, set TASKLODE_BOARD to its ID or pass --board ID.
+An explicit --board overrides the variable. Always take task IDs from command
+output. Read the id from tasklode new --json and never predict it. Create tasks
+directly in their target column with new --status. If an ID did not come from
+the current step, run tasklode show ID --fields board,title and verify both
+values before writing.
+
 Find, claim and read the task. If a claim exits with code 3, choose another task.
   tasklode next --json
   tasklode claim TL-7 --as @coder-bot
@@ -97,16 +104,16 @@ registered @coder-bot and @review-bot. Save this Markdown as task-body.md.
 
     - 2026-12-17 @coder-bot: The help page is the only page in scope.
 
-Create the task, then use its returned ID to update fields when the plan changes
-(TL-42 is an example ID).
+Create the task, then use the id from the JSON response to update fields when
+the plan changes. Replace ID_FROM_OUTPUT with that value.
 
-  tasklode new --title 'Check help page links' --priority high \
+  tasklode new --json --title 'Check help page links' --status todo --priority high \
     --area Website --tag docs --assignee @coder-bot --due 2026-12-20 \
     --body-file task-body.md --as @coder-bot
-  tasklode edit TL-42 --priority medium --assignee @review-bot \
+  tasklode edit ID_FROM_OUTPUT --priority medium --assignee @review-bot \
     --add-tag review --as @coder-bot
 
-Task ID commands search all boards by default. Use --board ID to restrict task selection or choose a board for list, next, new, or import. Use --dry-run to preview board changes.
+Task ID commands search all boards when neither TASKLODE_BOARD nor --board is set. Use --dry-run to preview board changes.
 Manage boards with the human's approval.
   tasklode board list --json
   tasklode board add nursery --folder boards/nursery

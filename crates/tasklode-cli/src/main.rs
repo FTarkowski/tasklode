@@ -23,7 +23,7 @@ use tasklode_core::{
 use tasklode_server::Repositories;
 
 use args::{BoardConfig, Body, Cli, Command, Edit, Priority, PriorityDirection};
-use output::{emit, report_error};
+use output::{emit, report_error, task_json, task_message};
 
 fn main() -> ExitCode {
     let mut command = args::with_leaf_help(Cli::command());
@@ -343,8 +343,18 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
     }
     if let Command::Config(settings) = command {
         match settings {
+            BoardConfig::Name { name, .. } => {
+                Config::set_project_name(&root, name.as_deref().unwrap_or_default())?;
+            }
             BoardConfig::IdPrefix { prefix } => Config::set_id_prefix(&root, &prefix)?,
-            BoardConfig::DoneStatuses { statuses } => Config::set_done_statuses(&root, &statuses)?,
+            BoardConfig::DoneStatuses { statuses } => {
+                let config = Config::load(&root).map_err(WriteError::File)?;
+                Config::set_done_statuses(
+                    &root,
+                    board.as_deref().or_else(|| config.default_board_id()),
+                    &statuses,
+                )?;
+            }
         }
         return Ok(ExitCode::SUCCESS);
     }
@@ -368,28 +378,33 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
         .map_err(WriteError::File)?
         .with_actor(&root, actor.as_deref())?;
     if let Command::Priority(priority) = command {
+        let scope = board.as_deref().or_else(|| config.default_board_id());
+        let options = scope
+            .map(|id| config.board_options(id))
+            .transpose()?
+            .unwrap_or(&config.defaults);
         match priority {
             Priority::List => {
                 if json {
                     emit(json!(
-                        config
+                        options
                             .priorities
                             .iter()
                             .map(|name| json!({
                                 "name": name,
-                                "color": config.priority_colors.get(name),
-                                "animate": config.priority_animations.get(name)
+                                "color": options.priority_colors.get(name),
+                                "animate": options.priority_animations.get(name)
                             }))
                             .collect::<Vec<_>>()
                     ))?;
                 } else {
-                    for name in &config.priorities {
+                    for name in &options.priorities {
                         let mut line = name.clone();
-                        if let Some(color) = config.priority_colors.get(name) {
+                        if let Some(color) = options.priority_colors.get(name) {
                             line.push_str("  ");
                             line.push_str(color);
                         }
-                        if let Some(animate) = config.priority_animations.get(name) {
+                        if let Some(animate) = options.priority_animations.get(name) {
                             line.push_str(if *animate {
                                 "  animate=true"
                             } else {
@@ -405,7 +420,7 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
                 color,
                 animate,
             } => {
-                Config::add_priority(&root, &name, color.as_deref(), animate)?;
+                Config::add_priority(&root, scope, &name, color.as_deref(), animate)?;
             }
             Priority::Rename {
                 name,
@@ -423,21 +438,31 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
                 let animate = animate
                     .map(Some)
                     .or_else(|| clear_animation.then_some(None));
-                Config::rename_priority(&root, &name, &new_name, color, animate)?;
+                Config::rename_priority(&root, scope, &name, &new_name, color, animate)?;
             }
             Priority::Move { name, direction } => Config::move_priority(
                 &root,
+                scope,
                 &name,
                 match direction {
                     PriorityDirection::Up => Direction::Left,
                     PriorityDirection::Down => Direction::Right,
                 },
             )?,
-            Priority::Remove { name, clear } => Config::remove_priority(&root, &name, clear)?,
+            Priority::Remove { name, clear } => {
+                Config::remove_priority(&root, scope, &name, clear)?
+            }
         }
         return Ok(ExitCode::SUCCESS);
     }
-    let selected_board = board.as_deref();
+    let env_board = std::env::var_os("TASKLODE_BOARD");
+    let selected_board = match (&board, &env_board) {
+        (Some(board), _) => Some(board.as_str()),
+        (None, Some(board)) => Some(board.to_str().ok_or_else(|| {
+            WriteError::Invalid("TASKLODE_BOARD must be a UTF-8 board ID".into())
+        })?),
+        (None, None) => None,
+    };
     let board = selected_board
         .or_else(|| config.default_board_id())
         .ok_or_else(|| WriteError::Invalid(".tasklode/config.yml: no boards configured".into()))?;
@@ -501,7 +526,7 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
             let (board, card) = active_task(&id)?;
             let id = card.id;
             let task = config.task_details(&root, board, &id)?;
-            output::show(&task, json, fields.as_deref(), body_only)?;
+            output::show(board, &task, json, fields.as_deref(), body_only)?;
         }
         Command::Link {
             id,
@@ -510,10 +535,19 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
             ..
         } => {
             let (board, card) = active_task(&id)?;
-            let id = card.id;
-            config.insert_link(&root, board, &id, &after, &before)?;
+            config.insert_link(&root, board, &card.id, &after, &before, env_board.is_some())?;
             if json {
-                emit(json!(config.task_details(&root, board, &id)?))?;
+                emit(task_json(
+                    board,
+                    json!(config.task_details(&root, board, &card.id)?),
+                ))?;
+            } else {
+                emit(task_message(
+                    board,
+                    &card.id,
+                    &card.title,
+                    &format!("inserted between {after} and {before}"),
+                ))?;
             }
         }
         command @ (Command::Link { .. } | Command::Unlink { .. }) => {
@@ -532,10 +566,25 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
                 ));
             };
             let (board, card) = active_task(&id)?;
-            let id = card.id;
-            config.change_links(&root, board, &id, None, &LinkChange { kind, ids, remove })?;
+            config.change_links(
+                &root,
+                board,
+                &card.id,
+                None,
+                &LinkChange { kind, ids, remove },
+            )?;
             if json {
-                emit(json!(config.task_details(&root, board, &id)?))?;
+                emit(task_json(
+                    board,
+                    json!(config.task_details(&root, board, &card.id)?),
+                ))?;
+            } else {
+                let message = if remove {
+                    "links removed"
+                } else {
+                    "links added"
+                };
+                emit(task_message(board, &card.id, &card.title, message))?;
             }
         }
         Command::Next {
@@ -551,26 +600,27 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
             let board_data = config
                 .load_board(&root, board)
                 .ok_or_else(|| WriteError::NotFound(format!("no board `{board}`")))?;
+            let options = config.board_options(board)?;
             for id in &status {
-                if !config.statuses.iter().any(|column| column.id == *id) {
+                if !options.statuses.iter().any(|column| column.id == *id) {
                     return Err(WriteError::Invalid(format!("unknown status `{id}`")));
                 }
             }
             let requested = if status.is_empty() {
-                config.agent_queue.columns.as_deref()
+                options.agent_queue.columns.as_deref()
             } else {
                 Some(status.as_slice())
             };
             let eligible: Vec<_> = match requested {
                 Some(columns) => columns
                     .iter()
-                    .filter(|id| !config.done_statuses.contains(id))
+                    .filter(|id| !options.done_statuses.contains(id))
                     .collect(),
-                None => config
+                None => options
                     .statuses
                     .iter()
                     .map(|column| &column.id)
-                    .find(|id| !config.done_statuses.contains(id))
+                    .find(|id| !options.done_statuses.contains(id))
                     .into_iter()
                     .collect(),
             };
@@ -582,10 +632,10 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
                         .as_ref()
                         .is_none_or(|id| card.assignees.contains(id))
                 })
-                .filter(|card| !config.agent_queue.respect_blocked_by || card.ready)
+                .filter(|card| !options.agent_queue.respect_blocked_by || card.ready)
                 .filter_map(|card| {
                     let column = eligible.iter().position(|id| **id == card.status)?;
-                    let priority = config
+                    let priority = options
                         .priorities
                         .iter()
                         .position(|value| Some(value) == card.priority.as_ref());
@@ -600,19 +650,20 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
             } else {
                 config.task_details(&root, board, &task.id)?
             };
-            output::show(&task, json, fields.as_deref(), false)?;
+            output::show(board, &task, json, fields.as_deref(), false)?;
         }
         Command::Claim { id } => {
             let (board, current) = active_task(&id)?;
-            let id = &current.id;
             let claimed = config.claim_task(&root, board, &current)?;
             if json {
-                emit(json!(claimed))?;
+                emit(task_json(board, json!(claimed)))?;
             } else {
-                emit(output::single_line(&format!(
-                    "{id}: claimed in {}",
-                    claimed.card.status
-                )))?;
+                emit(task_message(
+                    board,
+                    &claimed.card.id,
+                    &claimed.card.title,
+                    &format!("claimed in {}", claimed.card.status),
+                ))?;
             }
         }
         Command::Handoff {
@@ -624,7 +675,6 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
             status,
         } => {
             let (board, current) = active_task(&id)?;
-            let id = &current.id;
             let entries: Vec<_> = [
                 ("Done", &done),
                 ("Checked", &checked),
@@ -636,18 +686,24 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
             .collect();
             let task = config.handoff_task(&root, board, &current, &entries, status.as_deref())?;
             if json {
-                emit(json!(task))?;
+                emit(task_json(board, json!(task)))?;
             } else {
-                emit(output::single_line(&format!(
-                    "{id}: handoff saved in {}",
-                    task.card.status
-                )))?;
+                emit(task_message(
+                    board,
+                    &task.card.id,
+                    &task.card.title,
+                    &format!("handoff saved in {}", task.card.status),
+                ))?;
             }
         }
         Command::New(new) => {
+            let status = match new.status {
+                Some(status) => status,
+                None => config.board_options(board)?.first_status()?.to_owned(),
+            };
             let task = NewTask {
                 title: new.title,
-                status: new.status.unwrap_or_else(|| config.statuses[0].id.clone()),
+                status,
                 priority: new.priority,
                 area: new.area,
                 assignees: new.assignee,
@@ -657,13 +713,17 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
                 description: None,
             };
             let created = config.create_task(&root, board, &task)?;
+            let title = task.title.trim();
             if json {
-                emit(json!(created))?;
+                emit(
+                    json!({ "id": created.id, "path": created.path, "board": board, "title": title }),
+                )?;
             } else {
-                emit(format!(
-                    "{}: created {}",
-                    output::single_line(&created.id),
-                    output::single_line(&created.path)
+                emit(task_message(
+                    board,
+                    &created.id,
+                    title,
+                    &format!("created {}", created.path),
                 ))?;
             }
         }
@@ -675,7 +735,7 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
             ..
         } => {
             let (board, card) = active_task(&id)?;
-            let id = card.id;
+            let id = &card.id;
             let before = before
                 .as_deref()
                 .map(|id| config.resolve_task_location(&root, Some(board), id, false))
@@ -689,17 +749,18 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
                 },
                 CardPosition::Before,
             );
-            let previous = config.move_card(&root, board, &id, &status, position)?;
+            let previous = config.move_card(&root, board, id, &status, position)?;
             if json {
-                emit(json!({ "id": id, "status": status, "previous_status": previous }))?;
-            } else if previous != status {
-                emit(output::single_line(&format!(
-                    "{id}: status {previous} -> {status}"
-                )))?;
+                emit(
+                    json!({ "id": id, "status": status, "previous_status": previous, "board": board, "title": card.title }),
+                )?;
             } else {
-                emit(output::single_line(&format!(
-                    "{id}: order updated in {status}"
-                )))?;
+                let message = if previous != status {
+                    format!("status {previous} -> {status}")
+                } else {
+                    format!("order updated in {status}")
+                };
+                emit(task_message(board, id, &card.title, &message))?;
             }
         }
         Command::Edit(edit) => {
@@ -721,29 +782,36 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
                 },
             )?;
             if json {
-                emit(json!(task))?;
+                emit(task_json(board, json!(task)))?;
             } else {
-                emit(output::single_line(&format!("{id}: note added")))?;
+                emit(task_message(board, &id, &task.card.title, "note added"))?;
             }
         }
         Command::Archive { id } => {
             let (board, card) = active_task(&id)?;
-            let id = card.id;
-            config.archive_task(&root, board, &id)?;
+            config.archive_task(&root, board, &card.id)?;
             if json {
-                emit(json!({ "id": id, "archived": true }))?;
+                emit(
+                    json!({ "id": card.id, "archived": true, "board": board, "title": card.title }),
+                )?;
             } else {
-                emit(output::single_line(&format!("{id}: archived")))?;
+                emit(task_message(board, &card.id, &card.title, "archived"))?;
             }
         }
         Command::Restore { id } => {
             let (board, card) = config.resolve_task_location(&root, selected_board, &id, true)?;
-            let id = card.id;
-            let status = config.restore_task(&root, board, &id)?;
+            let status = config.restore_task(&root, board, &card.id)?;
             if json {
-                emit(json!({ "id": id, "status": status, "archived": false }))?;
+                emit(
+                    json!({ "id": card.id, "status": status, "archived": false, "board": board, "title": card.title }),
+                )?;
             } else {
-                emit(output::single_line(&format!("{id}: restored to {status}")))?;
+                emit(task_message(
+                    board,
+                    &card.id,
+                    &card.title,
+                    &format!("restored to {status}"),
+                ))?;
             }
         }
         Command::Init { .. }
@@ -819,9 +887,9 @@ fn edit_task(
             e => task_error(e),
         })?;
     if json {
-        emit(json!(updated))
+        emit(task_json(board, json!(updated)))
     } else {
-        emit(output::edit_summary(&current, &updated))
+        emit(output::edit_summary(board, &current, &updated))
     }
 }
 

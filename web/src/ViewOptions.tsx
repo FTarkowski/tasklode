@@ -1,4 +1,5 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react'
+import Field from './Field.tsx'
 import type { Preferences } from './api.ts'
 import { defaultBoardColumnWidth, maxColumnWidth, minBoardColumnWidth } from './columnWidths.ts'
 import BoardSortSelect from './BoardSortSelect.tsx'
@@ -83,21 +84,19 @@ export default function ViewOptions({
                 onChange={(event) => onFitColumnsChange(event.currentTarget.checked)} />
               {t('view.fitColumns')}
             </label>
-            <label className="view-column-width">
-              {t('view.columnWidth')}
-              <input type="range" min={minBoardColumnWidth} max={maxColumnWidth} value={columnWidth}
+            <Field className="view-column-width" label={t('view.columnWidth')}>
+              {(controlId) => <input id={controlId} type="range" min={minBoardColumnWidth} max={maxColumnWidth} value={columnWidth}
                 aria-valuetext={t('table.width', { width: columnWidth })}
-                onChange={(event) => onColumnWidthChange(event.currentTarget.valueAsNumber)} />
-            </label>
+                onChange={(event) => onColumnWidthChange(event.currentTarget.valueAsNumber)} />}
+            </Field>
             <button type="button" onClick={() => onColumnWidthChange(defaultBoardColumnWidth)}>
               {t('view.resetWidths')}
             </button>
           </fieldset>
         )}
         {view === 'table' && (
-          <div className="view-sort">
-            {t('view.sortBy')}
-            <MarkPicker label={t('view.sortBy')} value={sort ?? ''} onChange={(value) => onSortChange(parseTableSort(value))}
+          <Field className="view-sort" label={t('view.sortBy')}>
+            {(controlId) => <MarkPicker triggerId={controlId} label={t('view.sortBy')} value={sort ?? ''} onChange={(value) => onSortChange(parseTableSort(value))}
               options={[
                 { value: '', label: t('view.boardOrder'), mark: t('view.boardOrder') },
                 ...tableFields.flatMap((field) => [false, true].map((descending) => {
@@ -105,8 +104,8 @@ export default function ViewOptions({
                   const label = t(descending ? 'view.sortDescending' : 'view.sortAscending', { field: tableFieldLabels[field] })
                   return { value, label, mark: fieldMark(field, label) }
                 })),
-              ]} />
-          </div>
+              ]} />}
+          </Field>
         )}
         <fieldset disabled={disabled}>
           <legend>{view === 'board' ? t('view.cardFields') : t('view.tableColumns')}</legend>
@@ -149,14 +148,13 @@ export default function ViewOptions({
           })}
         </fieldset>
         <p className="visually-hidden" role="status">{announcement}</p>
-        <label className="view-sort">
-          {t('view.taskIdDisplay')}
-          <select value={idDisplay ?? 'short'} disabled={disabled}
+        <Field className="view-sort" label={t('view.taskIdDisplay')}>
+          {(controlId) => <select id={controlId} value={idDisplay ?? 'short'} disabled={disabled}
             onChange={(event) => onChange({ task_id_display: event.currentTarget.value === 'full' ? 'full' : 'short' })}>
             <option value="short">{t('view.taskIdShort')}</option>
             <option value="full">{t('view.taskIdFull')}</option>
-          </select>
-        </label>
+          </select>}
+        </Field>
         {error && <p className="view-sort error" role="alert">
           {error}
           <button type="button" onClick={onRetry}>{t('people.retry')}</button>

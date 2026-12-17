@@ -131,8 +131,13 @@ fn repository_router(access: routing::Access) -> Router {
                 .delete(settings::remove_priority),
         )
         .route("/api/priorities/move", post(settings::move_priority))
+        .route("/api/settings/name", patch(settings::set_project_name))
         .route("/api/settings/id-prefix", patch(settings::set_id_prefix))
         .route("/api/settings/agent-queue", put(settings::set_agent_queue))
+        .route(
+            "/api/settings/board-override",
+            put(settings::set_board_override),
+        )
         .route(
             "/api/settings/boards",
             get(settings::boards)
@@ -178,6 +183,9 @@ fn config(app: &App) -> Result<Config, Response> {
 #[derive(Serialize)]
 struct BoardList {
     project_name: Option<String>,
+    configured_name: Option<String>,
+    folder_name: Option<String>,
+    read_only: bool,
     boards: Vec<BoardOption>,
 }
 
@@ -200,7 +208,10 @@ async fn boards(Extension(app): Extension<App>) -> Result<Json<BoardList>, Respo
             })
             .collect();
         Json(BoardList {
-            project_name: git::project_name(&app.root, config.name),
+            project_name: git::project_name(&app.root, config.name.clone()),
+            configured_name: config.name,
+            folder_name: git::project_folder(&app.root),
+            read_only: app.read_only,
             boards,
         })
     })
@@ -374,14 +385,20 @@ async fn git_commit(
     Ok(written(result, StatusCode::NO_CONTENT))
 }
 
+#[derive(Deserialize)]
+struct SettingsScope {
+    board: Option<String>,
+}
+
 async fn update_status(
     Extension(app): Extension<App>,
+    Query(scope): Query<SettingsScope>,
     Path(id): Path<String>,
     Json(patch): Json<StatusPatch>,
 ) -> Response {
     let _guard = app.writer.lock().await;
     written(
-        Config::update_status(&app.root, &id, &patch),
+        Config::update_status(&app.root, scope.board.as_deref(), &id, &patch),
         StatusCode::NO_CONTENT,
     )
 }
@@ -392,10 +409,14 @@ struct NewArea {
     name: String,
 }
 
-async fn add_area(Extension(app): Extension<App>, Json(new): Json<NewArea>) -> Response {
+async fn add_area(
+    Extension(app): Extension<App>,
+    Query(scope): Query<SettingsScope>,
+    Json(new): Json<NewArea>,
+) -> Response {
     let _guard = app.writer.lock().await;
     written(
-        Config::add_area(&app.root, &new.name).map(Json),
+        Config::add_area(&app.root, scope.board.as_deref(), &new.name).map(Json),
         StatusCode::CREATED,
     )
 }
@@ -414,23 +435,44 @@ fn required_area_replacement<'de, D: serde::Deserializer<'de>>(
     Option::<String>::deserialize(value)
 }
 
-async fn change_area(Extension(app): Extension<App>, Json(change): Json<AreaChange>) -> Response {
+async fn change_area(
+    Extension(app): Extension<App>,
+    Query(scope): Query<SettingsScope>,
+    Json(change): Json<AreaChange>,
+) -> Response {
     let _guard = app.writer.lock().await;
     written(
-        Config::change_area(&app.root, &change.name, change.replacement.as_deref()).map(Json),
+        Config::change_area(
+            &app.root,
+            scope.board.as_deref(),
+            &change.name,
+            change.replacement.as_deref(),
+        )
+        .map(Json),
         StatusCode::OK,
     )
 }
 
-async fn add_status(Extension(app): Extension<App>, Json(new): Json<NewStatus>) -> Response {
-    let _guard = app.writer.lock().await;
-    written(Config::add_status(&app.root, &new), StatusCode::CREATED)
-}
-
-async fn delete_status(Extension(app): Extension<App>, Path(id): Path<String>) -> Response {
+async fn add_status(
+    Extension(app): Extension<App>,
+    Query(scope): Query<SettingsScope>,
+    Json(new): Json<NewStatus>,
+) -> Response {
     let _guard = app.writer.lock().await;
     written(
-        Config::delete_status(&app.root, &id),
+        Config::add_status(&app.root, scope.board.as_deref(), &new),
+        StatusCode::CREATED,
+    )
+}
+
+async fn delete_status(
+    Extension(app): Extension<App>,
+    Query(scope): Query<SettingsScope>,
+    Path(id): Path<String>,
+) -> Response {
+    let _guard = app.writer.lock().await;
+    written(
+        Config::delete_status(&app.root, scope.board.as_deref(), &id),
         StatusCode::NO_CONTENT,
     )
 }
@@ -442,12 +484,13 @@ struct Move {
 
 async fn move_status(
     Extension(app): Extension<App>,
+    Query(scope): Query<SettingsScope>,
     Path(id): Path<String>,
     Json(m): Json<Move>,
 ) -> Response {
     let _guard = app.writer.lock().await;
     written(
-        Config::move_status(&app.root, &id, m.direction),
+        Config::move_status(&app.root, scope.board.as_deref(), &id, m.direction),
         StatusCode::NO_CONTENT,
     )
 }
@@ -750,6 +793,9 @@ mod tests {
             serde_json::from_str::<serde_json::Value>(&body).unwrap(),
             serde_json::json!({
                 "project_name": "demo",
+                "configured_name": null,
+                "folder_name": "demo",
+                "read_only": false,
                 "boards": [{ "id": "main", "path": ".tasklode/boards/main", "open_count": 4 }]
             })
         );
@@ -1482,6 +1528,52 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn auto_archives_overdue_tasks_on_board_load_but_not_read_only() {
+        let dir = std::env::temp_dir().join(format!(
+            "tasklode-server-auto-archive-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join(".tasklode/b")).unwrap();
+        std::fs::write(
+            dir.join(".tasklode/config.yml"),
+            "statuses:\n  - todo\n  - id: done\n    auto_archive_days: 7\nboards: [{ id: main, path: .tasklode/b }]\n",
+        )
+        .unwrap();
+        let old = "---\ntype: task\nid: TL-1\ntitle: Old\ntask_status: done\ncreated: 2020-01-01\nstatus_since: \"2020-01-02T00:00:00Z\"\n---\n\nBody\n";
+        let path = dir.join(".tasklode/b/TL-1-old.md");
+        std::fs::write(&path, old).unwrap();
+        let fresh = dir.join(".tasklode/b/TL-2-fresh.md");
+        std::fs::write(
+            &fresh,
+            old.replace("TL-1", "TL-2")
+                .replace("2020-01-02", "2999-01-01"),
+        )
+        .unwrap();
+        let request = |path| write(Method::GET, path, "");
+
+        router(dir.clone(), 4280, true)
+            .oneshot(request("/api/boards/main"))
+            .await
+            .unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), old);
+
+        let response = router(dir.clone(), 4280, false)
+            .oneshot(request("/api/changes"))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("archived: true"), "{text}");
+        assert!(
+            !std::fs::read_to_string(&fresh)
+                .unwrap()
+                .contains("archived")
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
     async fn archives_a_single_task_and_wakes_the_long_poll() {
         let dir =
             std::env::temp_dir().join(format!("tasklode-server-archive-{}", std::process::id()));
@@ -1587,6 +1679,14 @@ mod tests {
         assert_ne!(restored["version"], cards[0]["version"]);
         restored["updated"] = cards[0]["updated"].clone();
         restored["version"] = cards[0]["version"].clone();
+        // Restoring starts a new stay in the column for auto-archive.
+        assert!(
+            restored
+                .as_object_mut()
+                .unwrap()
+                .remove("status_since")
+                .is_some()
+        );
         assert_eq!(restored, cards[0]);
         std::fs::remove_dir_all(dir).unwrap();
     }
@@ -1768,6 +1868,71 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn project_name_api_updates_the_label_and_preserves_config() {
+        let dir = std::env::temp_dir().join(format!(
+            "tasklode-server-project-name-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(dir.join(".tasklode")).unwrap();
+        let path = dir.join(".tasklode/config.yml");
+        let before = "statuses: [todo] # keep\r\nextra: untouched\r\nboards: []\r\n";
+        std::fs::write(&path, before).unwrap();
+        let app = router(dir.clone(), 4280, false);
+        for (name, expected) in [
+            ("\tNorth".to_owned(), StatusCode::BAD_REQUEST),
+            ("North\u{2028}Garden".to_owned(), StatusCode::BAD_REQUEST),
+            ("x".repeat(61), StatusCode::BAD_REQUEST),
+            ("  North # Garden  ".to_owned(), StatusCode::NO_CONTENT),
+        ] {
+            let body = serde_json::json!({ "name": name }).to_string();
+            let res = app
+                .clone()
+                .oneshot(write(Method::PATCH, "/api/settings/name", &body))
+                .await
+                .unwrap();
+            assert_eq!(res.status(), expected);
+            if expected == StatusCode::BAD_REQUEST {
+                assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
+            }
+        }
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            format!("{before}name: \"North # Garden\"\r\n")
+        );
+        let boards = || async {
+            let req = Request::get("/api/boards")
+                .header(header::HOST, "127.0.0.1:4280")
+                .body(Body::empty())
+                .unwrap();
+            let res = app.clone().oneshot(req).await.unwrap();
+            let body = to_bytes(res.into_body(), usize::MAX).await.unwrap();
+            serde_json::from_slice::<serde_json::Value>(&body).unwrap()
+        };
+        let named = boards().await;
+        assert_eq!(named["project_name"], "North # Garden");
+        assert_eq!(named["configured_name"], "North # Garden");
+        let res = app
+            .clone()
+            .oneshot(write(
+                Method::PATCH,
+                "/api/settings/name",
+                r#"{"name":" "}"#,
+            ))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::NO_CONTENT);
+        let cleared = boards().await;
+        assert!(cleared["configured_name"].is_null());
+        assert_eq!(cleared["project_name"], cleared["folder_name"]);
+        assert_eq!(
+            cleared["folder_name"],
+            dir.file_name().unwrap().to_str().unwrap()
+        );
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
     async fn board_settings_routes_validate_and_return_updated_metadata() {
         let dir = std::env::temp_dir().join(format!(
             "tasklode-server-board-settings-{}",
@@ -1891,6 +2056,39 @@ mod tests {
                 .status(),
             StatusCode::NO_CONTENT
         );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn areas_api_reads_and_edits_the_selected_board_list() {
+        let dir = std::env::temp_dir().join(format!(
+            "tasklode-server-scoped-areas-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(dir.join(".tasklode")).unwrap();
+        std::fs::write(dir.join(".tasklode/config.yml"),
+            "statuses: [todo]\nareas: [Shared]\nboards:\n  - id: main\n    path: main\n  - id: local\n    path: local\n    areas: []\n",
+        ).unwrap();
+        let app = router(dir.clone(), 4280, false);
+        let request = |method, path, body| app.clone().oneshot(write(method, path, body));
+        let response = request(
+            Method::POST,
+            "/api/areas?board=local",
+            r#"{"name":"Local"}"#,
+        )
+        .await
+        .unwrap();
+        assert_eq!(response.status(), StatusCode::CREATED);
+        for (board, expected) in [("main", "Shared"), ("local", "Local")] {
+            let response = app
+                .clone()
+                .oneshot(write(Method::GET, &format!("/api/boards/{board}"), ""))
+                .await
+                .unwrap();
+            let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+            let board: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(board["areas"], serde_json::json!([expected]));
+        }
         std::fs::remove_dir_all(dir).unwrap();
     }
 

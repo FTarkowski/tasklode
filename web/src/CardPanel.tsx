@@ -74,10 +74,12 @@ function MarkdownPreview({ task, handoff, section = 'body' }: {
   )
 }
 
-function Property({ label, children }: { label: string; children: ReactNode }) {
+function Property({ label, htmlFor, children }: { label: string; htmlFor?: string; children: ReactNode }) {
   return (
     <div className="card-property">
-      <span className="card-property-label">{label}</span>
+      {htmlFor
+        ? <label className="card-property-label field-label" htmlFor={htmlFor}>{label}</label>
+        : <span className="card-property-label">{label}</span>}
       <div className="card-property-value">{children}</div>
     </div>
   )
@@ -330,6 +332,7 @@ function CardDetails({ task, board, locked, disabled, body, onBodyChange, title,
   onReload: () => void
   onNavigate: (target: LinkTask) => void
 }) {
+  const fieldsId = useId()
   const [tag, setTag] = useState('')
   const [note, setNote] = useState('')
   const [failure, setFailure] = useState<{ field: Field; message: string; stale: boolean } | null>(null)
@@ -442,9 +445,9 @@ function CardDetails({ task, board, locked, disabled, body, onBodyChange, title,
           </form>
         )}
         <div className="card-properties">
-          <Property label={t('field.status')}>
+          <Property label={t('field.status')} htmlFor={locked ? undefined : `${fieldsId}-status`}>
             {locked ? <StatusMark name={column?.name ?? task.status} color={column?.color} /> : (
-              <MarkPicker label={t('field.status')} value={task.status} onChange={(value) => saveField('status', value)}
+              <MarkPicker triggerId={`${fieldsId}-status`} label={t('field.status')} value={task.status} onChange={(value) => saveField('status', value)}
                 options={board.columns.map(({ id, name, color }) => ({
                   value: id, label: name, mark: <StatusMark name={name} color={color} />,
                 }))} />
@@ -452,9 +455,9 @@ function CardDetails({ task, board, locked, disabled, body, onBodyChange, title,
             {feedback('status')}
           </Property>
           {(task.area || !!board.areas?.length) && (
-            <Property label={t('field.area')}>
+            <Property label={t('field.area')} htmlFor={locked ? undefined : `${fieldsId}-area`}>
               {locked ? task.area ?? t('common.none') : (
-                <select aria-label={t('field.area')} value={task.area ?? ''} onChange={(event) => saveField('area', event.target.value || null)}>
+                <select id={`${fieldsId}-area`} value={task.area ?? ''} onChange={(event) => saveField('area', event.target.value || null)}>
                   <option value="">{t('common.none')}</option>
                   {task.area && !board.areas?.includes(task.area) && <option value={task.area}>{task.area}</option>}
                   {board.areas?.map((area) => <option key={area} value={area}>{area}</option>)}
@@ -463,15 +466,15 @@ function CardDetails({ task, board, locked, disabled, body, onBodyChange, title,
               {feedback('area')}
             </Property>
           )}
-          <Property label={t('field.priority')}>
+          <Property label={t('field.priority')} htmlFor={locked ? undefined : `${fieldsId}-priority`}>
             {locked ? (task.priority ? <PriorityMark priority={task.priority} /> : t('common.none')) : (
-              <PriorityPicker priorities={board.priorities} value={task.priority ?? ''} onChange={(value) => saveField('priority', value || null)} />
+              <PriorityPicker triggerId={`${fieldsId}-priority`} priorities={board.priorities} value={task.priority ?? ''} onChange={(value) => saveField('priority', value || null)} />
             )}
             {feedback('priority')}
           </Property>
-          <Property label={t('field.assignees')}>
+          <Property label={t('field.assignees')} htmlFor={locked ? undefined : `${fieldsId}-assignees`}>
             {locked ? task.assignees.join(', ') || t('common.none') : (
-              <AssigneePicker value={task.assignees.join(', ') || t('common.none')}>
+              <AssigneePicker triggerId={`${fieldsId}-assignees`} value={task.assignees.join(', ') || t('common.none')}>
                 {board.users.map(({ id, name }) => (
                   <label key={id}>
                     <input type="checkbox" checked={task.assignees.includes(id)} onChange={(event) => {
@@ -485,7 +488,7 @@ function CardDetails({ task, board, locked, disabled, body, onBodyChange, title,
             )}
             {feedback('assignees')}
           </Property>
-          <Property label={t('field.tags')}>
+          <Property label={t('field.tags')} htmlFor={locked ? undefined : `${fieldsId}-tags`}>
             {task.tags.length > 0 && (
               <ul className="card-tags" aria-label={t('field.tags')}>
                 {task.tags.map((label, index) => (
@@ -503,16 +506,16 @@ function CardDetails({ task, board, locked, disabled, body, onBodyChange, title,
             )}
             {locked ? task.tags.length === 0 && t('common.none') : (
               <form className="card-field-actions" onSubmit={(event) => { event.preventDefault(); addTag() }}>
-                <input ref={tagRef} aria-label={t('card.tag.new')} placeholder={t('card.tag.add')} value={tag} onChange={(event) => setTag(event.target.value)} />
+                <input id={`${fieldsId}-tags`} ref={tagRef} aria-label={t('card.tag.new')} placeholder={t('card.tag.add')} value={tag} onChange={(event) => setTag(event.target.value)} />
                 <button type="submit" disabled={!tag.trim()}>{t('common.add')}</button>
               </form>
             )}
             {feedback('tags')}
           </Property>
-          <Property label={t('field.due')}>
+          <Property label={t('field.due')} htmlFor={locked ? undefined : `${fieldsId}-due`}>
             {locked ? task.due ?? t('common.none') : (
               <div className="card-field-actions">
-                <input ref={dueRef} type="date" aria-label={t('card.due.label')} value={task.due ?? ''} onChange={(event) => {
+                <input id={`${fieldsId}-due`} ref={dueRef} type="date" aria-label={t('card.due.label')} value={task.due ?? ''} onChange={(event) => {
                   if (event.target.value) saveField('due', event.target.value)
                 }} />
                 {task.due && <button type="button" onClick={() => saveField('due', null)}>{t('common.clear')}</button>}

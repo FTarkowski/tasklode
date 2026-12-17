@@ -8,7 +8,8 @@ use std::path::{Path, PathBuf};
 use serde::Deserialize;
 
 use crate::TaskFile;
-use crate::board::{Config, Status, valid_color};
+use crate::board::{BoardOptions, Config, Status, valid_color};
+use crate::board_settings::replace_scoped_setting;
 use crate::edit::{self, Edit};
 
 /// Fields to change on one status. Absent fields stay as they are; for
@@ -23,6 +24,8 @@ pub struct StatusPatch {
     pub description: Option<Option<String>>,
     #[serde(default, deserialize_with = "present")]
     pub limit: Option<Option<u32>>,
+    #[serde(default, deserialize_with = "present")]
+    pub auto_archive_days: Option<Option<u32>>,
 }
 
 /// A column to add at the end of the board.
@@ -98,6 +101,26 @@ const NAME_MAX: usize = 60;
 const DESCRIPTION_MAX: usize = 500;
 
 impl Config {
+    pub fn set_project_name(root: &Path, name: &str) -> Result<(), WriteError> {
+        let trimmed = name.trim();
+        if trimmed.chars().count() > NAME_MAX
+            || name
+                .chars()
+                .any(|c| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}'))
+        {
+            return Err(WriteError::Invalid(
+                "project name must be one line of up to 60 characters without control characters"
+                    .into(),
+            ));
+        }
+        let path = root.join(".tasklode/config.yml");
+        let text = read_settings(&path)?;
+        let value = (!trimmed.is_empty()).then(|| quote(trimmed));
+        let new = replace_scoped_setting(&path, &text, None, "name", value.as_deref())?;
+        parse_settings(root, &path, &new)?;
+        write_if_unchanged(&path, &text, &new)
+    }
+
     pub fn set_id_prefix(root: &Path, prefix: &str) -> Result<(), WriteError> {
         if !valid_id_prefix(prefix) {
             return Err(WriteError::Invalid(
@@ -108,10 +131,15 @@ impl Config {
         edit_config(root, "id_prefix", |_| Ok((quote(prefix), ())))
     }
 
-    pub fn set_done_statuses(root: &Path, statuses: &[String]) -> Result<(), WriteError> {
-        edit_config(root, "done_statuses", |config| {
+    pub fn set_done_statuses(
+        root: &Path,
+        board: Option<&str>,
+        statuses: &[String],
+    ) -> Result<(), WriteError> {
+        edit_board_option(root, board, "done_statuses", |config, scope| {
+            let options = config.options_for_scope(scope);
             for (index, id) in statuses.iter().enumerate() {
-                config.validate_status(id)?;
+                options.validate_status(id)?;
                 if statuses[..index].contains(id) {
                     return Err(WriteError::Invalid(format!(
                         "status `{id}` is listed twice"
@@ -122,51 +150,63 @@ impl Config {
         })
     }
 
-    pub fn add_area(root: &Path, name: &str) -> Result<Vec<String>, WriteError> {
+    pub fn add_area(
+        root: &Path,
+        board: Option<&str>,
+        name: &str,
+    ) -> Result<Vec<String>, WriteError> {
         let name = valid_area_name(name)?;
-        edit_config(root, "areas", |mut config| {
-            if config.areas.iter().any(|area| area == name) {
+        edit_board_option(root, board, "areas", |config, scope| {
+            let mut areas = config.options_for_scope(scope).areas.clone();
+            if areas.iter().any(|area| area == name) {
                 return Err(WriteError::Invalid(format!("area `{name}` already exists")));
             }
-            config.areas.push(name.to_owned());
-            Ok((render_string_list(&config.areas), config.areas))
+            areas.push(name.to_owned());
+            Ok((render_string_list(&areas), areas))
         })
     }
 
-    /// Rename an area or remove it and clear its assignments on every board.
+    /// Rename an area or clear its assignments on the boards sharing its list.
     pub fn change_area(
         root: &Path,
+        board: Option<&str>,
         name: &str,
         replacement: Option<&str>,
     ) -> Result<Vec<String>, WriteError> {
         let replacement = replacement.map(valid_area_name).transpose()?;
         let path = root.join(".tasklode/config.yml");
         let text = read_settings(&path)?;
-        let mut config = parse_settings(root, &path, &text)?;
-        let index = config
-            .areas
+        let config = parse_settings(root, &path, &text)?;
+        let scope = config.setting_scope(board, "areas")?;
+        let mut areas = config.options_for_scope(scope).areas.clone();
+        let index = areas
             .iter()
             .position(|area| area == name)
             .ok_or_else(|| WriteError::NotFound(format!("no area `{name}`")))?;
 
         match replacement {
-            Some(next) if next == name => return Ok(config.areas),
+            Some(next) if next == name => return Ok(areas),
             Some(next) => {
-                if config.areas.iter().any(|area| area == next) {
+                if areas.iter().any(|area| area == next) {
                     return Err(WriteError::Invalid(format!("area `{next}` already exists")));
                 }
-                config.areas[index] = next.into();
+                areas[index] = next.into();
             }
             None => {
-                config.areas.remove(index);
+                areas.remove(index);
             }
         }
-        let updated_config =
-            replace_setting(&path, &text, "areas", &render_string_list(&config.areas))?;
+        let updated_config = replace_scoped_setting(
+            &path,
+            &text,
+            scope,
+            "areas",
+            Some(&render_string_list(&areas)),
+        )?;
         let replacement = replacement.map(quote);
         let mut seen = HashSet::new();
         let mut changes = Vec::new();
-        for board in &config.boards {
+        for board in config.boards_using(scope, "areas") {
             let (cards, _) = config.read_board(root, board);
             for card in cards
                 .into_iter()
@@ -181,7 +221,7 @@ impl Config {
                 let current = config
                     .card(card.path, &task_text)
                     .map_err(|_| WriteError::Conflict(task_path.clone()))?;
-                if current.id != card.id || current.area != card.area {
+                if current.version != card.version {
                     return Err(WriteError::Conflict(task_path));
                 }
                 let mut file = TaskFile::parse(&task_text)
@@ -200,20 +240,26 @@ impl Config {
                 changes.push((task_path, task_text, file.to_text()));
             }
         }
+        config.check_setting_task_scope(root, scope, "areas", &changes)?;
         changes.push((path, text, updated_config));
         write_changes(&changes)?;
-        Ok(config.areas)
+        Ok(areas)
     }
 
     /// Apply `patch` to status `id`.
-    pub fn update_status(root: &Path, id: &str, patch: &StatusPatch) -> Result<(), WriteError> {
-        edit_statuses(root, |config| {
-            apply_patch(find(&mut config.statuses, id)?, patch)
+    pub fn update_status(
+        root: &Path,
+        board: Option<&str>,
+        id: &str,
+        patch: &StatusPatch,
+    ) -> Result<(), WriteError> {
+        edit_statuses(root, board, |_, _, options| {
+            apply_patch(find(&mut options.statuses, id)?, patch)
         })
     }
 
     /// Add a column at the end.
-    pub fn add_status(root: &Path, new: &NewStatus) -> Result<(), WriteError> {
+    pub fn add_status(root: &Path, board: Option<&str>, new: &NewStatus) -> Result<(), WriteError> {
         let id = &new.id;
         let valid_id = id.starts_with(|c: char| c.is_ascii_lowercase() || c.is_ascii_digit())
             && id
@@ -223,8 +269,8 @@ impl Config {
         if !valid_id {
             return Err(WriteError::Invalid("id must use a-z, 0-9 and -".into()));
         }
-        edit_statuses(root, |config| {
-            if config.statuses.iter().any(|s| s.id == *id) {
+        edit_statuses(root, board, |_, _, options| {
+            if options.statuses.iter().any(|s| s.id == *id) {
                 return Err(WriteError::Invalid(format!("status `{id}` already exists")));
             }
             let mut status = Status {
@@ -235,61 +281,72 @@ impl Config {
                 limit: None,
                 in_progress: false,
                 review: false,
+                auto_archive_days: None,
             };
             apply_patch(&mut status, &new.settings)?;
-            config.statuses.push(status);
+            options.statuses.push(status);
             Ok(())
         })
     }
 
     /// Remove a column that no task file uses, on any board.
-    pub fn delete_status(root: &Path, id: &str) -> Result<(), WriteError> {
-        edit_statuses(root, |config| {
-            find(&mut config.statuses, id)?;
-            if config.agent_queue.status.as_deref() == Some(id)
+    pub fn delete_status(root: &Path, board: Option<&str>, id: &str) -> Result<(), WriteError> {
+        edit_statuses(root, board, |config, scope, options| {
+            find(&mut options.statuses, id)?;
+            let uses_queue = |options: &BoardOptions| {
+                options.agent_queue.status.as_deref() == Some(id)
+                    || options
+                        .agent_queue
+                        .columns
+                        .as_ref()
+                        .is_some_and(|columns| columns.iter().any(|column| column == id))
+            };
+            if uses_queue(options)
                 || config
-                    .agent_queue
-                    .columns
-                    .as_ref()
-                    .is_some_and(|columns| columns.iter().any(|column| column == id))
+                    .boards_using(scope, "statuses")
+                    .any(|board| uses_queue(config.effective(board)))
             {
                 return Err(WriteError::Refused(format!(
                     "agent queue settings still use `{id}`; update them first"
                 )));
             }
-            if config.statuses.len() == 1 {
+            if scope.is_none() && options.statuses.len() == 1 {
                 return Err(WriteError::Invalid(
-                    "a board needs at least one column".into(),
+                    "repository defaults need at least one column".into(),
                 ));
             }
             let used = config
-                .boards
-                .iter()
-                .flat_map(|b| config.read_board(root, b).0)
-                .filter(|c| c.status == id)
+                .boards_using(scope, "statuses")
+                .flat_map(|board| config.read_board(root, board).0)
+                .filter(|card| card.status == id)
                 .count();
             if used > 0 {
                 return Err(WriteError::Refused(format!(
                     "{used} task(s) still use `{id}` (archived ones included); move them first"
                 )));
             }
-            config.statuses.retain(|s| s.id != id);
+            options.statuses.retain(|status| status.id != id);
             Ok(())
         })
     }
 
     /// Swap a column with its neighbour.
-    pub fn move_status(root: &Path, id: &str, direction: Direction) -> Result<(), WriteError> {
-        edit_statuses(root, |config| {
-            let i = config.statuses.iter().position(|s| s.id == id);
+    pub fn move_status(
+        root: &Path,
+        board: Option<&str>,
+        id: &str,
+        direction: Direction,
+    ) -> Result<(), WriteError> {
+        edit_statuses(root, board, |_, _, options| {
+            let i = options.statuses.iter().position(|s| s.id == id);
             let i = i.ok_or_else(|| WriteError::Invalid(format!("no status `{id}`")))?;
             let j = match direction {
                 Direction::Left => i.checked_sub(1),
-                Direction::Right => Some(i + 1).filter(|&j| j < config.statuses.len()),
+                Direction::Right => Some(i + 1).filter(|&j| j < options.statuses.len()),
             };
             let j =
                 j.ok_or_else(|| WriteError::Invalid("the column is already at the edge".into()))?;
-            config.statuses.swap(i, j);
+            options.statuses.swap(i, j);
             Ok(())
         })
     }
@@ -313,12 +370,36 @@ fn find<'a>(statuses: &'a mut [Status], id: &str) -> Result<&'a mut Status, Writ
 /// Change the parsed config with `change`, then rewrite only the `statuses` key.
 fn edit_statuses(
     root: &Path,
-    change: impl FnOnce(&mut Config) -> Result<(), WriteError>,
+    board: Option<&str>,
+    change: impl FnOnce(&Config, Option<usize>, &mut BoardOptions) -> Result<(), WriteError>,
 ) -> Result<(), WriteError> {
-    edit_config(root, "statuses", |mut config| {
-        change(&mut config)?;
-        Ok((render_statuses(&config.statuses), ()))
+    edit_board_option(root, board, "statuses", |config, scope| {
+        let mut options = config.options_for_scope(scope).clone();
+        change(config, scope, &mut options)?;
+        let value = if options.statuses.is_empty() {
+            "[]".into()
+        } else {
+            render_statuses(&options.statuses)
+        };
+        Ok((value, ()))
     })
+}
+
+pub(crate) fn edit_board_option<T>(
+    root: &Path,
+    board: Option<&str>,
+    key: &str,
+    change: impl FnOnce(&Config, Option<usize>) -> Result<(String, T), WriteError>,
+) -> Result<T, WriteError> {
+    let path = root.join(".tasklode/config.yml");
+    let text = read_settings(&path)?;
+    let config = parse_settings(root, &path, &text)?;
+    let scope = config.setting_scope(board, key)?;
+    let (value, result) = change(&config, scope)?;
+    let new = replace_scoped_setting(&path, &text, scope, key, Some(&value))?;
+    parse_settings(root, &path, &new)?;
+    write_if_unchanged(&path, &text, &new)?;
+    Ok(result)
 }
 
 pub(crate) fn edit_config<T>(
@@ -445,6 +526,12 @@ fn apply_patch(status: &mut Status, patch: &StatusPatch) -> Result<(), WriteErro
         }
         status.limit = limit;
     }
+    if let Some(days) = patch.auto_archive_days {
+        if days == Some(0) {
+            return invalid("auto-archive days must be a positive number");
+        }
+        status.auto_archive_days = days;
+    }
     Ok(())
 }
 
@@ -456,6 +543,7 @@ fn render_statuses(statuses: &[Status]) -> String {
             && s.color.is_none()
             && s.description.is_none()
             && s.limit.is_none()
+            && s.auto_archive_days.is_none()
             && !s.in_progress
             && !s.review
         {
@@ -479,6 +567,9 @@ fn render_statuses(statuses: &[Status]) -> String {
         }
         if let Some(limit) = s.limit {
             out += &format!("\n    limit: {limit}");
+        }
+        if let Some(days) = s.auto_archive_days {
+            out += &format!("\n    auto_archive_days: {days}");
         }
     }
     out
@@ -689,21 +780,24 @@ mod tests {
             .replace('\n', "\r\n");
         let dir = repo(&config);
         assert_eq!(
-            Config::add_area(&dir.0, " Public: site ").unwrap(),
+            Config::add_area(&dir.0, None, " Public: site ").unwrap(),
             ["Platform", "Public: site"]
         );
         let expected = config.replace("[Platform]", "[Platform, \"Public: site\"]");
         assert_eq!(read(&dir), expected);
         for invalid in ["Platform", " ", "First\nSecond"] {
             assert!(matches!(
-                Config::add_area(&dir.0, invalid),
+                Config::add_area(&dir.0, None, invalid),
                 Err(WriteError::Invalid(_))
             ));
             assert_eq!(read(&dir), expected);
         }
 
         let dir = repo(CONFIG);
-        assert_eq!(Config::add_area(&dir.0, "Platform").unwrap(), ["Platform"]);
+        assert_eq!(
+            Config::add_area(&dir.0, None, "Platform").unwrap(),
+            ["Platform"]
+        );
         assert_eq!(read(&dir), format!("{CONFIG}areas: [Platform]\n"));
     }
 
@@ -739,14 +833,14 @@ mod tests {
         };
         let blocked = dir.0.join(".tasklode/config.tasklode-tmp");
         fs::write(&blocked, "simulated failed commit").unwrap();
-        assert!(Config::change_area(&dir.0, "Platform", Some("Website")).is_err());
+        assert!(Config::change_area(&dir.0, None, "Platform", Some("Website")).is_err());
         assert_eq!(read(&dir), config);
         assert_files("task_area: Platform\r\n");
         fs::remove_file(blocked).unwrap();
 
-        assert!(Config::change_area(&dir.0, "Platform", Some("Other")).is_err());
+        assert!(Config::change_area(&dir.0, None, "Platform", Some("Other")).is_err());
         assert_eq!(
-            Config::change_area(&dir.0, "Platform", Some("Website")).unwrap(),
+            Config::change_area(&dir.0, None, "Platform", Some("Website")).unwrap(),
             ["Website", "Other"]
         );
         assert_eq!(
@@ -756,7 +850,7 @@ mod tests {
         assert_files("task_area: Website\r\n");
 
         assert_eq!(
-            Config::change_area(&dir.0, "Website", None).unwrap(),
+            Config::change_area(&dir.0, None, "Website", None).unwrap(),
             ["Other"]
         );
         assert_eq!(read(&dir), config.replace("[Platform, Other]", "[Other]"));
@@ -769,18 +863,18 @@ mod tests {
         let p = patch(
             r#"{"name": "In progress", "color": "yellow", "description": "Being \"worked\" on"}"#,
         );
-        Config::update_status(&dir.0, "doing", &p).unwrap();
+        Config::update_status(&dir.0, None, "doing", &p).unwrap();
         assert_eq!(
             read(&dir),
             "# board settings\nstatuses:   # columns\n  - todo\n  - id: doing\n    name: In progress\n    \
              color: yellow\n    description: \"Being \\\"worked\\\" on\"\n  - done\n\nboards:\n  - id: main\n    path: b\n"
         );
-        let s = &Config::load(&dir.0).unwrap().statuses[1];
+        let s = &Config::load(&dir.0).unwrap().defaults.statuses[1];
         assert_eq!(s.description.as_deref(), Some("Being \"worked\" on"));
 
         // null removes; the mapping collapses back to the plain id
         let clear = patch(r#"{"name": "doing", "color": null, "description": null}"#);
-        Config::update_status(&dir.0, "doing", &clear).unwrap();
+        Config::update_status(&dir.0, None, "doing", &clear).unwrap();
         assert!(read(&dir).contains("  - todo\n  - doing\n  - done\n"));
     }
 
@@ -793,7 +887,7 @@ mod tests {
             ("todo", r#"{"color": "teal"}"#),
             ("todo", r##"{"color": "#12345"}"##),
         ] {
-            let err = Config::update_status(&dir.0, id, &patch(json)).unwrap_err();
+            let err = Config::update_status(&dir.0, None, id, &patch(json)).unwrap_err();
             assert!(matches!(err, WriteError::Invalid(_)), "{json}: {err}");
         }
         assert!(serde_json::from_str::<StatusPatch>(r#"{"id": "x"}"#).is_err());

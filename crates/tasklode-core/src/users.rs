@@ -447,9 +447,15 @@ impl Config {
         };
         check_users(&path, &updated, &users)?;
 
-        let assigned = referencing_tasks(root, self, &self.fields.assignees, true, id, |card| {
-            card.assignees.iter().any(|assignee| assignee == id)
-        })?;
+        let assigned = referencing_tasks(
+            root,
+            self,
+            self.boards.iter(),
+            &self.fields.assignees,
+            true,
+            id,
+            |card| card.assignees.iter().any(|assignee| assignee == id),
+        )?;
         if !clear && !assigned.is_empty() {
             return Err(WriteError::Refused(format!(
                 "{} task(s) still use `{id}` (archived ones included); request clear to remove assignments",
@@ -503,16 +509,17 @@ impl Config {
     }
 }
 
-pub(crate) fn referencing_tasks(
+pub(crate) fn referencing_tasks<'a>(
     root: &Path,
     config: &Config,
+    boards: impl Iterator<Item = &'a crate::BoardDef>,
     field: &str,
     list: bool,
     id: &str,
     matches: impl Fn(&Card) -> bool,
 ) -> Result<Vec<(PathBuf, Card)>, WriteError> {
     let mut cards = Vec::new();
-    for board in &config.boards {
+    for board in boards {
         let (found, invalid) = config.read_board(root, board);
         for problem in invalid {
             if invalid_may_use(root, &problem, field, list, id) {

@@ -2,6 +2,8 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.tsx'
+// After App so it overrides component styles of the same weight.
+import './elevated.css'
 import { getRepositories, setRepository } from './api.ts'
 import { readLocal, saveLocal } from './preferences.ts'
 import { repositoryKey, selectRepository } from './repositorySelection.ts'

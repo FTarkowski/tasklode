@@ -1,23 +1,24 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { getBoard, getBoards, getChanges, moveCard, RequestError, takeLocalCardChanges, taskActor, writeActivity } from './api.ts'
-import type { Board, BoardSummary, CardMove, LinkTask, Preferences, Renumbered, RepositoryOption } from './api.ts'
+import type { Board, BoardList, BoardSummary, CardMove, LinkTask, Preferences, Renumbered, RepositoryOption } from './api.ts'
 import ActionMenu from './ActionMenu.tsx'
 import ArchiveDialog from './ArchiveDialog.tsx'
 import BoardView from './BoardView.tsx'
 import { defaultBoardColumnWidth, fitBoardColumnWidth, maxColumnWidth, minBoardColumnWidth } from './columnWidths.ts'
 import CardPanel from './CardPanel.tsx'
 import PeopleManager from './PeopleManager.tsx'
-import BoardSettings from './BoardSettings.tsx'
+import BoardSettings, { ProjectNameSettings } from './BoardSettings.tsx'
 import BoardManager from './BoardManager.tsx'
 import GitPanel, { GitQuickCommit } from './GitPanel.tsx'
 import { PriorityColors } from './priorityColors.ts'
-import { localList, readLocal, saveLocal, usePreferences } from './preferences.ts'
+import { localList, readLocal, renameLocalBoard, saveLocal, usePreferences } from './preferences.ts'
 import { SettingsNavigation, settingsFromUrl } from './settingsNavigation.ts'
 import type { SettingsSection } from './settingsNavigation.ts'
 import SettingsWindow, { AboutSettings, AppearanceSettings, ProfileSettings } from './SettingsWindow.tsx'
 import { cardUrl, withUrlParam } from './cardPanel.ts'
 import { applyCardMove } from './cardMove.ts'
 import { selectBoard } from './boardSelection.ts'
+import { updateRepositoryLabel } from './repositorySelection.ts'
 import { parseBoardSort } from './boardSort.ts'
 import { AlertIcon, ChevronDownIcon, LockIcon, SearchIcon, SettingsIcon } from './icons.tsx'
 import { deferReload, detectCardActivity, retryDelay } from './liveReload.ts'
@@ -33,7 +34,7 @@ import { resolveCardFields, resolveTableColumns, visibleTableColumns } from './v
 import { t } from './i18n/index.ts'
 
 type Snapshot = {
-  projectName?: string | null
+  project?: Omit<BoardList, 'boards'>
   options: BoardSummary[]
   board?: Board
   activity?: ReadonlyMap<string, CardActivity>
@@ -79,7 +80,7 @@ function pause(ms: number, signal: AbortSignal): Promise<void> {
   })
 }
 
-export default function App({ repositories, repository }: { repositories?: RepositoryOption[]; repository?: string }) {
+export default function App({ repositories: initialRepositories, repository }: { repositories?: RepositoryOption[]; repository?: string }) {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null)
   const [preferredBoardId, setPreferredBoardId] = useState(() => new URLSearchParams(location.search).get('board'))
   const [offline, setOffline] = useState(false)
@@ -112,7 +113,7 @@ export default function App({ repositories, repository }: { repositories?: Repos
   const problemsId = useId()
   const problemsHeadingId = useId()
 
-  const readOnly = snapshot?.board?.read_only === true
+  const readOnly = snapshot?.project?.read_only === true
   const profile = usePreferences(gitRefresh, snapshot?.fingerprint, readOnly)
   const personal = Boolean(profile.identity?.user)
   const { prefs } = profile
@@ -153,10 +154,10 @@ export default function App({ repositories, repository }: { repositories?: Repos
             const { revision } = writeActivity()
             let next: Snapshot | { error: string }
             try {
-              const { boards: options, project_name: projectName } = await getBoards(signal)
+              const { boards: options, ...project } = await getBoards(signal)
               const chosen = selectBoard(options, preferredBoardId, homeBoard)
               const board = chosen && { ...await getBoard(chosen.id, signal), path: chosen.path }
-              next = { options, board, projectName, fingerprint: latest }
+              next = { options, board, project, fingerprint: latest }
             } catch (error) {
               if (!(error instanceof RequestError)) throw error
               next = { error: error.message }
@@ -211,7 +212,9 @@ export default function App({ repositories, repository }: { repositories?: Repos
     }
   }, [canSelectBoard, preferredBoardId, homeBoard, boardRevision])
 
-  const projectName = snapshot?.projectName
+  const projectName = snapshot?.project?.project_name
+  const repositories = useMemo(() => initialRepositories && updateRepositoryLabel(initialRepositories, repository, projectName),
+    [initialRepositories, repository, projectName])
   useEffect(() => {
     document.title = projectName ? t('app.projectTitle', { project: projectName }) : 'Tasklode'
   }, [projectName])
@@ -250,6 +253,10 @@ export default function App({ repositories, repository }: { repositories?: Repos
   const hiddenCount = hiddenColumns.length
   const hiddenLabel = t(hiddenCount === 1 ? 'board.hidden.one' : 'board.hidden.other', { count: hiddenCount })
   const highlightedId = highlighted?.boardId === board?.id ? highlighted?.id : undefined
+  // Keep the previous board on screen while the next one loads, so switching does not flash.
+  const [shown, setShown] = useState<{ key: string; board: NonNullable<typeof board> }>()
+  if (board && (shown?.board !== board || shown.key !== boardContentKey)) setShown({ key: boardContentKey, board })
+  const visible = board ? { key: boardContentKey, board } : boardId !== undefined && !snapshot?.error ? shown : undefined
   const hasHighlightedCard = Boolean(highlightedId && board?.cards.some(({ id }) => highlightedId === id))
 
   useLayoutEffect(() => {
@@ -401,6 +408,7 @@ export default function App({ repositories, repository }: { repositories?: Repos
     profile.change(patch)
     if (personal) return
     if (patch.theme) saveLocal('tasklode-theme', patch.theme)
+    if (patch.style) saveLocal('tasklode-style', patch.style)
     if (patch.mode) saveLocal('tasklode-mode', patch.mode)
     if (patch.language) saveLocal('tasklode-language', patch.language)
     if (patch.reduce_motion !== undefined) saveLocal('tasklode-reduce-motion', String(patch.reduce_motion))
@@ -604,7 +612,8 @@ export default function App({ repositories, repository }: { repositories?: Repos
                       const url = withUrlParam(location.href, 'board', id)
                       url.searchParams.delete('view')
                       url.searchParams.delete('sort')
-                      history.replaceState(history.state, '', url)
+                      // A new history entry lets Back return to the previous board.
+                      history.pushState(null, '', url)
                       setLinkedTarget(undefined)
                       setPreferredBoardId(id)
                       setViewParam(null)
@@ -664,6 +673,13 @@ export default function App({ repositories, repository }: { repositories?: Repos
               {diagnostics.map(({ path, error, warning }, index) => (
                 <li key={`${path}-${index}`} data-warning={warning || undefined}>
                   <code>{path}</code> · <span>{t(warning ? 'board.diagnostics.warning' : 'board.diagnostics.error', { error })}</span>
+                  {board && !locked && board.stray?.filter((task) => task.path === path).map((task) => (
+                    <select key={task.id} aria-label={t('board.moveStray', { id: task.id })} value=""
+                      onChange={(event) => void saveMove({ id: task.id, status: event.target.value, before: null })}>
+                      <option value="" disabled>{t('board.moveStrayPlaceholder')}</option>
+                      {board.columns.map((column) => <option key={column.id} value={column.id}>{column.name}</option>)}
+                    </select>
+                  ))}
                 </li>
               ))}
             </ul>
@@ -690,7 +706,7 @@ export default function App({ repositories, repository }: { repositories?: Repos
       )}
 
       <div className="filter-tools">
-        <label className="filter-bar">
+        <div className="filter-bar">
           <SearchIcon />
           <input
             ref={filterRef}
@@ -707,7 +723,7 @@ export default function App({ repositories, repository }: { repositories?: Repos
               updateQuery('')
             }}
           />
-        </label>
+        </div>
           {hiddenColumns.length > 0 && (
             <ActionMenu
               label={hiddenLabel}
@@ -752,18 +768,18 @@ export default function App({ repositories, repository }: { repositories?: Repos
 
       {(!snapshot || !canSelectBoard) && !offline && <p className="notice" role="status">{t('board.loadingList')}</p>}
       {snapshot && canSelectBoard && !snapshot.error && boardId === undefined && <p className="notice">{t('board.empty')}</p>}
-      {boardId !== undefined && !board && !snapshot?.error && !offline && <p className="notice" role="status">{t('board.loading')}</p>}
+      {boardId !== undefined && !visible && !snapshot?.error && !offline && <p className="notice" role="status">{t('board.loading')}</p>}
       {snapshot?.error && (
         <p className="notice error" role="alert">{t('board.loadError', { error: snapshot.error })}</p>
       )}
       {boardId !== undefined && (
         <>
-          <div className="view-panel" id={`${viewsId}-board-panel`} role="tabpanel"
+          <div className="view-panel" id={`${viewsId}-board-panel`} role="tabpanel" aria-busy={!board}
             aria-labelledby={`${viewsId}-board-tab`} hidden={view !== 'board'}>
-            {board && view === 'board' && (
+            {visible && view === 'board' && (
               <BoardView
-                key={boardContentKey}
-                board={board}
+                key={visible.key}
+                board={visible.board}
                 locked={locked}
                 dragDisabled={pendingMove !== null}
                 onDragChange={(active) => { dragging.current = active }}
@@ -779,7 +795,7 @@ export default function App({ repositories, repository }: { repositories?: Repos
                 onResizeStart={!preferencesDisabled && fitColumns ? () => resizeBoardColumn() : undefined}
                 onResize={preferencesDisabled ? undefined : resizeBoardColumn}
                 onColumnSortChange={preferencesDisabled ? undefined : (column, sort) =>
-                  profile.change({ board_column_sort: { [board.id]: { [column]: sort } } })}
+                  profile.change({ board_column_sort: { [visible.board.id]: { [column]: sort } } })}
                 dateFormat={prefs.date_format}
                 idDisplay={prefs.task_id_display}
                 cardOpen={prefs.card_open}
@@ -791,7 +807,7 @@ export default function App({ repositories, repository }: { repositories?: Repos
                 activity={snapshot?.activity}
                 currentUser={profile.identity?.user}
                 onSaved={(createdId) => {
-                  if (createdId) setHighlighted({ boardId: board.id, id: createdId })
+                  if (createdId) setHighlighted({ boardId: visible.board.id, id: createdId })
                 }}
                 onHide={(id) => updateHidden(id, true)}
                 onMove={saveMove}
@@ -800,12 +816,12 @@ export default function App({ repositories, repository }: { repositories?: Repos
               />
             )}
           </div>
-          <div className="view-panel" id={`${viewsId}-table-panel`} role="tabpanel"
+          <div className="view-panel" id={`${viewsId}-table-panel`} role="tabpanel" aria-busy={!board}
             aria-labelledby={`${viewsId}-table-tab`} hidden={view !== 'table'}>
-            {board && view === 'table' && (
+            {visible && view === 'table' && (
               <TableView
-                key={boardContentKey}
-                board={board}
+                key={visible.key}
+                board={visible.board}
                 query={query}
                 sort={sort}
                 fields={visibleTableColumns(tableOrder, hiddenFields)}
@@ -873,7 +889,13 @@ export default function App({ repositories, repository }: { repositories?: Repos
               refreshBoard()
             }} />}
           {settings === 'board' && <>
+            {snapshot?.project && <ProjectNameSettings name={snapshot.project.configured_name}
+              folder={snapshot.project.folder_name} disabled={locked || offline} onSaved={refreshBoard} />}
             <BoardManager refresh={snapshot?.fingerprint} disabled={locked || offline} onChanged={(id, replacement) => {
+              if (id && replacement) {
+                renameLocalBoard(id, replacement)
+                profile.reload()
+              }
               if (id !== undefined && id === boardId) {
                 const url = withUrlParam(location.href, 'board', replacement ?? null)
                 url.searchParams.delete('sort')

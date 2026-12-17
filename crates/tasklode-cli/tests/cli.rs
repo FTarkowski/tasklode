@@ -38,7 +38,9 @@ impl Repo {
 
     fn command(&self, args: &[&str]) -> Command {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_tasklode"));
-        cmd.current_dir(&self.0).args(args);
+        cmd.current_dir(&self.0)
+            .env_remove("TASKLODE_BOARD")
+            .args(args);
         cmd
     }
 
@@ -89,6 +91,28 @@ fn ids(cards: &Value) -> Vec<&str> {
         .iter()
         .map(|card| card["id"].as_str().unwrap())
         .collect()
+}
+
+#[test]
+fn config_name_sets_and_clears_only_the_project_name() {
+    let repo = Repo::demo();
+    let path = repo.0.join(".tasklode/config.yml");
+    let before = fs::read_to_string(&path).unwrap();
+    assert_eq!(repo.text(&["config", "name", "  North Garden  "]), "");
+    assert_eq!(
+        Config::load(&repo.0).unwrap().name.as_deref(),
+        Some("North Garden")
+    );
+    for args in [
+        vec!["config", "name"],
+        vec!["config", "name", "Other", "--clear"],
+        vec!["config", "name", "North\nGarden"],
+    ] {
+        assert!(!repo.run(&args).status.success());
+    }
+    assert_eq!(repo.text(&["config", "name", "--clear"]), "");
+    assert_eq!(Config::load(&repo.0).unwrap().name, None);
+    assert_eq!(fs::read_to_string(path).unwrap(), before);
 }
 
 #[test]
@@ -452,10 +476,14 @@ fn initializes_defaults_and_refuses_to_replace_existing_config() {
     assert!(before.starts_with("version: 1\n"));
     let config = tasklode_core::Config::load(&repo.0).unwrap();
     assert_eq!(config.id_prefix, "TL");
-    assert_eq!(config.done_statuses, ["done"]);
-    assert_eq!(config.priorities, ["critical", "high", "medium", "low"]);
+    assert_eq!(config.defaults.done_statuses, ["done"]);
+    assert_eq!(
+        config.defaults.priorities,
+        ["critical", "high", "medium", "low"]
+    );
     assert_eq!(
         config
+            .defaults
             .statuses
             .iter()
             .map(|s| s.id.as_str())
@@ -696,6 +724,8 @@ fn creates_a_task_from_stdin_and_lists_it() {
         .unwrap();
     let created: Value = serde_json::from_str(&success(child.wait_with_output().unwrap())).unwrap();
     assert_eq!(created["id"], "TL-7");
+    assert_eq!(created["board"], "main");
+    assert_eq!(created["title"], title);
     let path = created["path"].as_str().unwrap();
     let show = repo.json(&["show", "TL-7"]);
     assert_eq!(show["body"], body);
@@ -712,14 +742,25 @@ fn creates_a_task_from_stdin_and_lists_it() {
 }
 
 #[test]
+fn moves_a_task_out_of_a_removed_column() {
+    let repo = Repo::demo();
+    // The demo keeps TL-6 in `someday`, which is not a column of the board.
+    assert_eq!(
+        repo.text(&["move", "6", "--status", "todo"]),
+        "TL-6 [main] \"This file has an unknown status\": status someday -> todo\n"
+    );
+    assert_eq!(repo.json(&["show", "TL-6"])["status"], "todo");
+}
+
+#[test]
 fn moves_a_card_and_preserves_every_other_byte() {
     let repo = Repo::demo();
     let before = fs::read_to_string(repo.task(TL2)).unwrap();
     assert_eq!(
         repo.text(&["move", "2", "--status", "todo", "--top"]),
-        "TL-2: status in-progress -> todo\n"
+        "TL-2 [main] \"Login form\": status in-progress -> todo\n"
     );
-    let after = fs::read_to_string(repo.task(TL2)).unwrap();
+    let after = without_status_since(&fs::read_to_string(repo.task(TL2)).unwrap());
     let (_, tail) = after.split_once("\nrank: ").unwrap();
     let rank = tail.lines().next().unwrap();
     let updated = after
@@ -743,7 +784,7 @@ fn moves_a_card_and_preserves_every_other_byte() {
     );
     assert_eq!(
         repo.json(&["move", "tl-2", "--status", "todo", "--before", "#5"]),
-        json!({"id": "TL-2", "status": "todo", "previous_status": "todo"})
+        json!({"id": "TL-2", "status": "todo", "previous_status": "todo", "board": "main", "title": "Login form"})
     );
     assert_eq!(
         ids(&repo.json(&["list", "--status", "todo"])),
@@ -778,6 +819,8 @@ fn edits_tags_priority_and_body_without_reformatting_the_file() {
         "--body-file",
         "body.md",
     ]);
+    assert_eq!(edited["board"], "main");
+    assert_eq!(edited["title"], "Search is slow above 5000 items");
     assert_eq!(edited["priority"], Value::Null);
     assert_eq!(edited["tags"], json!(["ui", "tested"]));
     assert_eq!(edited["body"], body);
@@ -792,12 +835,15 @@ fn edits_tags_priority_and_body_without_reformatting_the_file() {
     );
     assert_eq!(
         repo.text(&["edit", "TL-4", "--no-assignees", "--no-due"]),
-        "TL-4: updated assignees, due\n"
+        "TL-4 [main] \"Search is slow above 5000 items\": updated assignees, due\n"
     );
-    assert_eq!(repo.text(&["edit", "TL-4"]), "TL-4: no changes\n");
+    assert_eq!(
+        repo.text(&["edit", "TL-4"]),
+        "TL-4 [main] \"Search is slow above 5000 items\": no changes\n"
+    );
     assert_eq!(
         repo.text(&["edit", "TL-4", "--add-tag", " ui "]),
-        "TL-4: no changes\n"
+        "TL-4 [main] \"Search is slow above 5000 items\": no changes\n"
     );
 }
 
@@ -807,7 +853,7 @@ fn archives_without_moving_or_reformatting_the_file() {
     let original = fs::read_to_string(repo.task(TL2)).unwrap();
     assert_eq!(
         repo.json(&["archive", "#2"]),
-        json!({"id": "TL-2", "archived": true})
+        json!({"id": "TL-2", "archived": true, "board": "main", "title": "Login form"})
     );
     let after = fs::read_to_string(repo.task(TL2)).unwrap();
     let updated = after
@@ -828,16 +874,22 @@ fn archives_without_moving_or_reformatting_the_file() {
 #[test]
 fn restores_a_task_to_its_original_status() {
     let repo = Repo::demo();
-    assert_eq!(repo.text(&["archive", "TL-3"]), "TL-3: archived\n");
+    assert_eq!(
+        repo.text(&["archive", "TL-3"]),
+        "TL-3 [main] \"Password reset by email\": archived\n"
+    );
     assert_eq!(ids(&repo.json(&["list", "--archived"])), ["TL-3"]);
-    assert_eq!(repo.text(&["restore", "3"]), "TL-3: restored to todo\n");
+    assert_eq!(
+        repo.text(&["restore", "3"]),
+        "TL-3 [main] \"Password reset by email\": restored to todo\n"
+    );
     assert!(ids(&repo.json(&["list", "--archived"])).is_empty());
     assert_eq!(repo.json(&["show", "TL-3"])["status"], "todo");
     assert_eq!(repo.run(&["restore", "TL-3"]).status.code(), Some(1));
     repo.text(&["archive", "TL-3"]);
     assert_eq!(
         repo.json(&["restore", "tl-3"]),
-        json!({"id": "TL-3", "status": "todo", "archived": false})
+        json!({"id": "TL-3", "status": "todo", "archived": false, "board": "main", "title": "Password reset by email"})
     );
 }
 
@@ -1317,7 +1369,7 @@ fn creates_and_edits_area_assignments_through_the_cli() {
 
     assert_eq!(
         repo.text(&["edit", "1", "--area", "Website"]),
-        "TL-1: updated area\n"
+        "TL-1 [main] \"Example\": updated area\n"
     );
     let edited = repo.json(&["show", "1"]);
     assert_eq!(edited["area"], "Website");
@@ -1455,6 +1507,8 @@ fn attributes_task_writes_and_notes_without_reformatting_the_file() {
     let old_body = task["body"].as_str().unwrap();
     let new_body = format!("{}- {} @anna: Note\r\n", old_body, &note_at[..10]);
     assert_eq!(note["body"], new_body);
+    assert_eq!(note["board"], "main");
+    assert_eq!(note["title"], "Edited login form");
     let after_note = before_note
         .strip_suffix(old_body)
         .unwrap()
@@ -1689,7 +1743,13 @@ fn attributed_move_rolls_back_rank_repairs_if_its_write_is_blocked() {
         let new = fs::read_to_string(path).unwrap();
         let card = tasklode_core::TaskFile::parse(&new).unwrap();
         let old = tasklode_core::TaskFile::parse(&old).unwrap();
-        let edit_keys = ["rank:", "updated:", "updated_by:", "task_status:"];
+        let edit_keys = [
+            "rank:",
+            "updated:",
+            "updated_by:",
+            "task_status:",
+            "status_since:",
+        ];
         let unedited = |text: &str| {
             text.lines()
                 .filter(|line| !edit_keys.iter().any(|key| line.starts_with(key)))
@@ -1752,7 +1812,7 @@ fn mapped_tasks_keep_their_keys_and_other_bytes() {
         "--add-tag",
         "tested",
     ]);
-    let changed = fs::read_to_string(&path).unwrap();
+    let changed = without_status_since(&fs::read_to_string(&path).unwrap());
     let timestamp = changed
         .lines()
         .find(|line| line.starts_with("updated: "))
@@ -2417,7 +2477,12 @@ fn setup_recognizes_existing_folders_and_keeps_original_task_bytes() {
         assert!(repo.text(&args).contains("Use the existing folder"));
         assert_eq!(repo.json(&["list"])[0]["id"], "SEED-42");
         assert_eq!(
-            Config::load(&repo.0).unwrap().areas.first().unwrap(),
+            Config::load(&repo.0)
+                .unwrap()
+                .defaults
+                .areas
+                .first()
+                .unwrap(),
             "Greenhouse"
         );
         assert!(repo.text(&["validate"]).starts_with("ok:"));
@@ -2775,7 +2840,7 @@ fn claim_uses_the_configured_progress_column_and_refuses_a_second_claim() {
     assert_eq!(claimed["status"], "work");
     assert_eq!(claimed["assignees"], json!(["@sam", "@jo"]));
     assert_eq!(claimed["updated_by"], "@jo");
-    let after = fs::read_to_string(&path).unwrap();
+    let after = without_status_since(&fs::read_to_string(&path).unwrap());
     let updated = after
         .split("\r\n")
         .find(|line| line.starts_with("updated: "))
@@ -2792,7 +2857,10 @@ fn claim_uses_the_configured_progress_column_and_refuses_a_second_claim() {
     let second = repo.run(&["claim", "1", "--as", "@sam"]);
     assert_eq!(second.status.code(), Some(3));
     assert!(String::from_utf8_lossy(&second.stderr).contains("choose another task"));
-    assert_eq!(fs::read_to_string(path).unwrap(), after);
+    assert_eq!(
+        without_status_since(&fs::read_to_string(path).unwrap()),
+        after
+    );
 }
 
 #[test]
@@ -2884,7 +2952,7 @@ fn handoff_adds_then_replaces_only_its_section_and_moves_in_one_write() {
     assert_eq!(second["status"], "review");
     let written = fs::read_to_string(&path).unwrap();
     assert!(
-        written.starts_with(
+        without_status_since(&written).starts_with(
             &front
                 .replace("task_status: in-progress", "task_status: review")
                 .replace("\r\n---\r\n", "\r\nupdated: \"")
@@ -2905,7 +2973,14 @@ fn link_task(id: u32, status: &str, extra: &str) -> String {
 
 fn without_update(text: &str) -> String {
     text.split_inclusive('\n')
-        .filter(|line| !line.starts_with("updated: "))
+        .filter(|line| !line.starts_with("updated: ") && !line.starts_with("status_since: "))
+        .collect()
+}
+
+/// Drop the column-entry time that every status change writes.
+fn without_status_since(text: &str) -> String {
+    text.split_inclusive('\n')
+        .filter(|line| !line.starts_with("status_since: "))
         .collect()
 }
 
@@ -3193,6 +3268,116 @@ fn task_id_commands_find_tasks_outside_the_default_board() {
 }
 
 #[test]
+fn working_board_defaults_and_refuses_a_predicted_id_on_another_board() {
+    let repo = board_repo();
+    let guarded = |args: &[&str]| {
+        repo.command(args)
+            .env("TASKLODE_BOARD", "seeds")
+            .output()
+            .unwrap()
+    };
+
+    let predicted = "TL-1";
+    let other = repo.json(&["new", "--title", "Water plants", "--board", "main"]);
+    assert_eq!(other["id"], predicted);
+    let path = repo.0.join(other["path"].as_str().unwrap());
+    let before = fs::read(&path).unwrap();
+
+    let created: Value = serde_json::from_str(&success(guarded(&[
+        "new",
+        "--title",
+        "Sort seeds",
+        "--status",
+        "done",
+        "--json",
+    ])))
+    .unwrap();
+    let id = created["id"].as_str().unwrap();
+    assert_ne!(id, predicted);
+    assert_eq!(created["board"], "seeds");
+    assert_eq!(created["title"], "Sort seeds");
+
+    let listed: Value = serde_json::from_str(&success(guarded(&["list", "--json"]))).unwrap();
+    assert_eq!(ids(&listed), [id]);
+    assert_eq!(listed[0]["status"], "done");
+
+    for args in [
+        &["move", predicted, "--status", "done"][..],
+        &["show", predicted],
+    ] {
+        let out = guarded(args);
+        assert_eq!(out.status.code(), Some(1));
+        assert!(out.stdout.is_empty());
+        let error = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            error.contains("`seeds`") && error.contains("--board main"),
+            "{error}"
+        );
+    }
+    assert_eq!(fs::read(path).unwrap(), before);
+    assert_eq!(
+        success(guarded(&[
+            "move", predicted, "--status", "done", "--board", "main"
+        ])),
+        "TL-1 [main] \"Water plants\": status todo -> done\n"
+    );
+    let shown: Value = serde_json::from_str(&success(guarded(&[
+        "show",
+        predicted,
+        "--board",
+        "main",
+        "--fields",
+        "board,title,status",
+        "--json",
+    ])))
+    .unwrap();
+    assert_eq!(
+        shown,
+        json!({"board": "main", "title": "Water plants", "status": "done"})
+    );
+}
+
+#[test]
+fn new_confirmation_shortens_long_unicode_titles() {
+    let repo = board_repo();
+    let title = "Ć".repeat(80);
+    let created = repo.text(&["new", "--board", "seeds", "--title", &title]);
+    assert!(created.starts_with(&format!("TL-1 [seeds] \"{}…\": created ", "Ć".repeat(59))));
+    assert_eq!(repo.json(&["show", "TL-1"])["title"], title);
+}
+
+#[test]
+fn working_board_guards_both_tasks_edited_by_link_insertion() {
+    let repo = board_repo();
+    let middle = repo.0.join(".tasklode/boards/seeds/middle.md");
+    let successor = repo.task("successor.md");
+    let middle_text = link_task(2, "todo", "");
+    let successor_text = link_task(3, "todo", "blocked_by: [TL-1]\r\n");
+    fs::write(repo.task("first.md"), link_task(1, "done", "")).unwrap();
+    fs::write(&middle, &middle_text).unwrap();
+    fs::write(&successor, &successor_text).unwrap();
+    let args = ["link", "TL-2", "--after", "TL-1", "--before", "TL-3"];
+    let refused = repo
+        .command(&args)
+        .env("TASKLODE_BOARD", "seeds")
+        .output()
+        .unwrap();
+    assert_eq!(refused.status.code(), Some(1));
+    let error = String::from_utf8_lossy(&refused.stderr);
+    assert!(
+        error.contains("`TL-3`") && error.contains("`main`"),
+        "{error}"
+    );
+    assert_eq!(fs::read_to_string(middle).unwrap(), middle_text);
+    assert_eq!(fs::read_to_string(successor).unwrap(), successor_text);
+
+    let result = repo.json(&args);
+    assert_eq!(result["board"], "seeds");
+    assert_eq!(result["blocked_by"], json!(["TL-1"]));
+    assert_eq!(repo.json(&["show", "TL-3"])["blocked_by"], json!(["TL-2"]));
+}
+
+#[test]
 fn duplicate_task_id_errors_name_boards_and_leave_files_untouched() {
     let repo = board_repo();
     let main = repo.task("TL-1-main.md");
@@ -3233,6 +3418,8 @@ fn links_find_owners_and_validate_targets_across_boards() {
 
     let linked = repo.json(&["link", "TL-1", "--blocked-by", "TL-2"]);
     assert_eq!(linked["blocked_by"], json!(["TL-2"]));
+    assert_eq!(linked["board"], "seeds");
+    assert_eq!(linked["title"], "Sort seeds");
     let cycle = repo.run(&["link", "TL-2", "--blocked-by", "TL-1"]);
     assert!(!cycle.status.success());
     assert!(String::from_utf8_lossy(&cycle.stderr).contains("would create a cycle"));
@@ -3249,7 +3436,10 @@ fn links_find_owners_and_validate_targets_across_boards() {
         assert!(error.contains(expected), "{error}");
     }
     fs::remove_file(repo.0.join("docs/nursery/TL-2-plant.md")).unwrap();
-    repo.text(&["unlink", "TL-1", "--blocked-by", "TL-2"]);
+    assert_eq!(
+        repo.text(&["unlink", "TL-1", "--blocked-by", "TL-2"]),
+        "TL-1 [seeds] \"Sort seeds\": links removed\n"
+    );
     assert_eq!(
         without_update(&fs::read_to_string(seeds).unwrap()),
         BOARD_TASK.replace("\n---\n\n", "\nblocked_by: []\n---\n\n")
@@ -3700,4 +3890,102 @@ fn board_add_previews_without_writing_and_normalizes_folder() {
         fs::read_to_string(repo.0.join("ideas.yml")).unwrap(),
         "- title: Plant mint\n"
     );
+}
+
+#[test]
+fn board_commands_use_local_settings_and_move_member_preferences_on_rename() {
+    let repo = Repo::empty();
+    let config = repo.0.join(".tasklode/config.yml");
+    let preferences = repo.0.join(".tasklode/preferences");
+    fs::create_dir_all(&preferences).unwrap();
+    fs::write(
+        &config,
+        "statuses: [todo, done]
+priorities: [normal]
+areas: [Shared]
+boards:
+  - id: main
+    path: main
+  - id: support
+    path: support
+    areas: [Local]
+    statuses: [incoming, in-progress, review]
+    done_statuses: []
+    priorities: [urgent]
+    next: {columns: [incoming]}
+    handoff: {status: review}
+",
+    )
+    .unwrap();
+    fs::write(
+        repo.0.join(".tasklode/users.yml"),
+        "users: [{id: '@sample', kind: human}]\n",
+    )
+    .unwrap();
+    let file = preferences.join("sample.yml");
+    fs::write(
+        &file,
+        "# Personal
+home_board: support # home
+default_view: {support: table, main: board}
+board_sort: {support: priority}
+table_sort: {support: title, main: '-due'}
+hidden_columns: {support: [review]}
+hidden_fields: {'table:support': [tags], 'board:support': [priority]}
+unknown: [keep, me]
+",
+    )
+    .unwrap();
+
+    assert_eq!(
+        repo.json(&["priority", "list", "--board", "support"])[0]["name"],
+        "urgent"
+    );
+    repo.text(&["priority", "add", "routine", "--board", "support"]);
+    assert_eq!(repo.json(&["priority", "list"])[0]["name"], "normal");
+    let created = repo.json(&[
+        "new",
+        "--board",
+        "support",
+        "--title",
+        "A request",
+        "--area",
+        "Local",
+        "--priority",
+        "urgent",
+    ]);
+    assert_eq!(created["id"], "TL-1");
+    assert_eq!(
+        repo.json(&["next", "--board", "support"])["status"],
+        "incoming"
+    );
+    assert_eq!(
+        repo.json(&["claim", "TL-1", "--as", "@sample"])["status"],
+        "in-progress"
+    );
+    assert_eq!(
+        repo.json(&[
+            "handoff",
+            "TL-1",
+            "--as",
+            "@sample",
+            "--done",
+            "Checked request"
+        ])["status"],
+        "review"
+    );
+    repo.text(&["board", "rename", "support", "requests"]);
+    let settings = tasklode_core::Preferences::load(&repo.0, "@sample").unwrap();
+    assert_eq!(settings.home_board, Some(Some("requests".into())));
+    assert_eq!(settings.default_view["requests"], "table");
+    assert_eq!(settings.default_view["main"], "board");
+    assert!(!settings.default_view.contains_key("support"));
+    assert_eq!(settings.board_sort["requests"], "priority");
+    assert_eq!(settings.table_sort["requests"].as_deref(), Some("title"));
+    assert_eq!(settings.hidden_columns["requests"], ["review"]);
+    assert_eq!(settings.hidden_fields["table:requests"], ["tags"]);
+    assert_eq!(settings.hidden_fields["board:requests"], ["priority"]);
+    let prefs_text = fs::read_to_string(file).unwrap();
+    assert!(prefs_text.starts_with("# Personal\nhome_board: requests # home\n"));
+    assert!(prefs_text.ends_with("unknown: [keep, me]\n"));
 }

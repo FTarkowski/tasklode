@@ -88,32 +88,12 @@ fn config_value(root: &Path, key: &str) -> Option<String> {
 }
 
 pub(super) fn project_name(root: &Path, configured: Option<String>) -> Option<String> {
-    configured
-        .or_else(|| {
-            ensure_root(root).ok()?;
-            let url = config_value(root, "remote.origin.url")?;
-            origin_name(&url).map(str::to_owned)
-        })
-        .or_else(|| {
-            let folder = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
-            Some(folder.file_name()?.to_string_lossy().into_owned())
-        })
+    configured.or_else(|| project_folder(root))
 }
 
-fn origin_name(url: &str) -> Option<&str> {
-    let path = if let Some((_, rest)) = url.split_once("://") {
-        let (_, path) = rest.split(['?', '#']).next()?.split_once('/')?;
-        path
-    } else {
-        // Git also accepts SCP-style remotes and local filesystem paths.
-        url.split_once("]:")
-            .or_else(|| url.split_once(':'))
-            .filter(|(host, _)| !host.contains(['/', '\\']))
-            .map_or(url, |(_, path)| path)
-    };
-    let name = path.rsplit(['/', '\\']).find(|part| !part.is_empty())?;
-    let name = name.strip_suffix(".git").unwrap_or(name);
-    (!matches!(name, "" | "." | "..")).then_some(name)
+pub(super) fn project_folder(root: &Path) -> Option<String> {
+    let folder = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+    Some(folder.file_name()?.to_string_lossy().into_owned())
 }
 
 fn checked(output: Output) -> Result<Vec<u8>, WriteError> {
@@ -436,16 +416,25 @@ pub(super) fn commit(root: &Path, target: &Target, message: &str) -> Result<(), 
     }
     let status = read_status(repository, config.as_ref(), &scope)?;
     let nothing = || WriteError::Refused("No board or Tasklode changes to commit.".into());
-    // Git rejects a pathspec for a board folder that has never contained tracked files.
-    scope.folders.retain(|folder| {
-        status
-            .dirty
-            .iter()
-            .any(|path| folder == "./" || path.starts_with(folder))
-    });
+    // Name the changed files themselves: Git rejects a pathspec for a folder that never held
+    // tracked files, and some Git versions do not add untracked files through a folder pathspec.
+    scope.folders = status
+        .dirty
+        .iter()
+        .filter(|path| {
+            scope
+                .folders
+                .iter()
+                .any(|folder| folder == "./" || path.starts_with(folder.as_str()))
+        })
+        .cloned()
+        .collect();
     if scope.folders.is_empty() {
         return Err(nothing());
     }
+    // Status already left out other boards' folders; Git 2.55 stages nothing when a literal
+    // exclusion is combined with literal file paths.
+    scope.excluded.clear();
     scoped_git(repository, &["add"], &scope)?;
     if scoped_git(repository, &diff, &scope)?.is_empty() {
         return Err(nothing());
@@ -482,7 +471,7 @@ mod tests {
     }
 
     #[test]
-    fn project_name_prefers_config_then_origin_then_folder() {
+    fn project_name_prefers_config_then_folder() {
         if !git_available() {
             return;
         }
@@ -494,21 +483,19 @@ mod tests {
 
         checked(git(root, &["init"]).unwrap()).unwrap();
         assert_eq!(project_name(root, None).as_deref(), Some(folder.as_str()));
-        for (url, name) in [
-            (
-                "https://example.invalid/team/greenhouse.git?ref=main",
-                "greenhouse",
-            ),
-            ("git@[2001:db8::1]:team/workbench.git", "workbench"),
-            ("ssh://git@example.invalid:2222/samples/ledger/", "ledger"),
-            ("file:///srv/repos/workshop.git", "workshop"),
-            ("./local/plan:draft.git", "plan:draft"),
-            ("https://example.invalid", folder.as_str()),
-            ("git@example.invalid:toolbox.git", "toolbox"),
-        ] {
-            checked(git(root, &["config", "remote.origin.url", url]).unwrap()).unwrap();
-            assert_eq!(project_name(root, None).as_deref(), Some(name));
-        }
+        checked(
+            git(
+                root,
+                &[
+                    "config",
+                    "remote.origin.url",
+                    "git@example.invalid:toolbox.git",
+                ],
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(project_name(root, None).as_deref(), Some(folder.as_str()));
         fs::create_dir(root.join(".tasklode")).unwrap();
         fs::write(
             root.join(".tasklode/config.yml"),
@@ -784,7 +771,18 @@ created: 2000-01-01
             )
             .await
             .unwrap();
-        assert_eq!(response.status(), StatusCode::NO_CONTENT);
+        let code = response.status();
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let state = |args: &[&str]| String::from_utf8_lossy(&run(&inner, args)).into_owned();
+        assert_eq!(
+            code,
+            StatusCode::NO_CONTENT,
+            "{}\nstatus:\n{}\nstaged:\n{}\nversion: {}",
+            String::from_utf8_lossy(&body),
+            state(&["status", "--porcelain", "--untracked-files=all"]),
+            state(&["diff", "--cached", "--name-only"]),
+            state(&["version"]),
+        );
         assert_ne!(run(&inner, &["rev-parse", "HEAD"]), inner_head);
         assert_eq!(
             run(&inner, &["ls-tree", "-r", "--name-only", "HEAD"]),

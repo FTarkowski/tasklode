@@ -10,7 +10,7 @@ use saphyr::{
 use serde::{Deserialize, Serialize};
 
 use crate::board::{Config, Status, load_users, resolve_board_path, scalar};
-use crate::settings::{render_string_list, replace_setting, valid_area_name, write_if_unchanged};
+use crate::settings::{render_string_list, valid_area_name, write_if_unchanged};
 use crate::tasks::{TITLE_MAX, validate_due};
 use crate::{Created, NewTask, TaskFile, WriteError};
 
@@ -63,9 +63,14 @@ impl Config {
             return Ok(report);
         }
 
+        let options = self.board_options(board)?;
         let mut config = self.clone();
         let path = root.join(".tasklode/config.yml");
-        if report.areas.iter().any(|area| !self.areas.contains(area)) {
+        if report
+            .areas
+            .iter()
+            .any(|area| !options.areas.contains(area))
+        {
             resolve_board_path(root, "import", Path::new(".tasklode"))
                 .map_err(WriteError::Invalid)?;
             if !fs::symlink_metadata(&path).is_ok_and(|meta| meta.is_file()) {
@@ -81,7 +86,9 @@ impl Config {
             if crate::fingerprint::version(text.as_bytes()) != self.config_version {
                 return Err(WriteError::Conflict(path));
             }
-            let updated = config.import_areas(&path, &text, &report.areas)?;
+            let updated = config.import_areas(&path, &text, Some(board), &report.areas)?;
+            config = crate::settings::parse_settings(root, &path, &updated)?
+                .with_actor(root, self.actor.as_deref())?;
             write_if_unchanged(&path, &text, &updated)?;
         }
         report.columns.clear();
@@ -98,20 +105,29 @@ impl Config {
     }
 
     pub(crate) fn import_areas(
-        &mut self,
+        &self,
         config_path: &Path,
         text: &str,
+        board: Option<&str>,
         areas: &BTreeSet<String>,
     ) -> Result<String, WriteError> {
+        let scope = self.setting_scope(board, "areas")?;
+        let mut current = self.options_for_scope(scope).areas.clone();
         let added: Vec<_> = areas
-            .difference(&self.areas.iter().cloned().collect())
+            .difference(&current.iter().cloned().collect())
             .cloned()
             .collect();
         if added.is_empty() {
             return Ok(text.into());
         }
-        self.areas.extend(added);
-        replace_setting(config_path, text, "areas", &render_string_list(&self.areas))
+        current.extend(added);
+        crate::board_settings::replace_scoped_setting(
+            config_path,
+            text,
+            scope,
+            "areas",
+            Some(&render_string_list(&current)),
+        )
     }
 
     pub(crate) fn preview_import(
@@ -124,26 +140,27 @@ impl Config {
         area: Option<&str>,
     ) -> Result<(ImportReport, Vec<(usize, NewTask)>), WriteError> {
         let board = self.board(board)?;
+        let options = self.effective(board);
         if let Some(status) = status {
-            self.validate_status(status)?;
+            options.validate_status(status)?;
         }
         let source = source.trim_start_matches('\u{feff}');
         let mut report = ImportReport {
             dry_run: true,
             ..Default::default()
         };
-        let open = &self.statuses[0].id;
-        let done = self
+        let open = options.first_status()?.to_owned();
+        let done = options
             .statuses
             .iter()
-            .find(|column| self.done_statuses.contains(&column.id));
+            .find(|column| options.done_statuses.contains(&column.id));
         let column = |complete| {
             status
                 .or_else(|| {
                     if complete {
                         done.map(|column| column.id.as_str())
                     } else {
-                        Some(open)
+                        Some(open.as_str())
                     }
                 })
                 .map(str::to_owned)
@@ -153,7 +170,7 @@ impl Config {
             ImportFormat::Gfm => {
                 let (users, _) = load_users(root);
                 let members = users.iter().map(|user| user.id.as_str()).collect();
-                gfm(source, &self.areas, &members, column)
+                gfm(source, &options.areas, &members, column)
             }
             ImportFormat::Csv => {
                 report.header_line = source
@@ -166,7 +183,7 @@ impl Config {
                     if let Some(status) = status {
                         task.status = status.into();
                     } else if task.status.is_empty() {
-                        task.status.clone_from(open);
+                        task.status.clone_from(&open);
                     }
                 }
                 items
@@ -175,10 +192,16 @@ impl Config {
                 .lines()
                 .enumerate()
                 .filter(|(_, line)| todo_line(line))
-                .map(|(i, line)| (i + 1, todo_txt(line, &self.priorities, &column)))
+                .map(|(i, line)| (i + 1, todo_txt(line, &options.priorities, &column)))
                 .collect(),
             ImportFormat::Yaml => yaml(source, |entry| {
-                yaml_task(entry, status, &self.statuses, &self.priorities, &column)
+                yaml_task(
+                    entry,
+                    status,
+                    &options.statuses,
+                    &options.priorities,
+                    &column,
+                )
             }),
         };
 
@@ -191,7 +214,7 @@ impl Config {
         }
         let mut titles = HashSet::new();
         let preview_id = format!("{}-1", self.id_prefix);
-        let mut validation = self.clone();
+        let mut validation = options.clone();
         let mut tasks = Vec::new();
         for (line, item) in items {
             let result = item.and_then(|mut task| {
@@ -242,8 +265,7 @@ impl Config {
                         validation.areas.push(area.clone());
                     }
                 }
-                validation
-                    .render_imported_task(root, &task, &preview_id)
+                self.render_imported_task(root, &validation, &task, &preview_id)
                     .map_err(|e| e.to_string())?;
                 if let Some(area) = &task.area {
                     report.areas.insert(area.clone());

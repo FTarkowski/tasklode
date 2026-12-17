@@ -44,9 +44,41 @@ export function saveLocal(key: string, value: string | null) {
 }
 
 function storageKey(key: string) {
-  return repositorySlug && key !== 'tasklode-theme-cache' && key !== 'tasklode-mode-cache'
+  return repositorySlug && !key.endsWith('-cache')
     ? `${key}:repo:${repositorySlug}`
     : key
+}
+
+export function renamePreferenceKey(map: Record<string, unknown> | undefined, id: string, replacement: string) {
+  if (!map || id === replacement || !Object.hasOwn(map, id)) return
+  Object.defineProperty(map, replacement, { value: map[id], enumerable: true, configurable: true, writable: true })
+  delete map[id]
+}
+
+export function renameLocalBoard(id: string, replacement: string) {
+  if (id === replacement) return
+  for (const prefix of ['tasklode-view', 'tasklode-table-sort', 'tasklode-hidden-columns',
+    'tasklode-view-fields:board', 'tasklode-view-fields:table']) {
+    const key = `${prefix}:${id}`
+    const value = readLocal(key)
+    if (value !== null) {
+      saveLocal(`${prefix}:${replacement}`, value)
+      saveLocal(key, null)
+    }
+  }
+  if (readLocal(homeBoardKey) === id) saveLocal(homeBoardKey, replacement)
+  for (const key of [boardFitColumnsKey, boardColumnWidthsKey, boardSortKey]) {
+    const raw = readLocal(key)
+    if (!raw) continue
+    try {
+      const data = JSON.parse(raw)
+      const maps = key === boardSortKey ? [data?.board_sort, data?.board_column_sort] : [data]
+      for (const map of maps) renamePreferenceKey(map, id, replacement)
+      saveLocal(key, JSON.stringify(data))
+    } catch {
+      // Ignore unavailable or malformed browser preferences.
+    }
+  }
 }
 
 export function localList(key: string): string[] {
@@ -92,6 +124,7 @@ function localAppearance(): Preferences {
   return {
     ...readLocalBoardSorts(),
     theme: readLocal('tasklode-theme') === 'github' ? 'github' : 'tasklode',
+    style: readLocal('tasklode-style') === 'elevated' ? 'elevated' : 'outlined',
     mode: mode === 'dark' || mode === 'light' ? mode : 'system',
     language: 'en',
     reduce_motion: readLocal('tasklode-reduce-motion') === 'true',
@@ -201,10 +234,12 @@ export function usePreferences(refresh: number, fingerprint: string | undefined,
     const root = document.documentElement
     root.dataset.theme = prefs.theme ?? 'tasklode'
     root.dataset.mode = prefs.mode ?? 'system'
+    root.dataset.style = prefs.style ?? 'outlined'
     root.toggleAttribute('data-reduce-motion', prefs.reduce_motion === true)
     saveLocal('tasklode-theme-cache', root.dataset.theme)
     saveLocal('tasklode-mode-cache', root.dataset.mode)
-  }, [ready, prefs.theme, prefs.mode, prefs.reduce_motion])
+    saveLocal('tasklode-style-cache', root.dataset.style)
+  }, [ready, prefs.theme, prefs.mode, prefs.style, prefs.reduce_motion])
 
   useEffect(() => {
     const pending = queues.current
@@ -292,6 +327,7 @@ export function usePreferences(refresh: number, fingerprint: string | undefined,
   }
 
   function reload() {
+    loaded.current = undefined
     setRevision((value) => value + 1)
   }
 

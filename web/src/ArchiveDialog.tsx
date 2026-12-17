@@ -1,4 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import Field from './Field.tsx'
 import { getArchivedCards, restoreTask } from './api.ts'
 import type { Board, Card } from './api.ts'
 import { formatUpdated, localDate } from './cardDisplay.ts'
@@ -119,13 +120,12 @@ export default function ArchiveDialog({ board, fingerprint, locked, focusFilter,
         >
           <div className="editor-content">
             <h2 id={headingId}>{t('archive.title')}</h2>
-            <label className="editor-field">
-              {t('archive.filter')}
-              <input ref={filterRef} type="search" value={query} onChange={(event) => {
+            <Field label={t('archive.filter')}>
+              {(controlId) => <input id={controlId} ref={filterRef} type="search" value={query} onChange={(event) => {
                 if (linkedId) { setOpen(true); onClearLink() }
                 setQuery(event.target.value)
-              }} />
-            </label>
+              }} />}
+            </Field>
             {loadError && <p className="editor-error" role="alert">{t('archive.loadError', { error: loadError })}</p>}
             {!cards && !loadError && <p role="status">{t('archive.loading')}</p>}
             {matches?.length === 0 && (

@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react'
+import Field from './Field.tsx'
 import { RequestError, updateAgentQueue } from './api.ts'
 import type { Board, BoardColumn } from './api.ts'
 import { ChevronDownIcon } from './icons.tsx'
@@ -69,7 +70,7 @@ function QueueEditor({ board, disabled, onSaved, onClose }: {
     <SettingsForm title={t('agentQueue.edit')} disabled={disabled} onClose={onClose}
       onSubmit={async () => {
         try {
-          await updateAgentQueue(board.config_version, { columns, status, respect_blocked_by: respectBlockedBy })
+          await updateAgentQueue(board.id, board.config_version, { columns, status, respect_blocked_by: respectBlockedBy })
         } catch (failure) {
           if (failure instanceof RequestError && failure.status === 409) {
             throw new Error(t('agentQueue.conflict'))
@@ -121,21 +122,19 @@ function QueueEditor({ board, disabled, onSaved, onClose }: {
           })}
         </>}
       </fieldset>
-      <label className="settings-option">
-        {t('agentQueue.skipBlocked')}
-        <input type="checkbox" checked={respectBlockedBy}
-          onChange={(event) => setRespectBlockedBy(event.target.checked)} />
-      </label>
-      <div className="editor-field">
-        <span>{t('agentQueue.handoffStatus')}</span>
-        <MarkPicker label={t('agentQueue.handoffStatus')}
+      <Field className="settings-option" label={t('agentQueue.skipBlocked')}>
+        {(controlId) => <input id={controlId} type="checkbox" checked={respectBlockedBy}
+          onChange={(event) => setRespectBlockedBy(event.target.checked)} />}
+      </Field>
+      <Field label={t('agentQueue.handoffStatus')}>
+        {(controlId) => <MarkPicker triggerId={controlId} label={t('agentQueue.handoffStatus')}
           value={status === null ? '' : `status:${status}`}
           onChange={(value) => setStatus(value === '' ? null : value.slice('status:'.length))}
           options={[
             { value: '', label: handoffDefault, mark: handoffDefault },
             ...board.columns.map((column) => ({ value: `status:${column.id}`, label: column.name, mark: mark(column) })),
-          ]} />
-      </div>
+          ]} />}
+      </Field>
     </SettingsForm>
   )
 }
