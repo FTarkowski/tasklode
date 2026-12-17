@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use serde_json::json;
-use tasklode_core::{BoardChange, Config, WriteError};
+use tasklode_core::{BoardChange, Config, WriteError, portable_path};
 
 use crate::args::BoardCommand;
 use crate::output::{emit, single_line};
@@ -18,7 +18,7 @@ pub fn summaries<'a>(root: &Path, config: &'a Config) -> Vec<BoardSummary<'a>> {
         .iter()
         .map(|board| BoardSummary {
             id: &board.id,
-            folder: board.path.to_string_lossy().replace('\\', "/"),
+            folder: board.path.to_string_lossy().into_owned(),
             open_task_count: config.open_task_count(root, board),
         })
         .collect()
@@ -77,7 +77,7 @@ pub fn run(root: &Path, command: BoardCommand, json: bool) -> Result<(), WriteEr
                 format.as_deref().map(crate::import_format),
                 preview.dry_run,
             )?;
-            let folder = folder.to_string_lossy().replace('\\', "/");
+            let folder = portable_path(folder)?;
             let result = json!({ "id": id, "folder": folder });
             return if preview.dry_run {
                 report(json, true, &format!("Add board {id} in {folder}"), result)
@@ -116,7 +116,7 @@ pub fn run(root: &Path, command: BoardCommand, json: bool) -> Result<(), WriteEr
             json!({ "id": new, "old_id": old, "move_folder": move_folder }),
         ),
         BoardCommand::Move { id, path, preview } => {
-            let folder = path.to_string_lossy().replace('\\', "/");
+            let folder = portable_path(path)?;
             (
                 BoardChange::Move { id, path },
                 preview,

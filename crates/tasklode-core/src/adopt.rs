@@ -42,6 +42,8 @@ impl Config {
         status: Option<&str>,
         dry_run: bool,
     ) -> Result<AdoptReport, WriteError> {
+        let normalized = crate::portable_path(folder)?;
+        let folder = Path::new(&normalized);
         let target = resolve_board_path(root, "adopt", folder).map_err(WriteError::Invalid)?;
         let board = self
             .boards
@@ -298,6 +300,8 @@ fn title<'a>(body: &'a str, path: &'a Path) -> &'a str {
 }
 
 fn first_commit_date(root: &Path, file: &Path) -> Option<String> {
+    #[cfg(windows)]
+    let file = file.to_str()?.replace('\\', "/");
     let output = Command::new("git")
         .current_dir(root)
         .env_remove("GIT_DIR")

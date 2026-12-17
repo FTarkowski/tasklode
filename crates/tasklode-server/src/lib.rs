@@ -1284,7 +1284,7 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&config_path).unwrap(), before);
         assert_eq!(
             app.clone()
-                .oneshot(write(Method::POST, path, &add("new/work")))
+                .oneshot(write(Method::POST, path, &add(r"new\\work\\")))
                 .await
                 .unwrap()
                 .status(),

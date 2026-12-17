@@ -558,10 +558,10 @@ mod tests {
         #[cfg(unix)]
         let notes_folder = {
             std::os::unix::fs::symlink("todo", dir.join("docs/notes-link")).unwrap();
-            "./docs/notes-link"
+            r"./docs\notes-link"
         };
         #[cfg(not(unix))]
-        let notes_folder = "./docs/todo";
+        let notes_folder = r"./docs\\todo\\";
         fs::write(
             dir.join(config_path),
             format!("statuses: [todo]\nboards:\n  - {{ id: main, path: .tasklode/boards/main }}\n  - {{ id: notes, path: {notes_folder} }}\n  - {{ id: review, path: 'docs/[next]' }}\n  - {{ id: empty, path: docs/empty }}\n"),

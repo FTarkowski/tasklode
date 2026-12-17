@@ -291,10 +291,12 @@ fn selects_the_explicit_board_then_config_default_then_first_board() {
 #[test]
 fn adoption_previews_and_preserves_existing_bytes_and_ids() {
     let repo = Repo::empty();
-    repo.text(&["init", "--board", "notes", "--prefix", "NOTE"]);
-    let folder = repo.0.join("notes");
+    repo.text(&["init", "--board", r"docs\notes", "--prefix", "NOTE"]);
+    let folder = repo.0.join("docs/notes");
     let config = repo.0.join(".tasklode/config.yml");
-    let settings = fs::read_to_string(&config).unwrap();
+    let settings = fs::read_to_string(&config)
+        .unwrap()
+        .replace("docs/notes", r"docs\\notes\\");
     fs::write(&config, format!("{settings}fields:\n  status: column\n")).unwrap();
     let files = [
         (
@@ -324,7 +326,7 @@ fn adoption_previews_and_preserves_existing_bytes_and_ids() {
     fs::create_dir(folder.join("nested")).unwrap();
     fs::write(folder.join("nested/child.md"), "A nested note").unwrap();
 
-    let dry = repo.json(&["adopt", "./notes", "--dry-run", "--status", "review"]);
+    let dry = repo.json(&["adopt", r"docs/\\notes", "--dry-run", "--status", "review"]);
     assert_eq!(dry["dry_run"], true);
     assert_eq!(dry["changes"].as_array().unwrap().len(), 3);
     assert_eq!(dry["changes"][0]["added"][1], json!(["id", "NOTE-13"]));
@@ -332,12 +334,12 @@ fn adoption_previews_and_preserves_existing_bytes_and_ids() {
         dry["changes"][0]["added"][2],
         json!(["title", "Draft: version 2"])
     );
-    assert_eq!(dry["skipped"][0]["path"], "notes/c-other.md");
+    assert_eq!(dry["skipped"][0]["path"], "docs/notes/c-other.md");
     for (name, text) in files {
         assert_eq!(fs::read_to_string(folder.join(name)).unwrap(), text);
     }
 
-    let run = repo.json(&["adopt", "notes", "--status", "review"]);
+    let run = repo.json(&["adopt", r"docs\\notes\\", "--status", "review"]);
     assert_eq!(run["changes"], dry["changes"]);
     let note = fs::read_to_string(folder.join("a-note.md")).unwrap();
     assert!(note.starts_with("\u{feff}---\r\n"));
@@ -371,12 +373,12 @@ fn adoption_previews_and_preserves_existing_bytes_and_ids() {
         fs::read_to_string(folder.join("nested/child.md")).unwrap(),
         "A nested note"
     );
-    assert_eq!(repo.json(&["adopt", "notes"])["changes"], json!([]));
+    assert_eq!(repo.json(&["adopt", r"docs\\notes"])["changes"], json!([]));
     assert_eq!(
         fs::read_to_string(folder.join("b-existing.md")).unwrap(),
         edited
     );
-    assert_eq!(repo.json(&["show", "#13"])["path"], "notes/a-note.md");
+    assert_eq!(repo.json(&["show", "#13"])["path"], "docs/notes/a-note.md");
     assert_eq!(
         repo.json(&["edit", "13", "--status", "done"])["status"],
         "done"
@@ -504,7 +506,14 @@ fn initializes_using_existing_notes_and_registry_in_place() {
     let root = repo.0.to_str().unwrap();
     let out = repo
         .command(&[
-            "--root", root, "init", "--board", folder, "--prefix", "DOC2", "--json",
+            "--root",
+            root,
+            "init",
+            "--board",
+            r"docs\\notes # reference\\",
+            "--prefix",
+            "DOC2",
+            "--json",
         ])
         .current_dir(&board)
         .output()
@@ -518,6 +527,11 @@ fn initializes_using_existing_notes_and_registry_in_place() {
         })
     );
     let config = tasklode_core::Config::load(&repo.0).unwrap();
+    assert!(
+        fs::read_to_string(repo.0.join(".tasklode/config.yml"))
+            .unwrap()
+            .contains(folder)
+    );
     assert_eq!(config.id_prefix, "DOC2");
     assert_eq!(config.boards[0].path, Path::new(folder));
     assert_eq!(fs::read(&users_path).unwrap(), users);
@@ -2482,7 +2496,7 @@ fn setup_imports_alongside_existing_tasks_in_ignored_nested_repositories() {
             "--yes",
             "--no-serve",
             "--existing-folder",
-            existing,
+            r"docs/proj\\todo\\",
             "--source",
             first,
             "--source",
@@ -2513,9 +2527,7 @@ fn setup_imports_alongside_existing_tasks_in_ignored_nested_repositories() {
         );
         for (source, board, count) in [(first, "todo-www", 1), (second, "todo-quark", 2)] {
             let board = if layout == "separate" { board } else { "todo" };
-            let marked = fs::read_to_string(repo.0.join(source))
-                .unwrap()
-                .replace('\\', "/");
+            let marked = fs::read_to_string(repo.0.join(source)).unwrap();
             assert!(marked.starts_with("# MIGRATED TO TASKLODE: "));
             assert!(marked.contains(&format!("{count} TASKS | FOLDER: docs/proj/{board}")));
         }
@@ -3278,6 +3290,14 @@ fn board_rename_preserves_config_and_optionally_renames_folder() {
             .success()
     );
     fs::remove_dir(&target).unwrap();
+    fs::write(
+        &config,
+        renamed.replace(
+            "path: .tasklode/boards/seeds",
+            r"path: .tasklode/boards\seeds\\",
+        ),
+    )
+    .unwrap();
     repo.text(&["board", "rename", "seeds", "flowers", "--move-folder"]);
     assert!(!source.exists());
     assert_eq!(fs::read_to_string(target.join(name)).unwrap(), BOARD_TASK);
@@ -3662,7 +3682,7 @@ fn board_add_previews_without_writing_and_normalizes_folder() {
         "add",
         "herbs",
         "--folder",
-        r"docs\herbs",
+        r"docs/\herbs\\",
         "--import",
         "ideas.yml",
         "--format",

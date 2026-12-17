@@ -849,7 +849,9 @@ fn init(root: &Path, board: &str, prefix: &str, json: bool) -> Result<ExitCode, 
     };
     let next = ["tasklode validate", "tasklode serve"];
     if json {
-        emit(json!({ "board": board, "created": created, "next": next }))?;
+        emit(
+            json!({ "board": tasklode_core::portable_path(Path::new(board))?, "created": created, "next": next }),
+        )?;
     } else {
         for path in created {
             emit(format!(

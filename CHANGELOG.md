@@ -12,6 +12,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Fixed
 
+- Store board folders with `/` in configuration and setup records, and load older Windows-style board paths on every platform.
+
 - Recover task saves blocked by stale temporary files and list those files as warnings in `tasklode validate`.
 
 - Show how to remove unavailable repositories in the web board and CLI, and explain how to clear the list after uninstalling the background service.
