@@ -62,6 +62,7 @@ pub(super) async fn import_board(
                     "csv" => Some(ImportFormat::Csv),
                     "yaml" | "yml" => Some(ImportFormat::Yaml),
                     "txt" => Some(ImportFormat::TodoTxt),
+                    "json" => Some(ImportFormat::Github),
                     _ => None,
                 }
             })
@@ -70,7 +71,7 @@ pub(super) async fn import_board(
             Setup::board_name(&input.path.file_stem().unwrap_or_default().to_string_lossy())
         });
         let folder = PathBuf::from(".tasklode/boards").join(&id);
-        let (source, source_version) = Setup::read_import_source(&app.root, &input.path)?;
+        let (source, source_version) = Setup::read_import_source(&app.root, &input.path, format)?;
         if input
             .source_version
             .is_some_and(|expected| source_version != expected)
@@ -93,7 +94,7 @@ pub(super) async fn import_board(
         let preview = serde_json::json!({
             "id": id, "format": format, "source_version": source_version,
             "columns": report.columns, "skipped": report.skipped.len(),
-            "problems": report.problems.len(),
+            "problems": report.problems.len(), "warnings": report.warnings,
         });
         if importing {
             if input.mark_migrated {

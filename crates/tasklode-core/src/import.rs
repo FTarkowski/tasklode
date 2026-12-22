@@ -1,5 +1,8 @@
 //! Translate task lists to ordinary task creation requests.
 
+mod backlog;
+mod github;
+
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::path::Path;
@@ -23,6 +26,9 @@ pub enum ImportFormat {
     Csv,
     TodoTxt,
     Yaml,
+    Github,
+    #[serde(rename = "backlog-md")]
+    BacklogMd,
 }
 
 #[derive(Default, Serialize)]
@@ -45,7 +51,114 @@ pub struct ImportIssue {
     pub reason: String,
 }
 
-type Item = (usize, Result<NewTask, String>);
+type Item<T = NewTask> = (usize, Result<T, String>);
+
+#[derive(Default)]
+pub(crate) struct Row {
+    pub task: NewTask,
+    pub created: Option<String>,
+    source_id: Option<String>,
+    pub dependencies: Vec<String>,
+    pub blocked_by: Vec<String>,
+}
+
+/// Source IDs are scoped to one input and ambiguous IDs never resolve.
+#[derive(Default)]
+pub(crate) struct ImportIds(HashMap<String, Option<String>>);
+
+impl ImportIds {
+    pub fn record(&mut self, row: &Row, id: &str) {
+        if let Some(source) = &row.source_id {
+            self.0
+                .entry(source.to_ascii_lowercase())
+                .and_modify(|target| *target = None)
+                .or_insert_with(|| Some(id.to_owned()));
+        }
+    }
+
+    pub fn resolve(&self, row: &mut Row, own: &str) {
+        row.dependencies.retain(|dependency| {
+            if let Some(Some(id)) = self.0.get(&dependency.to_ascii_lowercase())
+                && id != own
+            {
+                push_unique(&mut row.blocked_by, id);
+                false
+            } else {
+                true
+            }
+        });
+    }
+}
+
+struct Adapter<'a> {
+    root: Option<&'a Path>,
+    status: Option<&'a str>,
+    open: &'a str,
+    done: Option<&'a str>,
+    statuses: &'a [Status],
+    areas: &'a [String],
+    priorities: &'a [String],
+}
+
+impl Adapter<'_> {
+    fn column(&self, complete: bool) -> Result<String, String> {
+        self.status
+            .or(if complete { self.done } else { Some(self.open) })
+            .map(str::to_owned)
+            .ok_or_else(|| "no done column is configured (use --status)".to_owned())
+    }
+
+    fn members(&self) -> HashSet<String> {
+        self.root
+            .map(|root| load_users(root).0.into_iter().map(|user| user.id).collect())
+            .unwrap_or_default()
+    }
+
+    fn external_status(&self, state: &str) -> Result<String, String> {
+        if self.status.is_some() {
+            return self.column(false);
+        }
+        let state = state.trim().to_ascii_lowercase();
+        let column = match state.as_str() {
+            "done" | "closed" => return self.column(true),
+            "in progress" | "in-progress" => self.statuses.iter().find(|s| s.is_in_progress()),
+            "review" | "in review" => self.statuses.iter().find(|s| s.is_review()),
+            _ => None,
+        };
+        Ok(column.map_or(self.open, |s| &s.id).to_owned())
+    }
+}
+
+fn assignees(
+    logins: impl Iterator<Item = String>,
+    members: &HashSet<String>,
+    line: usize,
+    report: &mut ImportReport,
+) -> Vec<String> {
+    let mut ids = Vec::new();
+    for login in logins {
+        let id = format!("@{}", login.trim().trim_start_matches('@'));
+        if members.contains(&id) {
+            push_unique(&mut ids, &id);
+        } else {
+            report
+                .warnings
+                .push(issue(line, &format!("unknown assignee {id}")));
+        }
+    }
+    ids
+}
+
+fn created(value: Option<&str>) -> Result<Option<String>, String> {
+    value
+        .map(|s| {
+            s.get(..10)
+                .filter(|date| crate::tasks::is_date(date))
+                .map(str::to_owned)
+                .ok_or_else(|| "invalid creation date".to_owned())
+        })
+        .transpose()
+}
 
 impl Config {
     pub fn import(
@@ -57,8 +170,7 @@ impl Config {
         status: Option<&str>,
         dry_run: bool,
     ) -> Result<ImportReport, WriteError> {
-        let text = fs::read_to_string(source)
-            .map_err(|error| WriteError::File(format!("{}: {error}", source.display())))?;
+        let text = format.read_source(source)?;
         let (mut report, tasks) = self.preview_import(root, board, &text, format, status, None)?;
         report.dry_run = dry_run;
         if dry_run || tasks.is_empty() {
@@ -94,13 +206,36 @@ impl Config {
         }
         report.columns.clear();
         let mut highest = config.task_numbers(root).0;
-        for (line, task) in tasks {
-            match config.create_imported_task(root, board, &task, &mut highest) {
-                Ok(created) => {
+        let mut ids = ImportIds::default();
+        let mut pending = Vec::new();
+        for (line, row) in tasks {
+            match config.create_imported_task(root, board, &row, &mut highest) {
+                Ok((created, text)) => {
+                    ids.record(&row, &created.id);
+                    *report.columns.entry(row.task.status.clone()).or_default() += 1;
+                    if !row.dependencies.is_empty() {
+                        pending.push((line, report.created.len(), row, text));
+                    }
                     report.created.push(created);
-                    *report.columns.entry(task.status).or_default() += 1;
                 }
                 Err(error) => report.problems.push(issue(line, &error.to_string())),
+            }
+        }
+        // Keep original dependencies in the body until their targets have actually
+        // been written. A failed write must never point at a future, unrelated task.
+        for (line, index, mut row, original) in pending {
+            let created = &report.created[index];
+            ids.resolve(&mut row, &created.id);
+            if row.blocked_by.is_empty() {
+                continue;
+            }
+            let result = config
+                .render_imported_task(root, config.board_options(board)?, &row, &created.id)
+                .and_then(|(_, text)| {
+                    write_if_unchanged(&root.join(&created.path), &original, &text)
+                });
+            if let Err(error) = result {
+                report.problems.push(issue(line, &error.to_string()));
             }
         }
         Ok(report)
@@ -140,7 +275,7 @@ impl Config {
         format: ImportFormat,
         status: Option<&str>,
         area: Option<&str>,
-    ) -> Result<(ImportReport, Vec<(usize, NewTask)>), WriteError> {
+    ) -> Result<(ImportReport, Vec<(usize, Row)>), WriteError> {
         let board = self.board(board)?;
         let options = self.effective(board);
         if let Some(status) = status {
@@ -151,61 +286,21 @@ impl Config {
             dry_run: true,
             ..Default::default()
         };
-        let open = options.first_status()?.to_owned();
+        let open = options.first_status()?;
         let done = options
             .statuses
             .iter()
             .find(|column| options.done_statuses.contains(&column.id));
-        let column = |complete| {
-            status
-                .or_else(|| {
-                    if complete {
-                        done.map(|column| column.id.as_str())
-                    } else {
-                        Some(open.as_str())
-                    }
-                })
-                .map(str::to_owned)
-                .ok_or_else(|| "no done column is configured (use --status)".to_owned())
+        let adapter = Adapter {
+            root: Some(root),
+            status,
+            open,
+            done: done.map(|column| column.id.as_str()),
+            statuses: &options.statuses,
+            priorities: &options.priorities,
+            areas: &options.areas,
         };
-        let items = match format {
-            ImportFormat::Gfm => {
-                let (users, _) = load_users(root);
-                let members = users.iter().map(|user| user.id.as_str()).collect();
-                gfm(source, &options.areas, &members, column)
-            }
-            ImportFormat::Csv => {
-                report.header_line = source
-                    .lines()
-                    .position(|line| !line.trim().is_empty())
-                    .unwrap_or_default()
-                    + 1;
-                let mut items = csv(source, &mut report.unknown_columns);
-                for task in items.iter_mut().filter_map(|(_, item)| item.as_mut().ok()) {
-                    if let Some(status) = status {
-                        task.status = status.into();
-                    } else if task.status.is_empty() {
-                        task.status.clone_from(&open);
-                    }
-                }
-                items
-            }
-            ImportFormat::TodoTxt => source
-                .lines()
-                .enumerate()
-                .filter(|(_, line)| todo_line(line))
-                .map(|(i, line)| (i + 1, todo_txt(line, &options.priorities, &column)))
-                .collect(),
-            ImportFormat::Yaml => yaml(source, |entry| {
-                yaml_task(
-                    entry,
-                    status,
-                    &options.statuses,
-                    &options.priorities,
-                    &column,
-                )
-            }),
-        };
+        let items = format.parse(source, &adapter, &mut report);
 
         let mut existing = HashMap::<_, Vec<_>>::new();
         for card in self.read_board(root, board).0 {
@@ -219,10 +314,11 @@ impl Config {
         let mut validation = options.clone();
         let mut tasks = Vec::new();
         for (line, item) in items {
-            let result = item.and_then(|mut task| {
+            let result = item.and_then(|mut row| {
+                let task = &mut row.task;
                 let title = task.title.trim().to_owned();
                 let original = task.title.clone();
-                let shortened = shorten_title(&mut task);
+                let shortened = shorten_title(task);
                 if titles.contains(&title)
                     || existing.contains_key(&title)
                     || shortened
@@ -267,14 +363,16 @@ impl Config {
                         validation.areas.push(area.clone());
                     }
                 }
-                self.render_imported_task(root, &validation, &task, &preview_id)
+
+                self.render_imported_task(root, &validation, &row, &preview_id)
                     .map_err(|e| e.to_string())?;
+                let task = &row.task;
                 if let Some(area) = &task.area {
                     report.areas.insert(area.clone());
                 }
                 titles.insert(title);
                 *report.columns.entry(task.status.clone()).or_default() += 1;
-                tasks.push((line, task));
+                tasks.push((line, row));
                 Ok(())
             });
             if let Err(reason) = result {
@@ -333,25 +431,94 @@ fn shorten_title(task: &mut NewTask) -> bool {
 }
 
 impl ImportFormat {
-    /// Count recognizable entries for candidate detection, using the import parsers.
-    pub fn entries(self, source: &str) -> usize {
-        let source = source.trim_start_matches('\u{feff}');
-        let column = |_| Ok("todo".into());
+    pub const ALL: [(&'static str, Self); 6] = [
+        ("gfm", Self::Gfm),
+        ("csv", Self::Csv),
+        ("yaml", Self::Yaml),
+        ("todotxt", Self::TodoTxt),
+        ("github", Self::Github),
+        ("backlog-md", Self::BacklogMd),
+    ];
+
+    pub fn read_source(self, path: &Path) -> Result<String, WriteError> {
+        if self == Self::BacklogMd {
+            return backlog::read(path);
+        }
+        fs::read_to_string(path).map_err(|error| crate::settings::settings_error(path, &error))
+    }
+
+    fn parse(self, source: &str, ctx: &Adapter<'_>, report: &mut ImportReport) -> Vec<Item<Row>> {
+        let column = |complete| ctx.column(complete);
         let items = match self {
-            Self::Gfm => gfm(source, &[], &HashSet::new(), column),
-            Self::Csv => csv(source, &mut Vec::new()),
-            Self::Yaml => yaml(source, |entry| yaml_task(entry, None, &[], &[], &column)),
+            Self::Github => return github::parse(source, ctx, report),
+            Self::BacklogMd => return backlog::parse(source, ctx, report),
+            Self::Gfm => {
+                let members = ctx.members();
+                gfm(
+                    source,
+                    ctx.areas,
+                    &members.iter().map(String::as_str).collect(),
+                    column,
+                )
+            }
+            Self::Csv => {
+                report.header_line = source
+                    .lines()
+                    .position(|line| !line.trim().is_empty())
+                    .unwrap_or_default()
+                    + 1;
+                let mut items = csv(source, &mut report.unknown_columns);
+                for task in items.iter_mut().filter_map(|(_, item)| item.as_mut().ok()) {
+                    if let Some(status) = ctx.status {
+                        task.status = status.into();
+                    } else if task.status.is_empty() {
+                        task.status = ctx.open.into();
+                    }
+                }
+                items
+            }
+            Self::Yaml => yaml(source, |entry| {
+                yaml_task(entry, ctx.status, ctx.statuses, ctx.priorities, &column)
+            }),
             Self::TodoTxt => source
                 .lines()
-                .filter(|line| todo_line(line))
-                .map(|line| (0, todo_txt(line, &[], &column)))
+                .enumerate()
+                .filter(|(_, line)| todo_line(line))
+                .map(|(i, line)| (i + 1, todo_txt(line, ctx.priorities, &column)))
                 .collect(),
         };
         items
             .into_iter()
+            .map(|(line, item)| {
+                (
+                    line,
+                    item.map(|task| Row {
+                        task,
+                        ..Default::default()
+                    }),
+                )
+            })
+            .collect()
+    }
+
+    /// Count recognizable entries for candidate detection, using the import parsers.
+    pub fn entries(self, source: &str) -> usize {
+        let source = source.trim_start_matches('\u{feff}');
+        let ctx = Adapter {
+            root: None,
+            status: None,
+            open: "todo",
+            done: Some("todo"),
+            statuses: &[],
+            priorities: &[],
+            areas: &[],
+        };
+        let items = self.parse(source, &ctx, &mut ImportReport::default());
+        items
+            .into_iter()
             .filter(|(_, item)| {
                 item.as_ref()
-                    .is_ok_and(|task| !task.title.trim().is_empty())
+                    .is_ok_and(|row| !row.task.title.trim().is_empty())
             })
             .count()
     }
@@ -977,6 +1144,44 @@ fn csv_records(source: &str) -> Vec<(usize, Result<Vec<String>, String>)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn adapter_names_match_the_board_import_api() {
+        for (name, format) in ImportFormat::ALL {
+            assert_eq!(serde_json::to_value(format).unwrap(), name);
+        }
+    }
+
+    #[test]
+    fn malformed_github_entries_do_not_hide_valid_issues() {
+        let root = crate::tempdir::Dir::new();
+        let source = r#"[{},{"number":12,"title":"Water mint","state":"OPEN","url":"https://example.org/12","createdAt":"2025-02-29"},{"number":13,"title":"Find pot","state":"OPEN","url":"https://example.org/13"}]"#;
+        let plan = crate::Setup::plan(
+            &root.0,
+            Path::new("tasks"),
+            crate::SetupSource::Collection(source, ImportFormat::Github),
+        )
+        .unwrap();
+        let report = &plan.imports[0];
+        assert_eq!(
+            report.problems.iter().map(|p| p.line).collect::<Vec<_>>(),
+            [1, 2]
+        );
+        assert_eq!(report.columns["todo"], 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn backlog_rejects_symlinked_tasks_and_directories() {
+        use std::os::unix::fs::symlink;
+        let root = crate::tempdir::Dir::new();
+        let dir = root.0.join("backlog");
+        fs::create_dir(&dir).unwrap();
+        symlink(&root.0, dir.join("tasks")).unwrap();
+        assert!(ImportFormat::BacklogMd.read_source(&dir).is_err());
+        symlink(dir.join("missing.md"), root.0.join("task-1.md")).unwrap();
+        assert!(ImportFormat::BacklogMd.read_source(&root.0).is_err());
+    }
 
     #[test]
     fn setup_collection_keeps_unmapped_values_in_the_task_body() {

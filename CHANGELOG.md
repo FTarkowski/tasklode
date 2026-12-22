@@ -4,6 +4,11 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- Import local GitHub Issues JSON exports and Backlog.md task folders from the CLI or when adding a board. Preview tasks and warnings without changing the source.
+- Document how to write an import adapter or convert another task list to CSV or YAML.
+
 ### Fixed
 
 - In the Elevated style, the board picker text no longer runs into its arrow and column header buttons keep their icon size.

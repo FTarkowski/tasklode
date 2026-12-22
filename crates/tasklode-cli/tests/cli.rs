@@ -4180,3 +4180,123 @@ unknown: [keep, me]
     assert!(prefs_text.starts_with("# Personal\nhome_board: requests # home\n"));
     assert!(prefs_text.ends_with("unknown: [keep, me]\n"));
 }
+
+#[test]
+fn import_github_uses_local_json_and_registered_logins() {
+    let repo = Repo::empty();
+    repo.text(&["init"]);
+    repo.text(&["user", "add", "@sam", "--kind", "agent"]);
+    let source = include_str!("fixtures/issues.json");
+    let file = repo.0.join("issues.json");
+    fs::write(&file, source).unwrap();
+    let args = ["import", "issues.json", "--format", "github"];
+    let preview = repo.json(&[&args[..], &["--dry-run"]].concat());
+    assert_eq!(preview["columns"], json!({"todo":1,"done":1}));
+    assert_eq!(preview["warnings"][0]["line"], 1);
+    assert!(
+        preview["warnings"][0]["reason"]
+            .as_str()
+            .unwrap()
+            .contains("@guest")
+    );
+    assert_eq!(fs::read_dir(repo.0.join(MAIN)).unwrap().count(), 0);
+    assert_eq!(
+        repo.json(&[&args[..], &["--dry-run", "--status", "review"]].concat())["columns"],
+        json!({"review":2})
+    );
+    assert_eq!(repo.json(&args)["columns"], preview["columns"]);
+    let mint = repo.json(&["show", "1"]);
+    assert_eq!(mint["created"], "2025-05-04");
+    assert_eq!(mint["assignees"], json!(["@sam"]));
+    assert_eq!(mint["tags"], json!(["garden"]));
+    assert_eq!(
+        mint["body"],
+        "Use a pot.\n\nGitHub #7: https://github.com/example/garden/issues/7"
+    );
+    assert_eq!(repo.json(&["show", "2"])["status"], "done");
+    assert_eq!(repo.json(&args)["skipped"].as_array().unwrap().len(), 2);
+    assert_eq!(fs::read_to_string(file).unwrap(), source);
+}
+
+#[test]
+fn import_backlog_maps_only_dependencies_in_the_same_batch() {
+    let repo = Repo::empty();
+    repo.text(&["init", "--prefix", "AB"]);
+    repo.text(&["user", "add", "@sam", "--kind", "agent"]);
+    repo.text(&["new", "--title", "Earlier"]);
+    let dir = repo.0.join("backlog/tasks");
+    fs::create_dir_all(&dir).unwrap();
+    let first = include_str!("fixtures/backlog/tasks/task-1.md");
+    let second = include_str!("fixtures/backlog/tasks/task-2.md");
+    fs::write(dir.join("task-1.md"), first).unwrap();
+    fs::write(dir.join("task-2.md"), second).unwrap();
+    fs::write(
+        dir.join("task-9.md"),
+        "---\nid: TASK-9\ntitle: Earlier\nstatus: To Do\n---\n",
+    )
+    .unwrap();
+    let args = ["import", "backlog", "--format", "backlog-md"];
+    let preview = repo.json(&[
+        "import",
+        "backlog/tasks",
+        "--format",
+        "backlog-md",
+        "--dry-run",
+    ]);
+    assert_eq!(preview["columns"], json!({"in-progress":1,"done":1}));
+    assert_eq!(preview["warnings"][0]["line"], 1);
+    assert_eq!(preview["skipped"][0]["line"], 3);
+    assert_eq!(fs::read_dir(repo.0.join(MAIN)).unwrap().count(), 1);
+    assert_eq!(repo.json(&args)["columns"], preview["columns"]);
+    let mint = repo.json(&["show", "2"]);
+    assert_eq!(mint["created"], "2025-05-04");
+    assert_eq!(mint["priority"], "high");
+    assert_eq!(mint["tags"], json!(["garden"]));
+    assert_eq!(mint["assignees"], json!(["@sam"]));
+    assert_eq!(
+        mint["body"],
+        "\n## Description\n\nUse a pot.\n\n\nDependencies: TASK-9"
+    );
+    let text = fs::read_to_string(repo.task("AB-2-plant-mint.md")).unwrap();
+    assert!(text.contains("\nblocked_by: [AB-3]\n"), "{text}");
+    assert_eq!(repo.json(&args)["skipped"].as_array().unwrap().len(), 3);
+    repo.text(&[
+        "board",
+        "add",
+        "garden",
+        "--folder",
+        "garden",
+        "--import",
+        "backlog",
+        "--format",
+        "backlog-md",
+    ]);
+    let text = fs::read_to_string(repo.0.join("garden/AB-4-plant-mint.md")).unwrap();
+    assert!(text.contains("\nblocked_by: [AB-5, AB-6]\n"), "{text}");
+    assert_eq!(fs::read_to_string(dir.join("task-1.md")).unwrap(), first);
+    assert_eq!(fs::read_to_string(dir.join("task-2.md")).unwrap(), second);
+}
+
+#[test]
+fn backlog_keeps_failed_dependencies_in_the_body() {
+    let repo = Repo::empty();
+    repo.text(&["init"]);
+    let dir = repo.0.join("tasks");
+    fs::create_dir(&dir).unwrap();
+    fs::write(
+        dir.join("task-1.md"),
+        include_str!("fixtures/backlog/tasks/task-1.md"),
+    )
+    .unwrap();
+    fs::write(
+        dir.join("task-2.md"),
+        include_str!("fixtures/backlog/tasks/task-2.md"),
+    )
+    .unwrap();
+    fs::write(repo.task("TL-2-find-seeds.tasklode-tmp"), "occupied").unwrap();
+    let out = repo.run(&["import", "tasks", "--format", "backlog-md", "--json"]);
+    assert_eq!(out.status.code(), Some(1));
+    let text = fs::read_to_string(repo.task("TL-1-plant-mint.md")).unwrap();
+    assert!(text.ends_with("Dependencies: TASK-2, TASK-9"));
+    assert!(!text.contains("blocked_by:"));
+}

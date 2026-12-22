@@ -161,11 +161,11 @@ pub enum Command {
         #[arg(long)]
         status: Option<String>,
     },
-    /// Create tasks from a checklist, CSV, YAML or todo.txt file
+    /// Create tasks from a local file or Backlog.md directory
     Import {
         file: PathBuf,
-        /// Source format: gfm, csv, yaml or todotxt
-        #[arg(long, value_parser = ["gfm", "csv", "yaml", "todotxt"])]
+        /// Source format
+        #[arg(long, value_parser = tasklode_core::ImportFormat::ALL.map(|(name, _)| name))]
         format: String,
         /// Preview the import without writing tasks
         #[arg(long)]
@@ -382,7 +382,7 @@ pub enum BoardCommand {
         folder: PathBuf,
         #[arg(long, requires = "format")]
         import: Option<PathBuf>,
-        #[arg(long, requires = "import", value_parser = ["gfm", "csv", "yaml", "todotxt"])]
+        #[arg(long, requires = "import", value_parser = tasklode_core::ImportFormat::ALL.map(|(name, _)| name))]
         format: Option<String>,
         #[command(flatten)]
         preview: BoardPreview,

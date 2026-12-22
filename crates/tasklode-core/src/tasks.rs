@@ -184,7 +184,7 @@ impl Config {
         let def = self.board(board)?;
         let _lock = lock_task_ids(root)?;
         let id = format!("{}-{}", self.id_prefix, self.next_number(root)?);
-        let (title, text) = self.render_task(root, self.effective(def), task, &id, true)?;
+        let (title, text) = self.render_task(root, self.effective(def), task, &id, None)?;
         self.write_new_task(root, def, id, title, &text)
     }
 
@@ -192,24 +192,25 @@ impl Config {
         &self,
         root: &Path,
         options: &BoardOptions,
-        task: &'a NewTask,
+        row: &'a crate::import::Row,
         id: &str,
     ) -> Result<(&'a str, String), WriteError> {
-        self.render_task(root, options, task, id, false)
+        self.render_task(root, options, &row.task, id, Some(row))
     }
 
     pub(crate) fn create_imported_task(
         &self,
         root: &Path,
         board: &str,
-        task: &NewTask,
+        row: &crate::import::Row,
         highest: &mut u64,
-    ) -> Result<Created, WriteError> {
+    ) -> Result<(Created, String), WriteError> {
         let board = self.board(board)?;
         *highest = next_after(*highest)?;
         let id = format!("{}-{highest}", self.id_prefix);
-        let (title, text) = self.render_imported_task(root, self.effective(board), task, &id)?;
-        self.write_new_task(root, board, id, title, &text)
+        let (title, text) = self.render_imported_task(root, self.effective(board), row, &id)?;
+        let created = self.write_new_task(root, board, id, title, &text)?;
+        Ok((created, text))
     }
 
     fn render_task<'a>(
@@ -218,7 +219,7 @@ impl Config {
         options: &BoardOptions,
         task: &'a NewTask,
         id: &str,
-        limit_body: bool,
+        import: Option<&crate::import::Row>,
     ) -> Result<(&'a str, String), WriteError> {
         let title = valid_title(&task.title)?;
         options.validate_status(&task.status)?;
@@ -235,7 +236,7 @@ impl Config {
             .as_deref()
             .map(str::trim)
             .filter(|d| !d.is_empty());
-        if limit_body
+        if import.is_none()
             && task
                 .body
                 .as_deref()
@@ -274,7 +275,16 @@ impl Config {
         if let Some(d) = &task.due {
             text += &format!("{}: {d}\n", self.fields.due);
         }
-        text += &format!("{}: {}\n", self.fields.created, today());
+        if let Some(row) = import
+            && !row.blocked_by.is_empty()
+        {
+            let ids: Vec<_> = row.blocked_by.iter().map(String::as_str).collect();
+            text += &format!("blocked_by: {}\n", render_list(&ids, None));
+        }
+        let created = import
+            .and_then(|row| row.created.clone())
+            .unwrap_or_else(today);
+        text += &format!("{}: {created}\n", self.fields.created);
         if let Some(actor) = &self.actor {
             text += &format!("updated: {}\nupdated_by: {}\n", quote(&now()), quote(actor));
         }
@@ -283,6 +293,14 @@ impl Config {
             text.push_str(body);
         } else if let Some(d) = description {
             text += &format!("\n## Description\n\n{d}\n");
+        }
+        if let Some(row) = import
+            && !row.dependencies.is_empty()
+        {
+            if task.body.as_ref().is_some_and(|body| !body.is_empty()) {
+                text.push_str("\n\n");
+            }
+            text += &format!("Dependencies: {}", row.dependencies.join(", "));
         }
         // The file must read back as a valid card before it is written.
         self.card(String::new(), &text)

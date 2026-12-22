@@ -1322,6 +1322,41 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn board_import_checks_backlog_snapshot_and_leaves_sources_unchanged() {
+        let root = std::env::temp_dir().join(format!("tasklode-backlog-{}", std::process::id()));
+        std::fs::create_dir_all(root.join("backlog/tasks")).unwrap();
+        Config::init(&root, "main", "TL").unwrap().unwrap();
+        let file = root.join("backlog/tasks/task-1.md");
+        let text = "---\nid: TASK-1\ntitle: Water mint\nstatus: To Do\n---\n";
+        std::fs::write(&file, text).unwrap();
+        let mut input = serde_json::json!({
+            "path": "backlog", "format": "backlog-md", "mark_migrated": true,
+            "version": Config::board_settings(&root).unwrap().version,
+        });
+        let app = router(root.clone(), 4280, false);
+        let send = |input: &serde_json::Value| {
+            app.clone().oneshot(write(
+                Method::POST,
+                "/api/settings/board-import",
+                &input.to_string(),
+            ))
+        };
+        let response = send(&input).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let preview: serde_json::Value =
+            serde_json::from_slice(&to_bytes(response.into_body(), usize::MAX).await.unwrap())
+                .unwrap();
+        assert_eq!(preview["columns"]["todo"], 1);
+        input["source_version"] = preview["source_version"].clone();
+        std::fs::write(&file, format!("{text}Changed")).unwrap();
+        assert_eq!(send(&input).await.unwrap().status(), StatusCode::CONFLICT);
+        std::fs::write(&file, text).unwrap();
+        assert_eq!(send(&input).await.unwrap().status(), StatusCode::CREATED);
+        assert_eq!(std::fs::read_to_string(file).unwrap(), text);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[tokio::test]
     async fn manages_board_folders_with_version_and_http_checks() {
         let root =
             std::env::temp_dir().join(format!("tasklode-board-folders-{}", std::process::id()));
