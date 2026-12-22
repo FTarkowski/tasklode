@@ -875,6 +875,17 @@ impl Config {
                         error: error.to_string(),
                     });
                 }
+                if let Some(since) = card.status_since.as_deref().filter(|since| {
+                    !since.get(..10).is_some_and(crate::tasks::is_date) || since.len() < 11
+                }) {
+                    checks.push(LinkProblem {
+                        path: card.path.clone(),
+                        error: format!(
+                            "status_since {since:?} is not a valid date and time; auto-archive skips this task"
+                        ),
+                        warning: true,
+                    });
+                }
                 if let Some(area) = card
                     .area
                     .as_ref()

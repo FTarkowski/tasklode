@@ -10,7 +10,7 @@ use serde::Serialize;
 
 use crate::WriteError;
 use crate::board::Config;
-use crate::tasks::today;
+use crate::tasks::{is_date, today};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct AutoArchived {
@@ -67,7 +67,7 @@ impl Config {
                 if today < start + i64::from(days) {
                     continue;
                 }
-                match writer.change_archive_state(root, &card) {
+                match writer.change_archive_state(root, &card, true) {
                     Ok(_) => archived.push(AutoArchived {
                         board: def.id.clone(),
                         id: card.id,
@@ -85,6 +85,9 @@ impl Config {
 
 /// Days since 1970-01-01 for `YYYY-MM-DD` (Howard Hinnant's algorithm).
 pub(crate) fn day_number(date: &str) -> Option<i64> {
+    if !is_date(date) {
+        return None;
+    }
     let mut parts = date.splitn(3, '-');
     let y: i64 = parts.next()?.parse().ok()?;
     let m: i64 = parts.next()?.parse().ok()?;
@@ -238,6 +241,77 @@ mod tests {
                 .len(),
             1
         );
+    }
+
+    #[test]
+    fn a_copy_counts_from_its_own_creation() {
+        let dir = repo(CONFIG);
+        task(
+            &dir,
+            "TL-1",
+            "done",
+            "status_since: \"2020-01-01T10:00:00Z\"\n",
+        );
+        let config = Config::load(&dir.0).unwrap();
+        let copy = config.copy_task(&dir.0, "main", "TL-1", "done").unwrap();
+        let today = day_number(&today()).unwrap();
+        let config = Config::load(&dir.0).unwrap();
+        let archived = config.auto_archive_on(&dir.0, today).unwrap();
+        // The old original goes, the fresh copy stays.
+        assert_eq!(
+            archived.iter().map(|a| a.id.as_str()).collect::<Vec<_>>(),
+            ["TL-1"]
+        );
+        let text = fs::read_to_string(dir.0.join(&copy.path)).unwrap();
+        assert!(!text.contains("archived"), "{text}");
+    }
+
+    #[test]
+    fn invalid_dates_and_changed_files_are_not_archived() {
+        let dir = repo(CONFIG);
+        task(
+            &dir,
+            "TL-1",
+            "done",
+            "status_since: \"2026-02-31T10:00:00Z\"\n",
+        );
+        let config = Config::load(&dir.0).unwrap();
+        assert!(
+            config
+                .auto_archive_on(&dir.0, day_number("2030-01-01").unwrap())
+                .unwrap()
+                .is_empty()
+        );
+        let (_, _, warnings) = config.validate_tasks(&dir.0);
+        assert!(
+            warnings.iter().any(|w| w.error.contains("status_since")),
+            "{warnings:?}"
+        );
+
+        // A file changed after the scan is left for the next check.
+        task(
+            &dir,
+            "TL-2",
+            "done",
+            "status_since: \"2020-01-01T10:00:00Z\"\n",
+        );
+        let card = config
+            .load_board(&dir.0, "main")
+            .unwrap()
+            .cards
+            .into_iter()
+            .find(|c| c.id == "TL-2")
+            .unwrap();
+        task(
+            &dir,
+            "TL-2",
+            "done",
+            "status_since: \"2029-12-31T10:00:00Z\"\n",
+        );
+        assert!(matches!(
+            config.change_archive_state(&dir.0, &card, true),
+            Err(WriteError::Conflict(_))
+        ));
     }
 
     #[test]

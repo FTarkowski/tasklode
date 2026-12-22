@@ -739,8 +739,10 @@ fn copies_tasks_with_unique_titles_and_preserves_markdown_bytes() {
         } else {
             title.into()
         };
+        // A copy records when it entered its column.
+        assert!(text.contains("\r\nstatus_since: \""), "{text}");
         assert_eq!(
-            text,
+            without_status_since(&text.replace("\r\n", "\n")).replace('\n', "\r\n"),
             format!(
                 "\u{feff}---\r\ntype: task\r\nid: {}\r\ntitle: {}\r\ncustom: [one, two] # keep\r\ntask_status: {status}\r\ntags: [demo]\r\ncreated: {}\r\n---\r\n{body}",
                 copy.id, yaml_title, details.created

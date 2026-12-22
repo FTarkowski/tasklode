@@ -310,6 +310,8 @@ impl Config {
             (self.fields.title.as_str(), quote(&title)),
             (self.fields.status.as_str(), quote(status)),
             (self.fields.created.as_str(), quote(&today())),
+            // A copy starts its own stay in the column, so auto-archive does not use the original's.
+            ("status_since", quote(&now())),
         ] {
             apply(&mut file, Edit::Set { key, value: &value })?;
         }
@@ -806,19 +808,20 @@ impl Config {
 
     pub fn archive_task(&self, root: &Path, board: &str, id: &str) -> Result<(), WriteError> {
         let card = self.find_task(root, board, id, false)?;
-        self.change_archive_state(root, &card).map(|_| ())
+        self.change_archive_state(root, &card, false).map(|_| ())
     }
 
     /// Restore a card to its existing column and return its status.
     pub fn restore_task(&self, root: &Path, board: &str, id: &str) -> Result<String, WriteError> {
         let card = self.find_task(root, board, id, true)?;
-        self.change_archive_state(root, &card)
+        self.change_archive_state(root, &card, false)
     }
 
     pub(crate) fn change_archive_state(
         &self,
         root: &Path,
         card: &Card,
+        exact: bool,
     ) -> Result<String, WriteError> {
         let conflict = || WriteError::Conflict(root.join(&card.path));
         let text = read_task_file(root, card).map_err(|e| match e {
@@ -832,6 +835,8 @@ impl Config {
         if current.id != card.id
             || current.status != card.status
             || current.archived != card.archived
+            // Automatic changes act only on the file they decided about.
+            || (exact && current.version != card.version)
         {
             return Err(conflict());
         }
@@ -888,7 +893,7 @@ impl Config {
             .filter(|c| c.status == status)
             .collect();
         for card in &cards {
-            self.change_archive_state(root, card)?;
+            self.change_archive_state(root, card, false)?;
         }
         Ok(cards.len())
     }
@@ -1286,7 +1291,7 @@ mod rank {
     }
 }
 
-fn is_date(s: &str) -> bool {
+pub(crate) fn is_date(s: &str) -> bool {
     let b = s.as_bytes();
     let valid_format = b.len() == 10
         && b[4] == b'-'

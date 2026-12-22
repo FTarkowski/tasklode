@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Fixed
+
+- Keep copied tasks out of auto-archive until their own time in the column passes, skip tasks with an invalid `status_since` and report it in `validate`, and leave a task for the next check when its file changed after the scan.
+
 ## [0.0.14] — Auto-archive, Elevated style, per-board settings
 
 ### Added
