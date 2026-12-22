@@ -457,11 +457,13 @@ export default function App({ repositories: initialRepositories, repository }: {
   const boardRef = useRef<HTMLDivElement>(null)
   const [fittedWidth, setFittedWidth] = useState(defaultBoardColumnWidth)
   const boardHidden = revealed ? hidden.filter((status) => status !== revealedStatus) : hidden
-  const visibleColumns = board?.columns.filter((column) => !boardHidden.includes(column.id)) ?? []
+  // Size columns for the board on screen, which stays the previous one while the next loads.
+  const shownBoard = visible?.board
+  const visibleColumns = shownBoard?.columns.filter((column) => !boardHidden.includes(column.id)) ?? []
   const visibleColumnCount = visibleColumns.length
-  const fitColumns = board !== undefined && prefs.board_fit_columns?.[board.id] === true
-  const boardWidths = board && prefs.board_column_widths?.[board.id]
-  const firstColumn = visibleColumns[0] ?? board?.columns[0]
+  const fitColumns = shownBoard !== undefined && prefs.board_fit_columns?.[shownBoard.id] === true
+  const boardWidths = shownBoard && prefs.board_column_widths?.[shownBoard.id]
+  const firstColumn = visibleColumns[0] ?? shownBoard?.columns[0]
   const firstColumnWidth = firstColumn && boardWidths && Object.hasOwn(boardWidths, firstColumn.id)
     ? boardWidths[firstColumn.id] : defaultBoardColumnWidth
 
@@ -483,7 +485,7 @@ export default function App({ repositories: initialRepositories, repository }: {
     const observer = new ResizeObserver(() => measure(container))
     observer.observe(container)
     return () => observer.disconnect()
-  }, [boardContentKey, fitColumns, view, visibleColumnCount])
+  }, [visible?.key, fitColumns, view, visibleColumnCount])
 
   function changeBoardWidths(width: number) {
     if (!board) return
