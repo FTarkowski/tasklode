@@ -9,6 +9,8 @@ All notable changes to this project are documented here. The format follows [Kee
 - Prevent concurrent task creation, copying and imports in the same working copy from assigning the same task ID.
 - Refuse column edits that would drop unknown keys from a status in `config.yml`, naming the key instead.
 - Keep copied tasks out of auto-archive until their own time in the column passes, skip tasks with an invalid `status_since` and report it in `validate`, and leave a task for the next check when its file changed after the scan.
+- Refuse to read or write repository metadata through symbolic links, including a linked `.tasklode/` directory.
+- Keep symbolic links to tasks intact when adding notes, archiving, restoring or moving cards. Changes go to the target file inside the repository.
 
 ## [0.0.14] — Auto-archive, Elevated style, per-board settings
 

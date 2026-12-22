@@ -5,7 +5,8 @@ use crate::{
     board::{BoardOptions, valid_color},
     board_settings::replace_scoped_setting,
     settings::{
-        edit_board_option, parse_settings, quote, read_settings, settings_error, write_changes,
+        edit_board_option, parse_settings, quote, read_config, read_settings, settings_error,
+        write_changes,
     },
     users::referencing_tasks,
 };
@@ -117,8 +118,7 @@ fn change(
     animate: Option<Option<bool>>,
     clear: bool,
 ) -> Result<(), WriteError> {
-    let path = root.join(".tasklode/config.yml");
-    let text = read_settings(&path)?;
+    let (path, text) = read_config(root)?;
     let config = parse_settings(root, &path, &text)?;
     let scope = config.setting_scope(board, "priorities")?;
     let mut options = config.options_for_scope(scope).clone();

@@ -2,7 +2,6 @@
 
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
-    fs,
     path::{Path, PathBuf},
 };
 
@@ -12,8 +11,8 @@ use crate::{
     Card, Config, TaskFile, WriteError,
     board::duplicate_ids,
     fingerprint::version,
-    settings::{settings_error, write_changes},
-    tasks::{apply_list, duplicate_task_error, now, stamp_update},
+    settings::write_changes,
+    tasks::{apply_list, duplicate_task_error, now, read_task_file, stamp_update},
 };
 
 #[derive(Debug, Clone, Copy, Deserialize)]
@@ -411,19 +410,7 @@ impl Config {
         links: &[String],
         stamp: &str,
     ) -> Result<(PathBuf, String, String), WriteError> {
-        let path = root.join(&card.path);
-        let root = root
-            .canonicalize()
-            .map_err(|error| settings_error(root, &error))?;
-        let path = path
-            .canonicalize()
-            .map_err(|error| settings_error(&path, &error))?;
-        if !path.starts_with(root) {
-            return Err(WriteError::Invalid(
-                "task file resolves outside the repository".into(),
-            ));
-        }
-        let old = fs::read_to_string(&path).map_err(|error| settings_error(&path, &error))?;
+        let (path, old) = read_task_file(root, card)?;
         if version(old.as_bytes()) != card.version {
             return Err(WriteError::Conflict(path));
         }

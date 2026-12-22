@@ -10,11 +10,9 @@ use crate::edit::{self, Edit, block_list_entries, read_mapping, yaml_key};
 use crate::fingerprint::version;
 use crate::init::resolve_new_board_folder;
 use crate::settings::{
-    WriteError, parse_settings, quote, read_settings, replace_setting, settings_error,
-    write_changes, write_if_unchanged,
+    WriteError, parse_settings, quote, read_config, replace_setting, settings_error, write_changes,
+    write_if_unchanged,
 };
-
-const CONFIG: &str = ".tasklode/config.yml";
 
 #[derive(Serialize)]
 pub struct BoardSettings {
@@ -115,10 +113,7 @@ impl Config {
         board: Option<&str>,
         queue: &AgentQueue,
     ) -> Result<(), WriteError> {
-        resolve_board_path(root, "settings", Path::new(".tasklode"))
-            .map_err(WriteError::Invalid)?;
-        let path = root.join(CONFIG);
-        let text = read_settings(&path)?;
+        let (path, text) = read_config(root)?;
         if version(text.as_bytes()) != expected {
             return Err(WriteError::Conflict(path));
         }
@@ -199,10 +194,7 @@ impl Config {
                 )));
             }
         };
-        resolve_board_path(root, "settings", Path::new(".tasklode"))
-            .map_err(WriteError::Invalid)?;
-        let path = root.join(CONFIG);
-        let text = read_settings(&path)?;
+        let (path, text) = read_config(root)?;
         if version(text.as_bytes()) != expected {
             return Err(WriteError::Conflict(path));
         }
@@ -282,8 +274,7 @@ impl Config {
     }
 
     pub fn board_settings(root: &Path) -> Result<BoardSettings, WriteError> {
-        let path = root.join(CONFIG);
-        let text = read_settings(&path)?;
+        let (path, text) = read_config(root)?;
         let config = parse_settings(root, &path, &text)?;
         Ok(BoardSettings {
             version: version(text.as_bytes()),
@@ -328,10 +319,7 @@ impl Config {
             .canonicalize()
             .map_err(|error| settings_error(root, &error))?;
         let root = root.as_path();
-        resolve_board_path(root, "settings", Path::new(".tasklode"))
-            .map_err(WriteError::Invalid)?;
-        let path = root.join(CONFIG);
-        let text = read_settings(&path)?;
+        let (path, text) = read_config(root)?;
         if version(text.as_bytes()) != expected {
             return Err(WriteError::Conflict(path));
         }

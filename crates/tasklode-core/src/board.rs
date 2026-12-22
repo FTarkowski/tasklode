@@ -9,6 +9,7 @@ use saphyr::{LoadableYamlNode, Scalar, Yaml};
 use serde::Serialize;
 
 use crate::links::{LinkGraph, LinkProblem, LinkTask};
+use crate::settings::{CONFIG, USERS, checked_path};
 use crate::{ParseError, TaskFile, edit::key_colon, fingerprint::version};
 
 /// The parts of `.tasklode/config.yml` the board needs.
@@ -494,12 +495,12 @@ impl Config {
     }
 
     pub fn load_with_diagnostic(root: &Path) -> Result<Self, Invalid> {
-        let path = root.join(".tasklode/config.yml");
-        fs::read_to_string(&path)
+        checked_path(root, Path::new(CONFIG))
             .map_err(|e| e.to_string())
+            .and_then(|path| fs::read_to_string(path).map_err(|e| e.to_string()))
             .and_then(|text| Self::parse(root, &text))
             .map_err(|error| Invalid {
-                path: path.display().to_string(),
+                path: root.join(CONFIG).display().to_string(),
                 error,
             })
     }
@@ -628,12 +629,8 @@ impl Config {
                     let kind = entry.file_type().ok()?;
                     (kind.is_file()
                         || (kind.is_symlink()
-                            && path.is_file()
-                            && path
-                                .canonicalize()
-                                .ok()
-                                .zip(root.canonicalize().ok())
-                                .is_some_and(|(file, root)| file.starts_with(root))))
+                            && crate::tasks::task_target(root, &path)
+                                .is_ok_and(|file| file.is_file())))
                     .then_some(path)
                 }
                 Err(e) => {
@@ -963,9 +960,8 @@ impl Config {
         if path.extension().is_none_or(|ext| ext != "md") {
             return None;
         }
-        let root = root.canonicalize().ok()?;
-        let file = root.join(path).canonicalize().ok()?;
-        if !file.starts_with(root) || !file.is_file() {
+        let file = crate::tasks::task_target(root, &root.join(path)).ok()?;
+        if !file.is_file() {
             return None;
         }
         let text = fs::read_to_string(file).ok()?;
@@ -1196,29 +1192,27 @@ pub fn validate_actor(root: &Path, id: &str) -> Result<(), crate::WriteError> {
 
 /// `.tasklode/users.yml`; a missing file means no users.
 pub fn load_users(root: &Path) -> (Vec<User>, Option<Invalid>) {
-    let rel = ".tasklode/users.yml";
-    let text = match fs::read_to_string(root.join(rel)) {
-        Ok(text) => text,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return (Vec::new(), None),
-        Err(e) => {
-            return (
-                Vec::new(),
-                Some(Invalid {
-                    path: rel.into(),
-                    error: e.to_string(),
-                }),
-            );
-        }
-    };
-    match parse_users(&text) {
-        Ok(users) => (users, None),
+    match read_users_file(root) {
+        Ok((_, users)) => (users, None),
         Err(error) => (
             Vec::new(),
             Some(Invalid {
-                path: rel.into(),
+                path: USERS.into(),
                 error,
             }),
         ),
+    }
+}
+
+pub(crate) fn read_users_file(root: &Path) -> Result<(Option<String>, Vec<User>), String> {
+    let path = checked_path(root, Path::new(USERS)).map_err(|error| error.to_string())?;
+    match fs::read_to_string(path) {
+        Ok(text) => {
+            let users = parse_users(&text)?;
+            Ok((Some(text), users))
+        }
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok((None, Vec::new())),
+        Err(error) => Err(error.to_string()),
     }
 }
 
@@ -1520,6 +1514,60 @@ mod tests {
             assert_eq!(
                 board.resolved_path,
                 repo.0.join("docs/todo").canonicalize().unwrap()
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn metadata_symlinks_cannot_redirect_reads_or_writes() {
+        use std::os::unix::fs::symlink;
+
+        for link_directory in [true, false] {
+            let repo = crate::tempdir::Dir::new();
+            let outside = crate::tempdir::Dir::new();
+            let metadata = repo.0.join(".tasklode");
+            let users = "users: [{id: '@river', kind: human}]\n";
+            fs::write(outside.0.join("config.yml"), CONFIG).unwrap();
+            fs::write(outside.0.join("users.yml"), users).unwrap();
+            let empty = crate::board_fingerprint(&repo.0);
+            if link_directory {
+                symlink(&outside.0, &metadata).unwrap();
+            } else {
+                fs::create_dir(&metadata).unwrap();
+                for file in ["config.yml", "users.yml"] {
+                    symlink(outside.0.join(file), metadata.join(file)).unwrap();
+                }
+            }
+
+            let error = Config::load(&repo.0).unwrap_err();
+            assert!(error.contains("symbolic link"), "{error}");
+            assert!(Config::board_settings(&repo.0).is_err());
+            assert!(Config::set_project_name(&repo.0, "Garden").is_err());
+            assert!(Config::set_id_prefix(&repo.0, "NEW").is_err());
+            assert!(load_users(&repo.0).1.is_some());
+            let patch = crate::UserPatch {
+                name: Some(Some("River".into())),
+                ..Default::default()
+            };
+            assert!(crate::update_user(&repo.0, "@river", &patch).is_err());
+            if link_directory {
+                assert!(crate::Preferences::load(&repo.0, "@river").is_err());
+                assert!(crate::tasks::lock_task_ids(&repo.0).is_err());
+                assert!(metadata.is_symlink());
+            } else {
+                assert!(metadata.join("config.yml").is_symlink());
+                assert!(metadata.join("users.yml").is_symlink());
+            }
+            assert_eq!(crate::board_fingerprint(&repo.0), empty);
+            assert_eq!(fs::read_dir(&outside.0).unwrap().count(), 2);
+            assert_eq!(
+                fs::read_to_string(outside.0.join("config.yml")).unwrap(),
+                CONFIG
+            );
+            assert_eq!(
+                fs::read_to_string(outside.0.join("users.yml")).unwrap(),
+                users
             );
         }
     }

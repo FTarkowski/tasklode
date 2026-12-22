@@ -2,8 +2,8 @@
 
 use std::collections::HashSet;
 use std::fs;
-use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::io::{ErrorKind, Write};
+use std::path::{Component, Path, PathBuf};
 
 use serde::Deserialize;
 
@@ -102,6 +102,9 @@ impl std::fmt::Display for WriteError {
 
 impl std::error::Error for WriteError {}
 
+pub(crate) const CONFIG: &str = ".tasklode/config.yml";
+pub(crate) const USERS: &str = ".tasklode/users.yml";
+
 const NAME_MAX: usize = 60;
 const DESCRIPTION_MAX: usize = 500;
 
@@ -118,8 +121,7 @@ impl Config {
                     .into(),
             ));
         }
-        let path = root.join(".tasklode/config.yml");
-        let text = read_settings(&path)?;
+        let (path, text) = read_config(root)?;
         let value = (!trimmed.is_empty()).then(|| quote(trimmed));
         let new = replace_scoped_setting(&path, &text, None, "name", value.as_deref())?;
         parse_settings(root, &path, &new)?;
@@ -179,8 +181,7 @@ impl Config {
         replacement: Option<&str>,
     ) -> Result<Vec<String>, WriteError> {
         let replacement = replacement.map(valid_area_name).transpose()?;
-        let path = root.join(".tasklode/config.yml");
-        let text = read_settings(&path)?;
+        let (path, text) = read_config(root)?;
         let config = parse_settings(root, &path, &text)?;
         let scope = config.setting_scope(board, "areas")?;
         let mut areas = config.options_for_scope(scope).areas.clone();
@@ -217,8 +218,7 @@ impl Config {
                 .into_iter()
                 .filter(|card| card.area.as_deref() == Some(name))
             {
-                let task_path = fs::canonicalize(root.join(&card.path))
-                    .map_err(|error| settings_error(&root.join(&card.path), &error))?;
+                let task_path = crate::tasks::task_target(root, &root.join(&card.path))?;
                 if !seen.insert(task_path.clone()) {
                     continue;
                 }
@@ -410,8 +410,7 @@ pub(crate) fn edit_board_option<T>(
     key: &str,
     change: impl FnOnce(&Config, Option<usize>) -> Result<(String, T), WriteError>,
 ) -> Result<T, WriteError> {
-    let path = root.join(".tasklode/config.yml");
-    let text = read_settings(&path)?;
+    let (path, text) = read_config(root)?;
     let config = parse_settings(root, &path, &text)?;
     let scope = config.setting_scope(board, key)?;
     let (value, result) = change(&config, scope)?;
@@ -426,8 +425,7 @@ pub(crate) fn edit_config<T>(
     key: &str,
     change: impl FnOnce(Config) -> Result<(String, T), WriteError>,
 ) -> Result<T, WriteError> {
-    let path = root.join(".tasklode/config.yml");
-    let text = read_settings(&path)?;
+    let (path, text) = read_config(root)?;
     let (value, result) = change(parse_settings(root, &path, &text)?)?;
     let new = replace_setting(&path, &text, key, &value)?;
     write_if_unchanged(&path, &text, &new)?;
@@ -436,6 +434,48 @@ pub(crate) fn edit_config<T>(
 
 pub(crate) fn settings_error(path: &Path, error: &dyn std::fmt::Display) -> WriteError {
     WriteError::File(format!("{}: {error}", path.display()))
+}
+
+pub(crate) fn safe_relative(path: &Path) -> bool {
+    !path.as_os_str().is_empty()
+        && path
+            .components()
+            .all(|part| matches!(part, Component::Normal(_)))
+}
+
+/// Check every component before accessing metadata or setup files, including new files.
+pub(crate) fn checked_path(root: &Path, relative: &Path) -> Result<PathBuf, WriteError> {
+    if !safe_relative(relative) {
+        return Err(WriteError::Invalid(format!(
+            "invalid repository path: {}",
+            relative.display()
+        )));
+    }
+    let mut path = root.to_path_buf();
+    for part in relative.components() {
+        path.push(part);
+        match fs::symlink_metadata(&path) {
+            Ok(meta) if meta.is_symlink() => {
+                return Err(WriteError::Refused(format!(
+                    "symbolic link at {} is not allowed",
+                    path.display()
+                )));
+            }
+            Ok(meta) if !(meta.is_dir() || meta.is_file()) => {
+                return Err(WriteError::Conflict(path));
+            }
+            Ok(_) => {}
+            Err(error) if error.kind() == ErrorKind::NotFound => {}
+            Err(error) => return Err(settings_error(&path, &error)),
+        }
+    }
+    Ok(path)
+}
+
+pub(crate) fn read_config(root: &Path) -> Result<(PathBuf, String), WriteError> {
+    let path = checked_path(root, Path::new(CONFIG))?;
+    let text = read_settings(&path)?;
+    Ok((path, text))
 }
 
 pub(crate) fn read_settings(path: &Path) -> Result<String, WriteError> {

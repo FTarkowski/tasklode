@@ -143,9 +143,7 @@ pub(crate) fn lock_task_ids(root: &Path) -> Result<fs::File, WriteError> {
     let path = if git.symlink_metadata().is_ok_and(|meta| meta.is_dir()) {
         git.join("tasklode-task-ids.lock")
     } else {
-        crate::board::resolve_board_path(root, "task IDs", Path::new(".tasklode"))
-            .map_err(WriteError::Invalid)?;
-        root.join(ID_LOCK)
+        crate::settings::checked_path(root, Path::new(ID_LOCK))?
     };
     if path.symlink_metadata().is_ok_and(|meta| !meta.is_file()) {
         return Err(WriteError::Refused(format!(
@@ -322,7 +320,7 @@ impl Config {
         let def = self.board(board)?;
         self.effective(def).validate_status(status)?;
         let _lock = lock_task_ids(root)?;
-        let (snapshot, text) = self.read_task(root, board, source)?;
+        let (snapshot, _, text) = self.read_task(root, board, source)?;
         let mut file = TaskFile::parse(&text).map_err(|e| WriteError::Invalid(e.to_string()))?;
         let original = self.details(snapshot.path, &file)?.card;
         if original.id != source || original.archived {
@@ -469,7 +467,7 @@ impl Config {
         board: &str,
         id: &str,
     ) -> Result<TaskDetails, WriteError> {
-        let (snapshot, text) = self.read_task(root, board, id)?;
+        let (snapshot, _, text) = self.read_task(root, board, id)?;
         let file = TaskFile::parse(&text).map_err(|e| WriteError::Invalid(e.to_string()))?;
         let details = self
             .details(snapshot.path.clone(), &file)?
@@ -626,7 +624,7 @@ impl Config {
         expected: &str,
         edit: impl FnOnce(&mut TaskFile, &Card) -> Result<(), WriteError>,
     ) -> Result<TaskDetails, WriteError> {
-        let (snapshot, text) = self.read_task(root, board, id)?;
+        let (snapshot, target, text) = self.read_task(root, board, id)?;
         let path = &snapshot.path;
         if version(text.as_bytes()) != expected {
             return Err(WriteError::Conflict(path.into()));
@@ -665,23 +663,7 @@ impl Config {
                 "a task with this title already exists in this column".into(),
             ));
         }
-        let target = root.join(path);
-        let canonical = target.canonicalize().map_err(|error| {
-            if error.kind() == std::io::ErrorKind::NotFound {
-                WriteError::Conflict(target.clone())
-            } else {
-                WriteError::File(format!("{}: {error}", target.display()))
-            }
-        })?;
-        let canonical_root = root
-            .canonicalize()
-            .map_err(|error| WriteError::File(error.to_string()))?;
-        if !canonical.starts_with(canonical_root) {
-            return Err(WriteError::Invalid(
-                "task file resolves outside the repository".into(),
-            ));
-        }
-        write_if_unchanged(&canonical, &text, &new)?;
+        write_if_unchanged(&target, &text, &new)?;
         Ok(details.with_links(snapshot))
     }
 
@@ -692,7 +674,7 @@ impl Config {
         id: &str,
         note: &NewNote,
     ) -> Result<TaskDetails, WriteError> {
-        let (snapshot, text) = self.read_task(root, board, id)?;
+        let (snapshot, target, text) = self.read_task(root, board, id)?;
         let path = &snapshot.path;
         let mut file = TaskFile::parse(&text).map_err(|e| WriteError::Invalid(e.to_string()))?;
         let card = self
@@ -749,18 +731,23 @@ impl Config {
         stamp_update(&mut file, &timestamp, self.actor.as_deref())?;
         let new = file.to_text();
         let details = self.details(path.clone(), &file)?;
-        write_if_unchanged(&root.join(path), &text, &new)?;
+        write_if_unchanged(&target, &text, &new)?;
         Ok(details.with_links(snapshot))
     }
 
     // Use the board's duplicate and archive checks before resolving an ID to a path.
-    fn read_task(&self, root: &Path, board: &str, id: &str) -> Result<(Card, String), WriteError> {
+    fn read_task(
+        &self,
+        root: &Path,
+        board: &str,
+        id: &str,
+    ) -> Result<(Card, PathBuf, String), WriteError> {
         let card = self.find_task(root, board, id, false)?;
-        let text = read_task_file(root, &card)?;
+        let (target, text) = read_task_file(root, &card)?;
         if version(text.as_bytes()) != card.version {
             return Err(WriteError::Conflict(root.join(card.path)));
         }
-        Ok((card, text))
+        Ok((card, target, text))
     }
 
     fn find_task(
@@ -870,10 +857,7 @@ impl Config {
         exact: bool,
     ) -> Result<String, WriteError> {
         let conflict = || WriteError::Conflict(root.join(&card.path));
-        let text = read_task_file(root, card).map_err(|e| match e {
-            WriteError::NotFound(_) => conflict(),
-            _ => e,
-        })?;
+        let (target, text) = read_task_file(root, card)?;
         let mut file = TaskFile::parse(&text).map_err(|_| conflict())?;
         let current = self
             .card_from_file(card.path.clone(), &file)
@@ -920,7 +904,7 @@ impl Config {
                 "changing archive state must keep the task ID and status".into(),
             ));
         }
-        write_if_unchanged(&root.join(&card.path), &text, &file.to_text())?;
+        write_if_unchanged(&target, &text, &file.to_text())?;
         Ok(updated.status)
     }
 
@@ -1024,12 +1008,8 @@ impl Config {
         fields: &[(&str, &str)],
         timestamp: Option<&str>,
     ) -> Result<(PathBuf, String, String), WriteError> {
-        let path = root.join(&card.path);
-        let conflict = || WriteError::Conflict(path.clone());
-        let text = read_task_file(root, card).map_err(|e| match e {
-            WriteError::NotFound(_) => conflict(),
-            _ => e,
-        })?;
+        let (target, text) = read_task_file(root, card)?;
+        let conflict = || WriteError::Conflict(target.clone());
         let mut file = TaskFile::parse(&text).map_err(|_| conflict())?;
         let current = self
             .card_from_file(card.path.clone(), &file)
@@ -1049,7 +1029,7 @@ impl Config {
             stamp_update(&mut file, timestamp, self.actor.as_deref())
                 .map_err(|e| WriteError::File(format!("{}: {e}", card.path)))?;
         }
-        Ok((path, text, file.to_text()))
+        Ok((target, text, file.to_text()))
     }
 
     pub(crate) fn board(&self, id: &str) -> Result<&BoardDef, WriteError> {
@@ -1211,14 +1191,34 @@ fn render_list(items: &[&str], block_indent: Option<usize>) -> String {
     format!("[{}]", quoted.join(", "))
 }
 
-fn read_task_file(root: &Path, card: &Card) -> Result<String, WriteError> {
-    fs::read_to_string(root.join(&card.path)).map_err(|e| {
-        if e.kind() == std::io::ErrorKind::NotFound {
-            WriteError::NotFound(format!("no task `{}`", card.id))
-        } else {
-            WriteError::File(format!("{}: {e}", card.path))
-        }
-    })
+// Keep the board path for display, but read and atomically replace the same file.
+pub(crate) fn task_target(root: &Path, path: &Path) -> Result<PathBuf, WriteError> {
+    let target = path
+        .canonicalize()
+        .map_err(|error| task_file_error(path, error))?;
+    let root = root
+        .canonicalize()
+        .map_err(|error| settings_error(root, &error))?;
+    if !target.starts_with(root) {
+        return Err(WriteError::Invalid(
+            "task file resolves outside the repository".into(),
+        ));
+    }
+    Ok(target)
+}
+
+fn task_file_error(path: &Path, error: std::io::Error) -> WriteError {
+    if error.kind() == std::io::ErrorKind::NotFound {
+        WriteError::Conflict(path.into())
+    } else {
+        settings_error(path, &error)
+    }
+}
+
+pub(crate) fn read_task_file(root: &Path, card: &Card) -> Result<(PathBuf, String), WriteError> {
+    let target = task_target(root, &root.join(&card.path))?;
+    let text = fs::read_to_string(&target).map_err(|error| task_file_error(&target, error))?;
+    Ok((target, text))
 }
 
 fn valid_title(title: &str) -> Result<&str, WriteError> {
@@ -1445,6 +1445,83 @@ fn civil_date(days: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn auto_archive_rechecks_the_target_after_scanning() {
+        let repo = crate::tempdir::Dir::new();
+        let outside = crate::tempdir::Dir::new();
+        Config::init(&repo.0, "board", "TL").unwrap();
+        let config = Config::load(&repo.0).unwrap();
+        let alias = repo.0.join("board/TL-1.md");
+        let target = outside.0.join("TL-1.md");
+        let text = "---\ntype: task\nid: TL-1\ntitle: Seeds\ntask_status: done\ncreated: 2026-01-01\n---\n";
+        fs::write(&alias, text).unwrap();
+        let card = config.find_task(&repo.0, "main", "TL-1", false).unwrap();
+        fs::rename(&alias, &target).unwrap();
+        std::os::unix::fs::symlink(&target, &alias).unwrap();
+
+        assert!(matches!(
+            config.change_archive_state(&repo.0, &card, true),
+            Err(WriteError::Invalid(_))
+        ));
+        assert!(alias.is_symlink());
+        assert_eq!(fs::read_to_string(target).unwrap(), text);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn task_writes_preserve_symlinks_and_update_their_targets() {
+        let repo = crate::tempdir::Dir::new();
+        let root = &repo.0;
+        Config::init(root, "board", "TL").unwrap();
+        let config = Config::load(root).unwrap();
+        for (id, status) in [("TL-1", "todo"), ("TL-2", "done")] {
+            let target = root.join(format!("{id}.md"));
+            fs::write(&target, format!(
+                "---\ntype: task\nid: {id}\ncustom: [one, two] # keep\ntitle: {id}\ntask_status: {status}\ncreated: 2026-01-01\n---\n\nOriginal body  \n"
+            )).unwrap();
+            std::os::unix::fs::symlink(target, root.join(format!("board/{id}.md"))).unwrap();
+        }
+        let read_target = |id: &str| {
+            let alias = root.join(format!("board/{id}.md"));
+            assert!(alias.is_symlink());
+            let text = fs::read_to_string(root.join(format!("{id}.md"))).unwrap();
+            assert!(text.contains("custom: [one, two] # keep\n"));
+            assert!(text.contains("\n\nOriginal body  \n"));
+            text
+        };
+        let note = NewNote {
+            version: config
+                .task_details(root, "main", "TL-1")
+                .unwrap()
+                .card
+                .version,
+            text: "Check the seeds".into(),
+            author: None,
+        };
+        let details = config.add_note(root, "main", "TL-1", &note).unwrap();
+        assert_eq!(details.card.path, "board/TL-1.md");
+        assert!(read_target("TL-1").contains("Check the seeds"));
+
+        config.archive_task(root, "main", "TL-1").unwrap();
+        assert!(read_target("TL-1").contains("\narchived: true\n"));
+        config.restore_task(root, "main", "TL-1").unwrap();
+        let restored = read_target("TL-1");
+        assert!(!restored.contains("\narchived:"));
+        assert!(restored.contains("\nstatus_since:"));
+
+        config
+            .move_card(root, "main", "TL-1", "done", CardPosition::Top)
+            .unwrap();
+        let moved = read_target("TL-1");
+        assert_eq!(
+            config.card(details.card.path, &moved).unwrap().status,
+            "done"
+        );
+        assert!(moved.contains("Check the seeds"));
+        assert!(read_target("TL-2").contains("\nrank:"));
+    }
 
     #[test]
     fn ranks_fall_between_their_neighbours() {

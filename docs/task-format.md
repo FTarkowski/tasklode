@@ -17,7 +17,9 @@
 ```
 
 - A **board** reads task files from a folder defined in `config.yml`.
+- Tasklode rejects symbolic links in metadata paths, including `.tasklode/`, `config.yml`, `users.yml` and personal preferences.
 - A board path in `config.yml` is relative to the repository root. It may point outside `.tasklode/` and must resolve inside the repository. Absolute paths and paths with a `..` component are rejected. Tasklode reads and edits the files where they are. [Decision 0011](decisions/0011-files-stay-in-place.md)
+- A task file may be a symbolic link to a file inside the repository. Tasklode edits the target and keeps the link intact. The board skips links to files outside the repository.
 - File name: `<ID>-<slug>.md`. The **ID in frontmatter is authoritative**. Editing the title leaves the file name as it is.
 
 ## 2. A task file

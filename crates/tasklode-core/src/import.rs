@@ -9,8 +9,10 @@ use saphyr::{
 };
 use serde::{Deserialize, Serialize};
 
-use crate::board::{Config, Status, load_users, resolve_board_path, scalar};
-use crate::settings::{render_string_list, valid_area_name, write_if_unchanged};
+use crate::board::{Config, Status, load_users, scalar};
+use crate::settings::{
+    CONFIG, checked_path, render_string_list, valid_area_name, write_if_unchanged,
+};
 use crate::tasks::{TITLE_MAX, lock_task_ids, validate_due};
 use crate::{Created, NewTask, TaskFile, WriteError};
 
@@ -66,14 +68,12 @@ impl Config {
         let _lock = lock_task_ids(root)?;
         let options = self.board_options(board)?;
         let mut config = self.clone();
-        let path = root.join(".tasklode/config.yml");
         if report
             .areas
             .iter()
             .any(|area| !options.areas.contains(area))
         {
-            resolve_board_path(root, "import", Path::new(".tasklode"))
-                .map_err(WriteError::Invalid)?;
+            let path = checked_path(root, Path::new(CONFIG))?;
             if !fs::symlink_metadata(&path).is_ok_and(|meta| meta.is_file()) {
                 return Err(WriteError::Conflict(path));
             }
