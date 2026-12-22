@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.0.15] — Safer writes and commits, interface polish
+
 ### Changed
 
 - Ask browsers to skip DNS prefetching for links on the local board and document network access for avatars, installation and updates.
@@ -241,7 +243,8 @@ All notable changes to this project are documented here. The format follows [Kee
 - CLI for people and agents: `list`, `show`, `new`, `move`, `edit`, `note`, `next`, `archive`, `restore`, `validate`, `user`, `priority`, `serve`; `--json`, `--fields`, `--as`.
 - Agent workflow guide and a reusable skill.
 
-[Unreleased]: https://github.com/FTarkowski/tasklode/compare/v0.0.14...HEAD
+[Unreleased]: https://github.com/FTarkowski/tasklode/compare/v0.0.15...HEAD
+[0.0.15]: https://github.com/FTarkowski/tasklode/compare/v0.0.14...v0.0.15
 [0.0.14]: https://github.com/FTarkowski/tasklode/compare/v0.0.13...v0.0.14
 [0.0.13]: https://github.com/FTarkowski/tasklode/compare/v0.0.12...v0.0.13
 [0.0.12]: https://github.com/FTarkowski/tasklode/compare/v0.0.11...v0.0.12
