@@ -16,6 +16,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Fixed
 
+- `tasklode setup --undo` no longer fails on a brief manifest lock immediately after an import.
 - `next --claim` skips tasks already assigned in progress and can claim the next available task in the same column.
 - `tasklode version --json` returns the installed version as a JSON object.
 

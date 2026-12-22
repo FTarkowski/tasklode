@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs::{self, File, OpenOptions};
 use std::io::{ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use saphyr::Yaml;
 use serde::{Deserialize, Serialize};
@@ -659,17 +660,32 @@ impl Setup {
             }
             return Err(error);
         }
+        // A concurrent fork can keep a duplicate descriptor alive past close.
+        // Setup is already committed, so fall back to close if unlocking fails.
+        let _ = file.unlock();
         Ok(())
     }
 
     pub fn undo(root: &Path, force: bool) -> Result<(), WriteError> {
-        let path = checked_path(root, &setup_manifest(root, false)?)?;
-        let mut file = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .open(&path)
-            .map_err(|error| settings_error(&path, &error))?;
-        lock(&file, &path)?;
+        let relative = setup_manifest(root, false)?;
+        let start = Instant::now();
+        let (path, mut file) = loop {
+            // Another undo may remove the manifest while we wait. Reopen the same name.
+            let path = checked_path(root, &relative)?;
+            let file = OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open(&path)
+                .map_err(|error| settings_error(&path, &error))?;
+            match lock(&file, &path) {
+                Ok(()) => break (path, file),
+                Err(WriteError::Busy(_)) if start.elapsed() < Duration::from_secs(1) => {
+                    drop(file);
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                Err(error) => return Err(error),
+            }
+        };
         let mut json = String::new();
         file.read_to_string(&mut json)
             .map_err(|error| settings_error(&path, &error))?;
@@ -901,8 +917,10 @@ impl Manifest {
 }
 
 fn lock(file: &File, path: &Path) -> Result<(), WriteError> {
-    file.try_lock()
-        .map_err(|error| settings_error(path, &error))
+    file.try_lock().map_err(|error| match error {
+        fs::TryLockError::WouldBlock => WriteError::Busy(path.to_owned()),
+        fs::TryLockError::Error(error) => settings_error(path, &error),
+    })
 }
 
 fn manifest_path_value(path: PathBuf) -> PathBuf {
@@ -940,6 +958,26 @@ fn remove_empty_folder(path: &Path) -> Result<(), WriteError> {
 mod tests {
     use super::*;
     use crate::{NewTask, tempdir::Dir};
+
+    #[test]
+    fn undo_waits_for_a_busy_manifest() {
+        let root = Dir::new();
+        Setup::plan(&root.0, Path::new("tasks"), SetupSource::Empty)
+            .unwrap()
+            .apply(&root.0)
+            .unwrap();
+        let path = root.0.join(MANIFEST);
+        let file = File::options().read(true).write(true).open(&path).unwrap();
+        file.try_lock().unwrap();
+        assert!(matches!(Setup::undo(&root.0, false), Err(WriteError::Busy(p)) if p == path));
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(50));
+            drop(file);
+        });
+        Setup::undo(&root.0, false).unwrap();
+        release.join().unwrap();
+        assert!(!path.exists());
+    }
 
     #[test]
     fn setup_colors_new_statuses() {
