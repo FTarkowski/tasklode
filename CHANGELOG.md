@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Fixed
+
+- Hovering buttons, selects and cards only tints their background, so outlines no longer pop in, and the board picker uses the same styled list as other selects.
+
 ## [0.0.16] — Faster reads, agent-friendly CLI, service restart on update
 
 ### Added

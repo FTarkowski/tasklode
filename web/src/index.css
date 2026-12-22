@@ -1891,8 +1891,13 @@ h3.card-panel-title {
 }
 
 @supports (appearance: base-select) and selector(::picker(select)) {
-  select, select::picker(select) {
+  select, .board-picker select, select::picker(select) {
     appearance: base-select;
+  }
+
+  /* The board picker draws its own chevron. */
+  .board-picker select::picker-icon {
+    display: none;
   }
 
   /* The customizable select does not center its text vertically by itself. */
@@ -2197,13 +2202,12 @@ button:enabled:focus-visible, select:focus-visible {
 }
 
 @media (hover: hover) {
+  /* Hover only tints the background: no lift and no outline popping in. */
   button:enabled:not([aria-disabled='true']):hover, select:hover, .color-options input:enabled:not(:checked) + .color-option:hover {
-    border-color: var(--muted);
     background: var(--column);
   }
 
   .columns:not([data-dragging='true']) .card:where(:hover) {
-    border-color: var(--muted);
     background: color-mix(in srgb, var(--card), var(--text) 3%);
   }
 
