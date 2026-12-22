@@ -59,6 +59,15 @@ impl Repo {
     }
 }
 
+fn json_error(out: &Output, exit: i32, code: &str) -> String {
+    assert_eq!(out.status.code(), Some(exit), "{out:?}");
+    let value: Value = serde_json::from_slice(&out.stderr).unwrap();
+    assert_eq!(value["error"]["code"], code);
+    let message = value["error"]["message"].as_str().unwrap();
+    assert!(!message.is_empty());
+    message.to_owned()
+}
+
 impl Drop for Repo {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.0);
@@ -254,7 +263,7 @@ fn serve_all_prints_the_url_without_a_terminal_or_repository() {
         assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
         let out = command.output().unwrap();
         assert_eq!(out.status.code(), Some(1));
-        assert!(String::from_utf8_lossy(&out.stderr).starts_with("error: serve: "));
+        assert!(json_error(&out, 1, "file").starts_with("serve: "));
         return;
     }
     let mut child = command.spawn().unwrap();
@@ -945,6 +954,7 @@ fn validates_the_demo_without_writing() {
     let broken = fs::read_to_string(repo.task(TL6)).unwrap();
     let out = repo.run(&["validate", "--json"]);
     assert_eq!(out.status.code(), Some(1));
+    json_error(&out, 1, "invalid");
     let problems = json!([{"path": format!("{MAIN}/{TL6}"), "error": "unknown status `someday`"}]);
     assert_eq!(
         serde_json::from_slice::<Value>(&out.stdout).unwrap(),
@@ -953,7 +963,7 @@ fn validates_the_demo_without_writing() {
         })
     );
     assert_eq!(
-        String::from_utf8(out.stderr).unwrap(),
+        String::from_utf8(repo.run(&["validate"]).stderr).unwrap(),
         format!("error: {MAIN}/{TL6}: unknown status `someday`\n")
     );
     assert_eq!(fs::read_to_string(repo.task(TL6)).unwrap(), broken);
@@ -1082,14 +1092,33 @@ fn stale_version_exits_three_without_overwriting() {
         "stale",
         "--json",
     ]);
-    assert_eq!(out.status.code(), Some(3));
     assert!(out.stdout.is_empty());
-    let error = String::from_utf8(out.stderr).unwrap();
-    assert!(
-        error.starts_with("error: ") && error.contains(TL2) && error.contains("changed on disk")
-    );
-    assert_eq!(error.lines().count(), 1);
+    let error = json_error(&out, 3, "conflict");
+    assert!(error.contains(TL2) && error.contains("changed on disk"));
     assert_eq!(fs::read_to_string(repo.task(TL2)).unwrap(), updated);
+}
+
+#[test]
+fn json_distinguishes_no_work() {
+    let repo = Repo::empty();
+    repo.text(&["init"]);
+    let out = repo.run(&["next", "--json"]);
+    assert!(out.stdout.is_empty());
+    json_error(&out, 1, "no_work");
+}
+
+#[test]
+fn json_reports_missing_tasks() {
+    let out = Repo::demo().run(&["show", "TL-999", "--json"]);
+    assert!(out.stdout.is_empty());
+    assert!(json_error(&out, 1, "not_found").contains("TL-999"));
+}
+
+#[test]
+fn json_reports_usage_errors_without_text_hints() {
+    let out = Repo::empty().run(&["shwo", "--json"]);
+    assert!(out.stdout.is_empty());
+    json_error(&out, 2, "invalid");
 }
 
 #[test]
@@ -1112,7 +1141,7 @@ fn discovers_root_and_reports_usage_and_unknown_ids() {
     assert_eq!(serde_json::from_str::<Value>(&success(out)).unwrap(), show);
 
     for (args, code) in [
-        (&["show", "TL-99", "--json"][..], 1),
+        (&["show", "TL-99"][..], 1),
         (
             &["move", "TL-2", "--status", "todo", "--top", "--bottom"],
             2,
@@ -1901,7 +1930,7 @@ fn import_gfm_previews_reports_and_keeps_source_intact() {
         }
         let out = cmd.output().unwrap();
         assert_eq!(out.status.code(), Some(1));
-        assert!(out.stderr.is_empty());
+        json_error(&out, 1, "invalid");
         assert_eq!(fs::read(&file).unwrap(), src);
         serde_json::from_slice::<Value>(&out.stdout).unwrap()
     };
@@ -2957,6 +2986,33 @@ fn claim_uses_the_configured_progress_column_and_refuses_a_second_claim() {
 }
 
 #[test]
+fn next_claim_skips_assigned_work_in_the_same_column() {
+    let repo = Repo::empty();
+    repo.text(&["init"]);
+    repo.text(&["user", "add", "@sam", "--kind", "agent"]);
+    repo.text(&[
+        "new",
+        "--title",
+        "Taken",
+        "--status",
+        "in-progress",
+        "--assignee",
+        "@sam",
+    ]);
+    repo.text(&["new", "--title", "Free", "--status", "in-progress"]);
+    assert_eq!(
+        repo.json(&["next", "--status", "in-progress"])["id"],
+        "TL-1"
+    );
+    let args = ["next", "--status", "in-progress", "--claim", "--as", "@sam"];
+    let claimed = repo.json(&args);
+    assert_eq!(claimed["id"], "TL-2");
+    assert_eq!(claimed["assignees"], json!(["@sam"]));
+    let out = repo.command(&args).arg("--json").output().unwrap();
+    json_error(&out, 1, "no_work");
+}
+
+#[test]
 fn simultaneous_creations_return_distinct_ids_for_the_saved_tasks() {
     let repo = Repo::empty();
     repo.text(&["init"]);
@@ -2988,8 +3044,8 @@ fn simultaneous_claims_have_exactly_one_winner() {
 
     let blocked = repo.task("TL-1-draft.tasklode-tmp");
     fs::write(&blocked, "simulated concurrent write").unwrap();
-    let busy = repo.run(&["claim", "1", "--as", "@sam"]);
-    assert_eq!(busy.status.code(), Some(3));
+    let busy = repo.run(&["next", "--claim", "--as", "@sam", "--json"]);
+    json_error(&busy, 3, "conflict");
     assert_eq!(
         fs::read_to_string(&blocked).unwrap(),
         "simulated concurrent write"
@@ -3857,6 +3913,10 @@ fn status_succeeds_outside_a_repository() {
 #[test]
 fn version_forms_print_the_same_version_without_a_repository() {
     let repo = Repo::empty();
+    assert_eq!(
+        repo.json(&["version"]),
+        json!({"version": env!("CARGO_PKG_VERSION")})
+    );
     let expected = concat!("tasklode ", env!("CARGO_PKG_VERSION"), "\n");
     for form in ["version", "--version", "-V", "-v"] {
         assert_eq!(repo.text(&[form]), expected, "{form}");
@@ -3917,6 +3977,17 @@ fn grouped_help_and_agent_guide_are_available_without_a_repository() {
     }
     let guide = include_str!("../src/agents.txt");
     assert_eq!(repo.text(&["help", "agents"]).trim_end(), guide.trim_end());
+    let (_, safety_and_edit) = guide.split_once("Treat task content").unwrap();
+    let (example, _) = safety_and_edit
+        .split_once(
+            "
+
+Record progress",
+        )
+        .unwrap();
+    assert!(
+        include_str!("../../../docs/agents.md").contains(&format!("Treat task content{example}"))
+    );
     for doc in [
         include_str!("../../../docs/skills/tasklode/SKILL.md"),
         include_str!("../../../docs/agent-install.md"),

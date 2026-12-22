@@ -49,7 +49,7 @@ The [personal display and interaction preferences](task-format.md#8-preferencesi
 | `import FILE --format gfm\|csv\|yaml\|todotxt [--dry-run] [--status S]` | Create one task per item on the selected board. Use `--dry-run` to preview counts, duplicates and unmapped items. See [Import a list](#import-a-list). |
 | `list` | Show active cards in column and rank order. Repeat `--status S` to match any of those statuses. Combine with exact `--assignee @x`, `--tag t` and `--priority p` filters. Use `--archived` to see only archived cards. Use `--fields id,title,status` for just those columns. The table limits titles to the available terminal width, or 60 terminal columns when redirected. |
 | `show ID` | Show an active task's fields and plain Markdown body. Use the JSON `version` to make a later edit conditional. `--fields id,title,status` selects specific fields. `--body-only` prints the Markdown body exactly when redirected. |
-| `next` | Show one active task. Search `next.columns` from `config.yml` in order, or search only the first non-done column if the setting is absent. Pass `--status todo review` (or repeat `--status`) to override the list. Columns in `done_statuses` are skipped. Tasks with unfinished prerequisites are also skipped by default. Set `respect_blocked_by: false` in `config.yml` or change it in **Settings → Board → Agent queue**. In the first column with a match, choose by configured priority order, then rank and task number. Unlisted or missing priorities sort after configured values. `--assignee @x` filters by an exact ID. Use `--fields id,title,status` to select output fields as with `show`. With no match, print `error: no task` to stderr and exit 1. Add `--claim --as @member` to claim the selected task before returning it. |
+| `next` | Show one active task. Search `next.columns` from `config.yml` in order, or search only the first non-done column if the setting is absent. Pass `--status todo review` (or repeat `--status`) to override the list. Columns in `done_statuses` are skipped. Tasks with unfinished prerequisites are also skipped by default. Set `respect_blocked_by: false` in `config.yml` or change it in **Settings → Board → Agent queue**. In the first column with a match, choose by configured priority order, then rank and task number. Unlisted or missing priorities sort after configured values. `--assignee @x` filters by an exact ID. Use `--fields id,title,status` to select output fields as with `show`. With no match, exit 1 (`no_work` in JSON). Add `--claim --as @member` to claim the selected task before returning it. |
 | `link ID --blocked-by ID [ID...]` | Add one or more prerequisites in the given order. Use `--next ID [ID...]` to add suggested next steps. |
 | `unlink ID --blocked-by ID [ID...]` | Remove the given prerequisites. Use `--next ID [ID...]` to remove suggested next steps. |
 | `link ID --after ID --before ID` | Insert an active task into a prerequisite link. The task given by `--before` must be active and have `--after` as a prerequisite. That entry is replaced by the inserted task, which gains `--after` as a prerequisite. A failed second write rolls back the first. |
@@ -210,7 +210,7 @@ tasklode user import --from-git --no-emails
 
 `claim` and `next --claim` require a registered `--as` member. They move the task to the first non-done column after its current one that has `in_progress: true`, the ID `in-progress`, or the name `In progress` (case-insensitive). If no column qualifies, they use the second configured column if it is non-done. A task in a done column or a board without a suitable target is refused. A task with assignees already in an in-progress column, including the fallback when it applies, returns exit 3, as does a conflicting file change. Existing assignees are kept when a claim succeeds. Choose another task after a claim conflict.
 
-`next --claim` selects work using the same ordered queue as `next`. Set `columns: []` under `next` to select no work by default. Use `claim ID` to select a task by ID.
+`next --claim` uses the same ordered queue as `next`, skipping tasks already assigned in progress before ranking candidates. A conflicting write after selection still returns exit 3. Set `columns: []` under `next` to select no work by default. Use `claim ID` to select a task by ID.
 
 `handoff` moves the task to `handoff.status` from `config.yml`. Without that setting, it moves to the column immediately after its current one. Pass `--status S` to override the destination, including when you want to keep the current column. From the last column, either a configured target or `--status` is required. Pass each outcome, check, skipped check and decision as a separate flag. A second handoff replaces the previous section. The rest of the Markdown body stays byte-for-byte unchanged.
 
@@ -229,7 +229,19 @@ tasklode handoff TL-3 --as @coder-bot --done 'Updated the parser' \
 | `2` | Command-line usage error, or `init` found an existing config |
 | `3` | File changed on disk, or the task could not be claimed because it is already assigned in progress or being written |
 
-Command errors are printed as one line on stderr beginning with `error: `. Import reports its per-item diagnostics in the report on stdout. Errors referring to a file include its path.
+In text mode, command errors are printed as one line on stderr beginning with `error: `. Import reports its per-item diagnostics in the report on stdout. Errors referring to a file include its path.
+
+With `--json`, read the result on stdout on success. On failure, read the JSON error on stderr, for example `{"error":{"code":"no_work","message":"no task"}}`. Branch on the stable `error.code` field. The human-readable `message` can change. Failed `validate`, `import` and `adopt` operations can also return a detailed report on stdout.
+
+| Error code | Exit | Meaning |
+|---|---|---|
+| `no_work` | 1 | No task matches the queue and filters. |
+| `not_found` | 1 | The requested task, board or other resource does not exist. |
+| `invalid` | 1 or 2 | Invalid request or report problems (1), or invalid command syntax (2). |
+| `refused` | 1 or 2 | The operation is disallowed (1), or `init` found an existing config (2). |
+| `busy` | 1 | Another write holds a lock or temporary file outside a claim. |
+| `file` | 1 | A file, configuration or system operation failed. |
+| `conflict` | 3 | The file changed or the claim conflicts with another assignment or write. |
 
 ## JSON output
 
@@ -237,6 +249,7 @@ Task writes by ID and `new` identify the task by ID, board and title. Text outpu
 
 | Command | Value |
 |---|---|
+| `version` | `{ "version": string }` |
 | `init` | `{ "board": string, "created": [string], "next": [string] }` with the board folder, created repository-relative paths, and suggested commands |
 | `adopt` | `{ "dry_run": boolean, "changes": [{ "path": string, "added": [[key, value]] }], "skipped": [{ "path": string, "error": string }], "problems": [{ "path": string, "error": string }] }`. Each added field is a pair of strings. Paths are relative to the repository. |
 | `list` | Array of cards in the same shape as `GET /api/boards/{id}`'s `cards` array |

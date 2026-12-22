@@ -608,33 +608,7 @@ impl Config {
     ) -> Result<TaskDetails, WriteError> {
         let actor = self.require_actor("claim")?;
         let options = self.board_options(board)?;
-        let current = options.column_index(&card.status)?;
-        if options.done_statuses.contains(&card.status) {
-            return Err(WriteError::Refused(format!(
-                "{} is in a done column",
-                card.id
-            )));
-        }
-        let second = options
-            .statuses
-            .get(1)
-            .filter(|column| !options.done_statuses.contains(&column.id));
-        let in_progress = |column: &&crate::Status| {
-            column.is_in_progress() && !options.done_statuses.contains(&column.id)
-        };
-        let forward = options.statuses[current + 1..].iter().find(in_progress);
-        if !card.assignees.is_empty()
-            && (options.statuses[current].is_in_progress()
-                || forward.is_none() && second.is_some_and(|column| column.id == card.status))
-        {
-            return Err(WriteError::ClaimConflict(format!(
-                "{} is already assigned in an in-progress column; choose another task",
-                card.id
-            )));
-        }
-        let status = forward
-            .or(second)
-            .ok_or_else(|| WriteError::Refused("no in-progress column is available".into()))?;
+        let status = options.claim_target(card)?;
         let mut assignees: Vec<_> = card.assignees.iter().map(String::as_str).collect();
         if !assignees.contains(&actor) {
             assignees.push(actor);
@@ -1182,6 +1156,37 @@ impl Config {
 }
 
 impl BoardOptions {
+    /// Check the snapshot before selection. The write still checks the file version.
+    pub fn claim_target(&self, card: &Card) -> Result<&crate::Status, WriteError> {
+        let current = self.column_index(&card.status)?;
+        if self.done_statuses.contains(&card.status) {
+            return Err(WriteError::Refused(format!(
+                "{} is in a done column",
+                card.id
+            )));
+        }
+        let second = self
+            .statuses
+            .get(1)
+            .filter(|column| !self.done_statuses.contains(&column.id));
+        let in_progress = |column: &&crate::Status| {
+            column.is_in_progress() && !self.done_statuses.contains(&column.id)
+        };
+        let forward = self.statuses[current + 1..].iter().find(in_progress);
+        if !card.assignees.is_empty()
+            && (self.statuses[current].is_in_progress()
+                || forward.is_none() && second.is_some_and(|column| column.id == card.status))
+        {
+            return Err(WriteError::ClaimConflict(format!(
+                "{} is already assigned in an in-progress column; choose another task",
+                card.id
+            )));
+        }
+        forward
+            .or(second)
+            .ok_or_else(|| WriteError::Refused("no in-progress column is available".into()))
+    }
+
     fn column_index(&self, status: &str) -> Result<usize, WriteError> {
         self.statuses
             .iter()

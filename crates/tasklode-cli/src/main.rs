@@ -50,14 +50,20 @@ fn main() -> ExitCode {
         Ok(cli) => cli,
         Err(e) if e.use_stderr() => {
             let message = e.to_string();
+            let json = std::env::args_os()
+                .skip(1)
+                .take_while(|arg| arg != "--")
+                .any(|arg| arg == "--json");
             report_error(
+                json,
+                "invalid",
                 message
                     .split("\n\n")
                     .next()
                     .unwrap_or(&message)
                     .trim_start_matches("error: "),
             );
-            if e.kind() == ErrorKind::InvalidSubcommand {
+            if !json && e.kind() == ErrorKind::InvalidSubcommand {
                 if let Some(ContextValue::Strings(commands)) =
                     e.get(ContextKind::SuggestedSubcommand)
                     && let Some(command) = commands.last()
@@ -70,17 +76,20 @@ fn main() -> ExitCode {
         }
         Err(e) => e.exit(),
     };
+    let json = cli.json;
     match run(cli) {
         Ok(code) => code,
         Err(e) => {
-            report_error(&e.to_string());
-            ExitCode::from(
-                if matches!(e, WriteError::Conflict(_) | WriteError::ClaimConflict(_)) {
-                    3
-                } else {
-                    1
-                },
-            )
+            let (code, exit) = match &e {
+                WriteError::NotFound(_) => ("not_found", 1),
+                WriteError::Invalid(_) => ("invalid", 1),
+                WriteError::Refused(_) => ("refused", 1),
+                WriteError::Busy(_) => ("busy", 1),
+                WriteError::File(_) => ("file", 1),
+                WriteError::Conflict(_) | WriteError::ClaimConflict(_) => ("conflict", 3),
+            };
+            report_error(json, code, &e.to_string());
+            ExitCode::from(exit)
         }
     }
 }
@@ -156,7 +165,11 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
         return Ok(ExitCode::SUCCESS);
     }
     if matches!(command, Command::Version) {
-        emit(Cli::command().render_version().trim_end())?;
+        if json {
+            emit(json!({"version": env!("CARGO_PKG_VERSION")}))?;
+        } else {
+            emit(Cli::command().render_version().trim_end())?;
+        }
         return Ok(ExitCode::SUCCESS);
     }
     if matches!(command, Command::Agents) {
@@ -627,7 +640,7 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
                     .into_iter()
                     .collect(),
             };
-            let task = board_data
+            let Some(task) = board_data
                 .cards
                 .iter()
                 .filter(|card| {
@@ -638,6 +651,14 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
                 .filter(|card| !options.agent_queue.respect_blocked_by || card.ready)
                 .filter_map(|card| {
                     let column = eligible.iter().position(|id| **id == card.status)?;
+                    if claim
+                        && matches!(
+                            options.claim_target(card),
+                            Err(WriteError::ClaimConflict(_))
+                        )
+                    {
+                        return None;
+                    }
                     let priority = options
                         .priorities
                         .iter()
@@ -647,7 +668,10 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
                 // The board already orders ties within a column by rank, then ID.
                 .min_by_key(|(key, _)| *key)
                 .map(|(_, card)| card)
-                .ok_or_else(|| WriteError::NotFound("no task".into()))?;
+            else {
+                report_error(json, "no_work", "no task");
+                return Ok(ExitCode::FAILURE);
+            };
             let task = if claim {
                 config.claim_task(&root, board, task)?
             } else {
@@ -912,10 +936,14 @@ fn read_body(body: Body) -> Result<Option<String>, WriteError> {
 
 fn init(root: &Path, board: &str, prefix: &str, json: bool) -> Result<ExitCode, WriteError> {
     let Some(created) = Config::init(root, board, prefix)? else {
-        report_error(&format!(
-            "{} already exists",
-            root.join(".tasklode/config.yml").display()
-        ));
+        report_error(
+            json,
+            "refused",
+            &format!(
+                "{} already exists",
+                root.join(".tasklode/config.yml").display()
+            ),
+        );
         return Ok(ExitCode::from(2));
     };
     let next = ["tasklode validate", "tasklode serve"];
@@ -944,15 +972,23 @@ fn validate(root: &Path, json: bool) -> Result<ExitCode, WriteError> {
         Err(problem) => (0, 0, vec![problem], Vec::new()),
     };
     let ok = problems.is_empty() && checks.iter().all(|problem| problem.warning);
-    for problem in &problems {
-        report_error(&format!("{}: {}", problem.path, problem.error));
-    }
-    for problem in &checks {
-        let message = format!("{}: {}", problem.path, problem.error);
-        if problem.warning {
-            eprintln!("warning: {}", output::single_line(&message));
-        } else {
-            report_error(&message);
+    if json && !ok {
+        report_error(
+            true,
+            "invalid",
+            "validation failed; see problems in the report",
+        );
+    } else {
+        for problem in &problems {
+            output::text_error(&format!("{}: {}", problem.path, problem.error));
+        }
+        for problem in &checks {
+            let message = format!("{}: {}", problem.path, problem.error);
+            if problem.warning {
+                eprintln!("warning: {}", output::single_line(&message));
+            } else {
+                output::text_error(&message);
+            }
         }
     }
     if json {
@@ -969,6 +1005,13 @@ fn report_import(report: ImportReport, json: bool) -> Result<ExitCode, WriteErro
     let code = u8::from(!report.problems.is_empty());
     if json {
         emit(json!(report))?;
+        if code != 0 {
+            report_error(
+                true,
+                "invalid",
+                "import failed for some items; see problems in the report",
+            );
+        }
     } else {
         let action = if report.dry_run {
             "Would create"
@@ -1015,9 +1058,6 @@ fn import_diagnostics(report: &ImportReport) -> Result<(), WriteError> {
 }
 
 fn report_adoption(report: &AdoptReport, json: bool) -> Result<ExitCode, WriteError> {
-    for problem in &report.problems {
-        report_error(&format!("{}: {}", problem.path, problem.error));
-    }
     let code = if report.conflict {
         3
     } else {
@@ -1025,7 +1065,21 @@ fn report_adoption(report: &AdoptReport, json: bool) -> Result<ExitCode, WriteEr
     };
     if json {
         emit(json!(report))?;
+        if code != 0 {
+            report_error(
+                true,
+                if report.conflict {
+                    "conflict"
+                } else {
+                    "invalid"
+                },
+                "adoption failed; see problems in the report",
+            );
+        }
     } else {
+        for problem in &report.problems {
+            output::text_error(&format!("{}: {}", problem.path, problem.error));
+        }
         let verb = if report.dry_run { "would add" } else { "added" };
         for change in &report.changes {
             let fields: Vec<_> = change

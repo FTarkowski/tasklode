@@ -55,7 +55,7 @@ pub struct Cli {
     /// Board ID (task ID commands search all boards by default), or a folder for init
     #[arg(long, global = true, value_name = "ID_OR_FOLDER")]
     pub board: Option<String>,
-    /// Print JSON to stdout
+    /// Print JSON results to stdout and command errors to stderr
     #[arg(long, global = true)]
     pub json: bool,
     /// Attribute writes to a user from users.yml
