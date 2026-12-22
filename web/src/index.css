@@ -2063,6 +2063,12 @@ h3.card-panel-title {
   overflow-wrap: anywhere;
 }
 
+.card-notes-list {
+  max-block-size: 16rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
 .card-notes {
   display: grid;
   gap: 6px;

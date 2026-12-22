@@ -349,6 +349,12 @@ function CardDetails({ task, board, locked, disabled, body, onBodyChange, title,
   const titleRef = useRef<HTMLInputElement>(null)
   const tagRef = useRef<HTMLInputElement>(null)
   const noteRef = useRef<HTMLInputElement>(null)
+  const notesRef = useRef<HTMLDivElement>(null)
+  // Long note lists scroll on their own; keep the newest note, next to the input, in view.
+  useLayoutEffect(() => {
+    const list = notesRef.current
+    if (list) list.scrollTop = list.scrollHeight
+  }, [task.version])
   const dueRef = useRef<HTMLInputElement>(null)
   const bodyRef = useRef<HTMLTextAreaElement>(null)
   const bodyEditRef = useRef<HTMLButtonElement>(null)
@@ -573,7 +579,7 @@ function CardDetails({ task, board, locked, disabled, body, onBodyChange, title,
           {feedback('body')}
           <section className="card-notes">
             <h3>{t('card.notes.title')}</h3>
-            <div className="markdown" tabIndex={-1} onKeyDown={selectPreview}><MarkdownPreview task={task} section="notes" /></div>
+            <div ref={notesRef} className="markdown card-notes-list" tabIndex={-1} onKeyDown={selectPreview}><MarkdownPreview task={task} section="notes" /></div>
             {!locked && (
               <form className="card-note-form" onSubmit={(event) => {
                 event.preventDefault()
