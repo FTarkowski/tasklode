@@ -1,11 +1,18 @@
 version: 2
 updates:
+  # One weekly pull request per ecosystem instead of one per package.
   - package-ecosystem: cargo
     directory: /
     schedule: { interval: weekly }
+    groups:
+      cargo: { patterns: ["*"] }
   - package-ecosystem: npm
     directory: /web
     schedule: { interval: weekly }
+    groups:
+      npm: { patterns: ["*"] }
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: weekly }
+    groups:
+      actions: { patterns: ["*"] }
