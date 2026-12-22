@@ -44,7 +44,8 @@ pub(super) fn parse(source: &str, ctx: &Adapter<'_>, report: &mut ImportReport) 
             let item = serde_json::from_value::<Issue>(value)
                 .map_err(|error| error.to_string())
                 .and_then(|entry| {
-                    let mut body = entry.body.unwrap_or_default();
+                    // GitHub often stores CRLF; task files use LF.
+                    let mut body = entry.body.unwrap_or_default().replace("\r\n", "\n");
                     append_body(
                         &mut body,
                         &format!("GitHub #{}: {}", entry.number, entry.url),

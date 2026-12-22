@@ -77,7 +77,8 @@ fn parse_file(
         task: NewTask {
             title: field("title").ok_or("missing title")?,
             status: ctx.external_status(&field("status").unwrap_or_default())?,
-            body: Some(file.body().to_owned()),
+            // Task files are written with LF, so a CRLF source must not mix line endings.
+            body: Some(file.body().replace("\r\n", "\n")),
             tags: list("labels")?,
             assignees: assignees(list("assignee")?.into_iter(), members, line, report),
             priority,
