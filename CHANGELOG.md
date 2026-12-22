@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.0.16] — Faster reads, agent-friendly CLI, service restart on update
+
 ### Added
 
 - CLI errors with `--json` include a stable reason code on stderr so scripts can distinguish an empty queue from a failed request.
@@ -259,7 +261,8 @@ All notable changes to this project are documented here. The format follows [Kee
 - CLI for people and agents: `list`, `show`, `new`, `move`, `edit`, `note`, `next`, `archive`, `restore`, `validate`, `user`, `priority`, `serve`; `--json`, `--fields`, `--as`.
 - Agent workflow guide and a reusable skill.
 
-[Unreleased]: https://github.com/FTarkowski/tasklode/compare/v0.0.15...HEAD
+[Unreleased]: https://github.com/FTarkowski/tasklode/compare/v0.0.16...HEAD
+[0.0.16]: https://github.com/FTarkowski/tasklode/compare/v0.0.15...v0.0.16
 [0.0.15]: https://github.com/FTarkowski/tasklode/compare/v0.0.14...v0.0.15
 [0.0.14]: https://github.com/FTarkowski/tasklode/compare/v0.0.13...v0.0.14
 [0.0.13]: https://github.com/FTarkowski/tasklode/compare/v0.0.12...v0.0.13

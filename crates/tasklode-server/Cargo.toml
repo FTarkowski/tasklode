@@ -1,6 +1,6 @@
 [package]
 name = "tasklode-server"
-version = "0.0.15"
+version = "0.0.16"
 description = "Local HTTP server and embedded web UI for Tasklode"
 edition.workspace = true
 license.workspace = true
