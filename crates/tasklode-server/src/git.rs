@@ -210,10 +210,11 @@ impl<'a> Repositories<'a> {
 
     fn scope(&self, repository: &Path, board_folder: Option<&str>) -> Result<Scope, WriteError> {
         let mut folders = Vec::new();
+        let mut excluded = Vec::new();
         if repository == self.root {
             folders.push(TASKLODE.to_owned());
+            excluded.push(".tasklode/task-ids.lock".to_owned());
         }
-        let mut excluded = Vec::new();
         for (_, folder) in &self.boards[repository] {
             match board_folder {
                 None => folders.push(folder.clone()),
@@ -555,6 +556,7 @@ mod tests {
         )
         .unwrap();
         fs::write(dir.join(task), "task one").unwrap();
+        fs::write(dir.join(".tasklode/task-ids.lock"), "").unwrap();
         fs::write(dir.join(adopted), "---\ntype: task\nid: TL-8\ntitle: Existing note\ntask_status: todo\ncreated: 2000-01-01\n---\n").unwrap();
         fs::write(dir.join(second), "review").unwrap();
         let unrelated = "docs/todo-extra/unrelated.txt";
@@ -701,6 +703,7 @@ created: 2000-01-01
             (main, "main board"),
             (second, "second board"),
             (manifest, "numbered undo data"),
+            (".tasklode/task-ids.lock", ""),
             (".tasklode/setup-manifest.json", "updated undo data"),
         ] {
             fs::write(outer.join(path), text).unwrap();

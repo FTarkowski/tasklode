@@ -7,7 +7,7 @@ use serde::Serialize;
 use crate::board::duplicate_ids;
 use crate::fingerprint::version;
 use crate::settings::{quote, rename_if_unchanged, valid_id_prefix};
-use crate::tasks::next_after;
+use crate::tasks::{lock_task_ids, next_after};
 use crate::{Card, Config, Edit, TaskFile, WriteError};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -27,33 +27,13 @@ struct Rename {
 impl Config {
     /// Repair duplicate IDs across the repository, including archived tasks.
     pub fn renumber(&self, root: &Path, dry_run: bool) -> Result<Vec<Renumbered>, WriteError> {
-        let lock_path = root.join(".tasklode/renumber.tasklode-tmp");
-        if !dry_run && lock_path.exists() {
-            return Err(WriteError::Busy(lock_path));
-        }
-        let (mut participants, mut renames) = self.plan_renumber(root)?;
+        let (_, mut renames) = self.plan_renumber(root)?;
         if !dry_run && !renames.is_empty() {
-            let lock = fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&lock_path)
-                .map_err(|error| {
-                    if error.kind() == std::io::ErrorKind::AlreadyExists {
-                        WriteError::Busy(lock_path.clone())
-                    } else {
-                        WriteError::File(format!("{}: {error}", lock_path.display()))
-                    }
-                })?;
-            let result = (|| {
-                // A competing repair may have completed before we acquired the lock.
-                (participants, renames) = self.plan_renumber(root)?;
-                apply_renumber(root, &participants, &renames)
-            })();
-            drop(lock);
-            let cleanup = fs::remove_file(&lock_path);
-            result?;
-            cleanup
-                .map_err(|error| WriteError::File(format!("{}: {error}", lock_path.display())))?;
+            let _lock = lock_task_ids(root)?;
+            // Another writer may have allocated IDs or completed the repair.
+            let (participants, current) = self.plan_renumber(root)?;
+            apply_renumber(root, &participants, &current)?;
+            renames = current;
         }
         Ok(renames.into_iter().map(|rename| rename.report).collect())
     }

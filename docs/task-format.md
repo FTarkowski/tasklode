@@ -84,6 +84,8 @@ Command output, test results, links to commits — required by some rules before
 
 The canonical form uses the repository's `id_prefix` from `config.yml` and a decimal number, for example `TL-42`. Use the full form in task fields, file names, the API, card URLs, git commit messages, and CLI output. Board and Table default to `#42` and can show `TL-42` through a personal preference. See [decision 0013](decisions/0013-personal-task-id-display.md).
 
+The CLI and server share a lock file (`.git/tasklode-task-ids.lock`, or `.tasklode/task-ids.lock` when the root has no `.git` folder) while allocating IDs and writing new tasks, copies, imports and duplicate repairs in the same working copy. An import reserves one number per accepted row, so a failed write can leave a gap. If the lock stays busy for a second, retry the operation. The file stays in place after the lock is released; in `.tasklode/` it is excluded from commits made through the board.
+
 #### Duplicate task IDs
 
 When valid tasks share an ID after a merge, the file with the earliest `created` date keeps it. Ties use the byte order of repository-relative paths. The remaining files get new numbers in that same order, starting above the highest number on any board, including archived tasks. Tasklode edits the `id` and `updated_by` fields and renames each file with the new ID and its existing slug. `updated_by` records `system` or the registered member supplied with `--as`. Repair adds no timestamp, so identical files and attribution produce identical results across clones.

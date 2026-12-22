@@ -16,6 +16,7 @@ pub fn board_fingerprint(root: &Path) -> String {
         }
     }
 
+    files.remove(Path::new(crate::tasks::ID_LOCK));
     let mut bytes = Vec::new();
     for (path, (len, modified)) in files {
         let path = path.as_os_str().as_encoded_bytes();

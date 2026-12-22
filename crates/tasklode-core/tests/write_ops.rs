@@ -295,6 +295,40 @@ fn creates_a_task_file_with_the_next_id() {
 }
 
 #[test]
+fn a_failed_write_releases_the_task_id_lock() {
+    let repo = Repo::copy_of_demo("id-lock");
+    let config = repo.config();
+    let task = NewTask {
+        title: "Draft".into(),
+        status: "todo".into(),
+        ..Default::default()
+    };
+    let create = || config.create_task(&repo.0, "main", &task);
+    let temp = repo.0.join(".tasklode/boards/main/TL-7-draft.tasklode-tmp");
+    fs::write(&temp, "occupied").unwrap();
+    let before = board_fingerprint(&repo.0);
+    assert!(matches!(create(), Err(WriteError::File(_))));
+    assert_eq!(board_fingerprint(&repo.0), before);
+    assert_eq!(fs::read_to_string(&temp).unwrap(), "occupied");
+    fs::remove_file(temp).unwrap();
+    assert_eq!(create().unwrap().id, "TL-7");
+}
+
+#[test]
+fn a_held_task_id_lock_reports_busy() {
+    let repo = Repo::copy_of_demo("id-busy");
+    let path = repo.0.join(".tasklode/task-ids.lock");
+    let lock = fs::File::create(&path).unwrap();
+    lock.lock().unwrap();
+    let error = repo
+        .config()
+        .copy_task(&repo.0, "main", "TL-2", "todo")
+        .unwrap_err();
+    assert_eq!(error, WriteError::Busy(path));
+    assert!(error.to_string().contains("busy"));
+}
+
+#[test]
 fn archives_a_column_and_hides_it_from_the_board() {
     let repo = Repo::copy_of_demo("archive");
     assert_eq!(

@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::board::{Config, Status, load_users, resolve_board_path, scalar};
 use crate::settings::{render_string_list, valid_area_name, write_if_unchanged};
-use crate::tasks::{TITLE_MAX, validate_due};
+use crate::tasks::{TITLE_MAX, lock_task_ids, validate_due};
 use crate::{Created, NewTask, TaskFile, WriteError};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
@@ -63,6 +63,7 @@ impl Config {
             return Ok(report);
         }
 
+        let _lock = lock_task_ids(root)?;
         let options = self.board_options(board)?;
         let mut config = self.clone();
         let path = root.join(".tasklode/config.yml");
@@ -92,8 +93,9 @@ impl Config {
             write_if_unchanged(&path, &text, &updated)?;
         }
         report.columns.clear();
+        let mut highest = config.task_numbers(root).0;
         for (line, task) in tasks {
-            match config.create_imported_task(root, board, &task) {
+            match config.create_imported_task(root, board, &task, &mut highest) {
                 Ok(created) => {
                     report.created.push(created);
                     *report.columns.entry(task.status).or_default() += 1;

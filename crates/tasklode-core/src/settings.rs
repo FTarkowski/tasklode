@@ -63,7 +63,7 @@ pub enum WriteError {
     Refused(String),
     /// The file changed on disk while it was being updated; try again.
     Conflict(std::path::PathBuf),
-    /// Another write holds the temporary file.
+    /// Another write holds the lock or temporary file.
     Busy(std::path::PathBuf),
     /// The task cannot be claimed from this snapshot.
     ClaimConflict(String),
@@ -79,6 +79,11 @@ impl std::fmt::Display for WriteError {
             | Self::Refused(m)
             | Self::File(m)
             | Self::ClaimConflict(m) => f.write_str(m),
+            Self::Busy(path) if path.ends_with(crate::tasks::ID_LOCK) => write!(
+                f,
+                "{}: task ID allocation is busy; try again",
+                path.display()
+            ),
             Self::Busy(path) => write!(
                 f,
                 "{}: a write is already in progress or left a temporary file",

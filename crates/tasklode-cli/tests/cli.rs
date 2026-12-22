@@ -1885,6 +1885,23 @@ fn import_gfm_previews_reports_and_keeps_source_intact() {
 }
 
 #[test]
+fn import_reserves_each_number_even_when_a_row_cannot_be_written() {
+    let repo = Repo::empty();
+    repo.text(&["init"]);
+    fs::write(repo.0.join("tasks.csv"), "title\nDraft\nReview\nPublish\n").unwrap();
+    let blocked = repo.task("TL-2-review.tasklode-tmp");
+    fs::write(&blocked, "occupied").unwrap();
+    let out = repo.run(&["import", "tasks.csv", "--format", "csv", "--json"]);
+    assert_eq!(out.status.code(), Some(1));
+    let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(ids(&report["created"]), ["TL-1", "TL-3"]);
+    assert_eq!(report["columns"], json!({"todo": 2}));
+    assert_eq!(report["problems"][0]["line"], 3);
+    assert_eq!(fs::read_to_string(blocked).unwrap(), "occupied");
+    assert_eq!(repo.json(&["show", "TL-3"])["title"], "Publish");
+}
+
+#[test]
 fn import_csv_maps_quoted_rows_and_reports_unknown_columns_and_row_errors() {
     let repo = Repo::empty();
     repo.text(&["init"]);
@@ -2861,6 +2878,27 @@ fn claim_uses_the_configured_progress_column_and_refuses_a_second_claim() {
         without_status_since(&fs::read_to_string(path).unwrap()),
         after
     );
+}
+
+#[test]
+fn simultaneous_creations_return_distinct_ids_for_the_saved_tasks() {
+    let repo = Repo::empty();
+    repo.text(&["init"]);
+    let children = ["Draft", "Publish"].map(|title| {
+        repo.command(&["new", "--title", title, "--json"])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap()
+    });
+    let created = children.map(|child| {
+        serde_json::from_str::<Value>(&success(child.wait_with_output().unwrap())).unwrap()
+    });
+    assert_ne!(created[0]["id"], created[1]["id"]);
+    for task in created {
+        let id = task["id"].as_str().unwrap();
+        assert_eq!(repo.json(&["show", id])["title"], task["title"]);
+    }
 }
 
 #[test]

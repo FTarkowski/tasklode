@@ -2,6 +2,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
@@ -10,7 +11,8 @@ use crate::edit::{Edit, block_list_indent};
 use crate::fingerprint::version;
 use crate::notes::{NotesRange, notes_range};
 use crate::settings::{
-    WriteError, present, quote, write_changes, write_if_unchanged, write_settings_file,
+    WriteError, present, quote, settings_error, write_changes, write_if_unchanged,
+    write_settings_file,
 };
 use crate::{Card, TaskFile};
 
@@ -132,6 +134,46 @@ pub enum CardPosition<'a> {
 
 pub(crate) const TITLE_MAX: usize = 200;
 const DESCRIPTION_MAX: usize = 20_000;
+pub(crate) const ID_LOCK: &str = ".tasklode/task-ids.lock";
+
+/// Keep the handle through publication. Removing the file could split waiters across two locks.
+pub(crate) fn lock_task_ids(root: &Path) -> Result<fs::File, WriteError> {
+    // Inside .git the lock never shows up as an untracked file; elsewhere it is excluded from board commits.
+    let git = root.join(".git");
+    let path = if git.symlink_metadata().is_ok_and(|meta| meta.is_dir()) {
+        git.join("tasklode-task-ids.lock")
+    } else {
+        crate::board::resolve_board_path(root, "task IDs", Path::new(".tasklode"))
+            .map_err(WriteError::Invalid)?;
+        root.join(ID_LOCK)
+    };
+    if path.symlink_metadata().is_ok_and(|meta| !meta.is_file()) {
+        return Err(WriteError::Refused(format!(
+            "{}: expected a regular lock file",
+            path.display()
+        )));
+    }
+    let file = fs::File::options()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(&path)
+        .map_err(|error| settings_error(&path, &error))?;
+    let start = Instant::now();
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(file),
+            Err(fs::TryLockError::WouldBlock) => {
+                if start.elapsed() >= Duration::from_secs(1) {
+                    return Err(WriteError::Busy(path));
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Err(fs::TryLockError::Error(error)) => return Err(settings_error(&path, &error)),
+        }
+    }
+}
 
 impl Config {
     /// Write a new task file `<ID>-<slug>.md` into the board folder.
@@ -142,6 +184,7 @@ impl Config {
         task: &NewTask,
     ) -> Result<Created, WriteError> {
         let def = self.board(board)?;
+        let _lock = lock_task_ids(root)?;
         let id = format!("{}-{}", self.id_prefix, self.next_number(root)?);
         let (title, text) = self.render_task(root, self.effective(def), task, &id, true)?;
         self.write_new_task(root, def, id, title, &text)
@@ -162,9 +205,11 @@ impl Config {
         root: &Path,
         board: &str,
         task: &NewTask,
+        highest: &mut u64,
     ) -> Result<Created, WriteError> {
         let board = self.board(board)?;
-        let id = format!("{}-{}", self.id_prefix, self.next_number(root)?);
+        *highest = next_after(*highest)?;
+        let id = format!("{}-{highest}", self.id_prefix);
         let (title, text) = self.render_imported_task(root, self.effective(board), task, &id)?;
         self.write_new_task(root, board, id, title, &text)
     }
@@ -276,6 +321,7 @@ impl Config {
     ) -> Result<Created, WriteError> {
         let def = self.board(board)?;
         self.effective(def).validate_status(status)?;
+        let _lock = lock_task_ids(root)?;
         let (snapshot, text) = self.read_task(root, board, source)?;
         let mut file = TaskFile::parse(&text).map_err(|e| WriteError::Invalid(e.to_string()))?;
         let original = self.details(snapshot.path, &file)?.card;
