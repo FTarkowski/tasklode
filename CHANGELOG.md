@@ -4,8 +4,17 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Changed
+
+- Buttons and cards no longer move up on hover, in both interface styles.
+- Scroll a long list of notes inside the task window instead of stretching it, starting at the newest note.
+- Say in the delete dialog how many tasks keep a column from being deleted, instead of trying and failing.
+
 ### Fixed
 
+- Ask before closing a task, or opening a linked one, while a typed note has not been added.
+- Keep Fit to screen column widths while switching boards.
+- In the Elevated style, keep Filter syntax a plain link, keep the selected view tab filled on hover, and give select lists rounded, accent-highlighted options in browsers that support styling them.
 - Retry for about a minute when a restored tab loads before the service is ready, instead of showing that the repository is no longer registered.
 - Commit only the files shown in the Git preview, ask for a fresh review when the list changed, let non-task files be left out when the board folder is the repository root, refuse partially staged files, and never commit temporary or lock files.
 - Prevent concurrent task creation, copying and imports in the same working copy from assigning the same task ID.

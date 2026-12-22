@@ -64,7 +64,7 @@ By default, when an existing Board card's file version changes between loads of 
 
 Each column header has two icon buttons:
 
-- **⋯ Actions**, grouped as *Column* (edit details: name, color, description, limit, auto-archive after a number of days; hide from view; delete when empty), *Items* (archive all) and *Position* (move left, move right). Hidden columns are personal and appear under an "N hidden" button.
+- **⋯ Actions**, grouped as *Column* (edit details: name, color, description, limit, auto-archive after a number of days; hide from view; delete when empty; the dialog says how many tasks still block it), *Items* (archive all) and *Position* (move left, move right). Hidden columns are personal and appear under an "N hidden" button.
 - **+ Add task** opens the new-task dialog for that column; the task becomes a new Markdown file.
 
 All headers reserve one line for the description, so their cards start at the same height. **Add task** also appears below the last card on hover or keyboard focus and stays visible on touch. It opens the same form as the header button. Click outside a column or task dialog to cancel it.
@@ -166,11 +166,11 @@ The centered modal has a dimmed backdrop and a header with the ID, file path, an
 
 The menu offers **Copy ID**, **Copy link**, **Copy file path**, **Open in editor**, and **Archive**. The copied link keeps the current URL parameters, including the filter, view and sort, and sets `card=TL-3`. Opening a task uses the operating system's default app for Markdown. Archiving asks for confirmation, hides the card, and keeps its file in place. The edit lock and read-only server leave the copy actions available.
 
-Close with Escape, the close button, browser Back, or a click on the backdrop. Escape, the close button, and the backdrop ask before discarding a draft. Focus stays in the window until it closes, then returns to the card or row if it is visible. The window and its scrollable content show a focus ring for keyboard navigation.
+Close with Escape, the close button, browser Back, or a click on the backdrop. Escape, the close button, the backdrop, and opening a linked task ask before discarding a draft, including a typed note that was not added yet. Focus stays in the window until it closes, then returns to the card or row if it is visible. The window and its scrollable content show a focus ring for keyboard navigation.
 
 Press Enter to save the title. If the new title matches another active task in the same column, a red alert appears near the top and the draft stays editable. The other fields save as they change. Edit the plain-text Markdown body with Save and Cancel. Open cards refresh in place. If there is a draft when the task changes on disk, **Reload** loads the latest version and discards the draft, while **Keep editing** preserves the draft and the original version for the next save. A stale save offers **Reload**. If the task is deleted or archived, the window reports that it no longer exists and disables editing.
 
-**Notes**, below the body, displays the `## Notes` section. **Add note** appends a dated line as the current member. When there is no current member, it uses the first human user in `users.yml` or `@me`. Finish or cancel a raw body edit before appending a note. The edit lock and read-only server leave the notes visible.
+**Notes**, below the body, displays the `## Notes` section. A long list scrolls on its own and opens at the newest note. **Add note** appends a dated line as the current member. When there is no current member, it uses the first human user in `users.yml` or `@me`. Finish or cancel a raw body edit before appending a note. The edit lock and read-only server leave the notes visible.
 
 Click inside the Markdown body or Notes preview and press Ctrl+A (Cmd+A on macOS) to select that preview’s contents. Text fields keep their usual Select All behavior.
 
