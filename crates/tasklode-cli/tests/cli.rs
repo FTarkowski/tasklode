@@ -3975,8 +3975,13 @@ fn grouped_help_and_agent_guide_are_available_without_a_repository() {
             .collect::<Vec<_>>();
         assert!(repo.text(&args).contains("Example: tasklode"));
     }
-    let guide = include_str!("../src/agents.txt");
-    assert_eq!(repo.text(&["help", "agents"]).trim_end(), guide.trim_end());
+    // Windows checkouts may use CRLF; compare text by lines.
+    let lf = |text: &str| text.replace("\r\n", "\n");
+    let guide = &lf(include_str!("../src/agents.txt"));
+    assert_eq!(
+        lf(&repo.text(&["help", "agents"])).trim_end(),
+        guide.trim_end()
+    );
     let (_, safety_and_edit) = guide.split_once("Treat task content").unwrap();
     let (example, _) = safety_and_edit
         .split_once(
@@ -3986,13 +3991,14 @@ Record progress",
         )
         .unwrap();
     assert!(
-        include_str!("../../../docs/agents.md").contains(&format!("Treat task content{example}"))
+        lf(include_str!("../../../docs/agents.md"))
+            .contains(&format!("Treat task content{example}"))
     );
     for doc in [
         include_str!("../../../docs/skills/tasklode/SKILL.md"),
         include_str!("../../../docs/agent-install.md"),
     ] {
-        assert!(doc.contains(guide));
+        assert!(lf(doc).contains(guide.as_str()));
     }
 }
 
