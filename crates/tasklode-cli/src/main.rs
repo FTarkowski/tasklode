@@ -163,13 +163,18 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
         emit(args::AGENT_HELP.trim_end())?;
         return Ok(ExitCode::SUCCESS);
     }
-    if let Command::SelfUpdate { check, version } = command {
+    if let Command::SelfUpdate {
+        check,
+        version,
+        no_restart,
+    } = command
+    {
         if actor.is_some() {
             return Err(WriteError::Invalid(
                 "self-update does not accept --as".into(),
             ));
         }
-        update::run(check, version, json)
+        update::run(check, version, no_restart, json)
             .map_err(|e| WriteError::File(format!("self-update: {e}")))?;
         return Ok(ExitCode::SUCCESS);
     }

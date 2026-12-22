@@ -303,6 +303,9 @@ pub enum Command {
         /// Report the selected release without installing it
         #[arg(long)]
         check: bool,
+        /// Leave the running login service on its current version
+        #[arg(long)]
+        no_restart: bool,
         /// Select a release tag, including an older version
         #[arg(long, value_name = "TAG")]
         version: Option<String>,

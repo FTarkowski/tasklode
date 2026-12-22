@@ -6,6 +6,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Changed
 
+- `tasklode self-update` restarts the running login service and checks its version after installation. Use `--no-restart` to skip the restart.
 - Speed up task reads and automatic archiving, and share live reload scans across clients of the same repository.
 
 ## [0.0.15] — Safer writes and commits, interface polish

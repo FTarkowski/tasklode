@@ -158,6 +158,10 @@ The service writes `service.log` under `$XDG_STATE_HOME/tasklode/` (defaults to 
 
 `tasklode self-update` checks the GitHub release list, including pre-releases, and installs the newest published release if its version is newer. Use `--check` to see the selected version and a link to the release notes without downloading an archive or changing files. To select a specific release, pass `--version TAG` or set `TASKLODE_VERSION`. An explicit tag can also select an older version, and the flag takes precedence over the environment variable.
 
+After replacing the executable, Tasklode restarts the current user's login service if it is running. It checks the version at `/api/about` on port 4280 before reporting success. Use `--no-restart` to leave the service running on the previous version. A stopped service stays stopped.
+
+If Tasklode cannot restart the service or confirm the version, it prints a manual restart command. The update still exits successfully. Verification requires at least one available registered repository. With `--json`, service messages go to stderr.
+
 Checks run only on request. Even with `--check`, the updater asks `api.github.com` for the release list or the selected tag. It sends `User-Agent: tasklode`. The install commands in the README fetch the scripts from `raw.githubusercontent.com`. The scripts skip the API lookup when `TASKLODE_VERSION` is set.
 
 When installing a release, both the scripts and the updater request the platform archive and `SHA256SUMS` from `github.com` and follow download redirects. The URLs identify the release tag and the archive name identifies the OS and CPU architecture. GitHub receives the client IP and HTTP headers. These requests include no task content or local repository paths.
@@ -167,6 +171,7 @@ Updates use `curl` and `tar` and verify the archive against the release's `SHA25
 ```sh
 tasklode self-update --check
 tasklode self-update
+tasklode self-update --no-restart
 tasklode self-update --version v0.0.4
 ```
 

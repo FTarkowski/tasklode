@@ -16,7 +16,7 @@ const RELEASES: &str = "https://github.com/FTarkowski/tasklode/releases";
 const CURRENT: &str = env!("CARGO_PKG_VERSION");
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
-pub fn run(check: bool, version: Option<String>, json: bool) -> Result<()> {
+pub fn run(check: bool, version: Option<String>, no_restart: bool, json: bool) -> Result<()> {
     let (archive, member) = asset(env!("TASKLODE_TARGET"))
         .ok_or_else(|| format!("no release archive for target {}", env!("TASKLODE_TARGET")))?;
     let pin = version.or_else(|| {
@@ -33,6 +33,13 @@ pub fn run(check: bool, version: Option<String>, json: bool) -> Result<()> {
     let notes = format!("{RELEASES}/tag/{tag}");
     if updated {
         install(&tag, &archive, &member)?;
+        if !no_restart && let Some(message) = crate::service::restart_after_update(&tag) {
+            if json {
+                eprintln!("{message}");
+            } else {
+                emit(message)?;
+            }
+        }
     }
 
     if json {
