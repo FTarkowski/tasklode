@@ -1095,3 +1095,27 @@ fn writes_flow_board_overrides_without_reformatting_neighboring_yaml() {
     Config::set_board_override(&repo.0, &version(), "main", "areas", false).unwrap();
     assert_eq!(fs::read_to_string(&path).unwrap(), before);
 }
+
+#[test]
+fn column_edits_refuse_to_drop_unknown_status_keys() {
+    let repo = Repo::copy_of_demo("unknown-status-keys");
+    let path = repo.0.join(".tasklode/config.yml");
+    let text = fs::read_to_string(&path).unwrap();
+    let marked = text.replacen(
+        "statuses:\n",
+        "statuses:\n  - id: triage\n    external_id: 42\n",
+        1,
+    );
+    assert_ne!(
+        marked, text,
+        "the demo config starts its status list on its own line"
+    );
+    fs::write(&path, &marked).unwrap();
+    let patch: StatusPatch = serde_json::from_value(serde_json::json!({ "color": "red" })).unwrap();
+    let error = Config::update_status(&repo.0, None, "todo", &patch).unwrap_err();
+    assert!(
+        matches!(&error, WriteError::Refused(message) if message.contains("external_id")),
+        "{error:?}"
+    );
+    assert_eq!(fs::read_to_string(&path).unwrap(), marked);
+}

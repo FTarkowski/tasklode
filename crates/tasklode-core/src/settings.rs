@@ -282,6 +282,7 @@ impl Config {
                 in_progress: false,
                 review: false,
                 auto_archive_days: None,
+                unsupported: Vec::new(),
             };
             apply_patch(&mut status, &new.settings)?;
             options.statuses.push(status);
@@ -375,6 +376,19 @@ fn edit_statuses(
 ) -> Result<(), WriteError> {
     edit_board_option(root, board, "statuses", |config, scope| {
         let mut options = config.options_for_scope(scope).clone();
+        // The list is rewritten from known fields, so refuse rather than drop someone's keys.
+        if let Some(status) = options.statuses.iter().find(|s| !s.unsupported.is_empty()) {
+            return Err(WriteError::Refused(format!(
+                "status `{}` in config.yml has {}, which Tasklode cannot keep when it rewrites the columns; edit config.yml by hand",
+                status.id,
+                status
+                    .unsupported
+                    .iter()
+                    .map(|key| format!("`{key}`"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )));
+        }
         change(config, scope, &mut options)?;
         let value = if options.statuses.is_empty() {
             "[]".into()

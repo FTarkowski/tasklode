@@ -211,6 +211,9 @@ pub struct Status {
     /// Archive tasks this many days after they entered the column; off when unset.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub auto_archive_days: Option<u32>,
+    /// Keys Tasklode does not know; rewriting the list would drop them.
+    #[serde(skip)]
+    pub(crate) unsupported: Vec<String>,
 }
 
 impl Status {
@@ -1261,6 +1264,17 @@ pub(crate) fn parse_users(text: &str) -> Result<Vec<User>, String> {
         .collect()
 }
 
+const STATUS_KEYS: [&str; 8] = [
+    "id",
+    "name",
+    "color",
+    "description",
+    "limit",
+    "in_progress",
+    "review",
+    "auto_archive_days",
+];
+
 fn status(v: &Yaml) -> Result<Status, String> {
     let (id, name, color, description, limit, auto_archive_days) = if v.is_mapping() {
         let id = text_of(v, "id").ok_or("each status mapping needs `id`")?;
@@ -1295,7 +1309,19 @@ fn status(v: &Yaml) -> Result<Status, String> {
     };
     let in_progress = flag("in_progress")?;
     let review = flag("review")?;
+    let unsupported = v
+        .as_mapping()
+        .map(|mapping| {
+            mapping
+                .keys()
+                .filter_map(|key| key.as_str())
+                .filter(|key| !STATUS_KEYS.contains(key))
+                .map(str::to_owned)
+                .collect()
+        })
+        .unwrap_or_default();
     Ok(Status {
+        unsupported,
         name: name.unwrap_or_else(|| id.clone()),
         id,
         color,
