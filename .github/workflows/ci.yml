@@ -9,6 +9,17 @@ permissions:
   contents: read
 
 jobs:
+  cargo-deny:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: EmbarkStudios/cargo-deny-action@v2.1.5
+        with:
+          rust-version: stable
+          arguments: --all-features --locked
+
   rust:
     needs: web
     strategy:
