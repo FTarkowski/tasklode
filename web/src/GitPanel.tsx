@@ -2,24 +2,29 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { getGit, getGitRepositories } from './api.ts'
 import type { GitRepositoryStatus } from './api.ts'
 import { withUrlParam } from './cardPanel.ts'
-import { gitStatusPreview } from './gitStatus.ts'
+import { gitStatusPreview, isNonTaskFile } from './gitStatus.ts'
 import { t } from './i18n/index.ts'
 import { useGitCommit, useGitData } from './useGitStatus.ts'
 
 type GitCommit = ReturnType<typeof useGitCommit>
 
-function ChangedFiles({ paths }: { paths: string[] }) {
+function ChangedFiles({ state }: { state: GitCommit }) {
+  const { preview } = state
+  if (!preview?.dirty.length) return null
   return (
-    <section className="settings-group">
-      <h3>{t('git.changedFiles')}</h3>
-      {paths.length ? <ul className="git-files">
-        {paths.map((path, index) => <li key={index}>{path}</li>)}
-      </ul> : <p>{t('git.noChanges')}</p>}
-    </section>
+    <ul className="git-files" aria-label={t('git.changedFiles')}>
+      {preview.dirty.map((path) => <li key={path}>
+        {preview.repository_wide ? <label>
+          <input type="checkbox" checked={!state.excluded.has(path)} disabled={state.committing}
+            onChange={() => state.toggle(path)} />
+          <span><bdi>{path}</bdi>{isNonTaskFile(preview, path) && <small>{t('git.notTaskFile')}</small>}</span>
+        </label> : path}
+      </li>)}
+    </ul>
   )
 }
 
-function CommitForm({ state, showMessage }: { state: GitCommit; showMessage: boolean }) {
+function CommitForm({ state }: { state: GitCommit }) {
   const messageId = useId()
   const reasonId = useId()
   return (
@@ -27,15 +32,17 @@ function CommitForm({ state, showMessage }: { state: GitCommit; showMessage: boo
       event.preventDefault()
       void state.commit()
     }}>
-      {showMessage && <>
+      {!!state.preview?.dirty.length && <>
         <label htmlFor={messageId}>{t('git.message')}</label>
         <input id={messageId} value={state.message} onChange={(event) => state.setDraft(event.target.value)} disabled={state.committing} />
       </>}
-      <button type="submit" disabled={state.committing || !!state.unavailable || !state.message.trim()}
+      {state.changed || state.commitError
+        ? <button type="button" disabled={state.committing} onClick={state.refreshPreview}>{t('git.refreshPreview')}</button>
+        : <button type="submit" disabled={state.committing || !!state.unavailable || !state.message.trim()}
         aria-describedby={state.unavailable ? reasonId : undefined}>
         {t(state.committing ? 'git.committing' : 'git.commit')}
-      </button>
-      {state.unavailable && <p className="git-commit-feedback" id={reasonId} role="status">{state.unavailable}</p>}
+      </button>}
+      {state.unavailable && !state.commitError && <p className="git-commit-feedback" id={reasonId} role="status">{state.unavailable}</p>}
       {state.commitError && <p className="git-commit-feedback editor-error" role="alert">{state.commitError}</p>}
     </form>
   )
@@ -59,7 +66,7 @@ export function GitQuickCommit({ boardId, refresh, offline, locked, onCommit, on
   const load = useCallback((signal: AbortSignal) => getGit(boardId, signal), [boardId])
   const { status, error, reload } = useGitData(load, refresh, offline)
   const state = useGitCommit({ status, error, reload: onCommit }, boardId === undefined ? undefined : { board: boardId },
-    locked || boardId === undefined, offline)
+    locked || boardId === undefined, offline, open)
   const preview = status && gitStatusPreview(status)
 
   function position() {
@@ -123,8 +130,11 @@ export function GitQuickCommit({ boardId, refresh, offline, locked, onCommit, on
           }
         }}>
         {open && <>
-          {!!status?.dirty.length && <ChangedFiles paths={status.dirty} />}
-          <CommitForm state={state} showMessage={!!status?.dirty.length} />
+          {!!state.preview?.dirty.length && <section className="settings-group">
+            <h3>{t('git.changedFiles')}</h3>
+            <ChangedFiles state={state} />
+          </section>}
+          <CommitForm state={state} />
           <a className="git-settings-link" href={withUrlParam(location.href, 'settings', 'git').href} onClick={(event) => {
             if (event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || !trigger.current) return
             event.preventDefault()
@@ -148,9 +158,7 @@ function RepositoryPanel({ status, locked, offline, onCommit }: {
     <section className="settings-group">
       <h3>{status.path === '.' ? t('git.rootRepository') : status.path}</h3>
       <p>{gitStatusPreview(status).summary}</p>
-      {!!status.dirty.length && <ul className="git-files" aria-label={t('git.changedFiles')}>
-        {status.dirty.map((path, index) => <li key={index}>{path}</li>)}
-      </ul>}
+      <ChangedFiles state={state} />
       {status.last_commit ? <>
         <p>{t('git.lastCommit')}</p>
         <p>{status.last_commit.subject}</p>
@@ -158,7 +166,7 @@ function RepositoryPanel({ status, locked, offline, onCommit }: {
           {' · '}{status.last_commit.author}{' · '}<time dateTime={status.last_commit.date}>{status.last_commit.date.slice(0, 10)}</time>
         </p>
       </> : <p>{t('git.noCommits')}</p>}
-      <CommitForm state={state} showMessage={!!status.dirty.length} />
+      <CommitForm state={state} />
     </section>
   )
 }

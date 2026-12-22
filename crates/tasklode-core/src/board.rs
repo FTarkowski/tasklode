@@ -951,6 +951,24 @@ impl Config {
             error: "Tasklode temporary file remains on disk".into(),
             warning: true,
         }));
+        if let Ok(folder) = checked_path(root, Path::new(".tasklode"))
+            && let Ok(entries) = fs::read_dir(folder)
+        {
+            let mut locks: Vec<_> = entries
+                .flatten()
+                .filter(|entry| {
+                    entry.file_name().to_string_lossy().ends_with(".lock")
+                        && entry.file_type().is_ok_and(|kind| kind.is_file())
+                })
+                .map(|entry| format!(".tasklode/{}", entry.file_name().to_string_lossy()))
+                .collect();
+            locks.sort_unstable();
+            checks.extend(locks.into_iter().map(|path| LinkProblem {
+                path,
+                error: "Tasklode lock file present. Remove it only if no Tasklode process is running.".into(),
+                warning: true,
+            }));
+        }
         (cards.len(), problems, checks)
     }
 

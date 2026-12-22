@@ -38,7 +38,7 @@ const priorityDefaults: Record<string, Appearance> = {
 }
 const about = { version: 'demo', path: 'Showcase', read_only: false }
 const git: GitStatus = {
-  branch: 'demo', ahead: 0, behind: 0, dirty: [], task_ids: {}, id_prefix: null, last_commit: null,
+  branch: 'demo', ahead: 0, behind: 0, dirty: [], repository_wide: false, task_ids: {}, id_prefix: null, last_commit: null,
 }
 const empty = () => new Response(null, { status: 204 })
 const error = (status: number, message: string) => new Response(message, { status })

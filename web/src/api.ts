@@ -50,6 +50,7 @@ export interface GitStatus {
   ahead: number
   behind: number
   dirty: string[]
+  repository_wide: boolean
   task_ids: Record<string, string>
   id_prefix: string | null
   last_commit: { hash: string; subject: string; author: string; date: string } | null
@@ -310,8 +311,8 @@ async function write(path: string, method: 'PATCH' | 'POST' | 'DELETE' | 'PUT', 
   }
 }
 
-export async function commitTasks(message: string, target: GitTarget): Promise<void> {
-  await write(`/api/git/commit?${new URLSearchParams(target)}`, 'POST', { message })
+export async function commitTasks(message: string, target: GitTarget, preview: string[], excluded: Set<string>): Promise<void> {
+  await write(`/api/git/commit?${new URLSearchParams(target)}`, 'POST', { message, preview, excluded: [...excluded] })
 }
 
 export async function updateStatus(board: string, id: string, patch: StatusPatch): Promise<void> {

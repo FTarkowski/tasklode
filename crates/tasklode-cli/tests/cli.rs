@@ -411,7 +411,13 @@ fn adoption_previews_and_preserves_existing_bytes_and_ids() {
         repo.json(&["new", "--title", "A later task"])["id"],
         "NOTE-15"
     );
-    assert_eq!(repo.text(&["validate"]).trim(), "ok: 5 tasks in 1 boards");
+    let validation = repo.run(&["validate"]);
+    assert!(validation.status.success());
+    assert_eq!(validation.stdout, b"ok: 5 tasks in 1 boards\n");
+    assert!(
+        String::from_utf8_lossy(&validation.stderr)
+            .starts_with("warning: .tasklode/task-ids.lock:")
+    );
 }
 
 #[test]
@@ -2756,6 +2762,36 @@ fn validate_warns_about_task_temporary_files() {
         fs::read_to_string(repo.task(name)).unwrap(),
         "partial write"
     );
+}
+
+#[test]
+fn validate_warns_about_lock_files_without_removing_them() {
+    let repo = Repo::empty();
+    repo.text(&["init"]);
+    fs::create_dir(repo.0.join(".tasklode/folder.lock")).unwrap();
+    fs::create_dir(repo.0.join(".git")).unwrap();
+    fs::write(repo.0.join(".git/tasklode-task-ids.lock"), "").unwrap();
+    let locks = [".tasklode/renumber.lock", ".tasklode/task-ids.lock"];
+    for path in locks {
+        fs::write(repo.0.join(path), "keep").unwrap();
+    }
+    let result = repo.run(&["validate", "--json"]);
+    assert!(result.status.success());
+    let json: Value = serde_json::from_slice(&result.stdout).unwrap();
+    let warnings = json["problems"].as_array().unwrap();
+    assert_eq!(warnings.len(), locks.len());
+    for (warning, path) in warnings.iter().zip(locks) {
+        assert_eq!(warning["path"], path);
+        assert_eq!(warning["warning"], true);
+        assert!(
+            warning["error"]
+                .as_str()
+                .unwrap()
+                .contains("only if no Tasklode process is running")
+        );
+        assert!(String::from_utf8_lossy(&result.stderr).contains(&format!("warning: {path}:")));
+        assert_eq!(fs::read_to_string(repo.0.join(path)).unwrap(), "keep");
+    }
 }
 
 #[test]

@@ -364,21 +364,15 @@ async fn git_repositories(Extension(app): Extension<App>) -> Result<Response, Re
     Ok(written(result.map(Json), StatusCode::OK))
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct CommitMessage {
-    message: String,
-}
-
 async fn git_commit(
     Extension(app): Extension<App>,
     Query(target): Query<git::Target>,
-    Json(commit): Json<CommitMessage>,
+    Json(commit): Json<git::CommitRequest>,
 ) -> Result<Response, Response> {
     let guard = app.writer.lock_owned().await;
     let result = tokio::task::spawn_blocking(move || {
         let _guard = guard;
-        git::commit(&app.root, &target, &commit.message)
+        git::commit(&app.root, &target, commit)
     })
     .await
     .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response())?;

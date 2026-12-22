@@ -449,6 +449,28 @@ h1, h2, h3 {
   white-space: pre-wrap;
 }
 
+.git-files:has(input) {
+  padding: 0;
+  list-style: none;
+}
+
+.git-files label {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding-block: 2px;
+  cursor: pointer;
+}
+
+.git-files small {
+  display: inline-block;
+  margin-inline-start: 6px;
+  color: var(--warning);
+  font-size: 12px;
+}
+
+.git-files, .git-commit-feedback { overflow-wrap: anywhere; }
+
 .git-commit-form {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
