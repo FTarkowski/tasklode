@@ -295,7 +295,7 @@ pub struct BoardDef {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct Board {
+pub struct Board<C = Card> {
     pub id: String,
     pub id_prefix: String,
     pub fields: FieldMapping,
@@ -311,7 +311,7 @@ pub struct Board {
     pub areas: Vec<String>,
     pub users: Vec<User>,
     /// Sorted by column order, then rank, then ID number.
-    pub cards: Vec<Card>,
+    pub cards: Vec<C>,
     pub archived_count: usize,
     pub invalid: Vec<Invalid>,
     /// Tasks whose status is not a column of this board; they can be moved to one.
@@ -648,6 +648,15 @@ impl Config {
 
     /// Every task file of a board, archived ones included, before duplicate checks.
     pub(crate) fn read_board(&self, root: &Path, def: &BoardDef) -> (Vec<Card>, Vec<Invalid>) {
+        self.read_board_with(root, def, |_, _, _| {})
+    }
+
+    pub(crate) fn read_board_with(
+        &self,
+        root: &Path,
+        def: &BoardDef,
+        mut visit: impl FnMut(&Card, &str, bool),
+    ) -> (Vec<Card>, Vec<Invalid>) {
         let (paths, mut invalid) = Self::board_markdown_paths(root, def);
         let options = self.effective(def);
         let mut cards = Vec::new();
@@ -667,12 +676,13 @@ impl Config {
                         }
                     }
                 }) {
-                Ok(Some(card)) => {
-                    if options
+                Ok(Some((card, file))) => {
+                    let known = options
                         .statuses
                         .iter()
-                        .any(|status| status.id == card.status)
-                    {
+                        .any(|status| status.id == card.status);
+                    visit(&card, file.body(), known);
+                    if known {
                         cards.push(card);
                     } else {
                         invalid.push(Invalid {
@@ -700,7 +710,7 @@ impl Config {
                     .join(path.file_name().unwrap_or_default())
                     .to_string_lossy()
                     .replace(std::path::MAIN_SEPARATOR, "/");
-                let card = self
+                let (card, _) = self
                     .scan_card(rel, &fs::read_to_string(&path).ok()?)
                     .ok()??;
                 (!card.archived && !options.statuses.iter().any(|s| s.id == card.status))
@@ -741,9 +751,29 @@ impl Config {
         id: &str,
         archived: bool,
     ) -> Option<Board> {
+        self.load_board_as(root, id, archived, std::convert::identity)
+    }
+
+    /// Project sorted cards for a client without building a second serialized board.
+    pub fn load_board_as<C>(
+        &self,
+        root: &Path,
+        id: &str,
+        archived: bool,
+        project: impl FnMut(Card) -> C,
+    ) -> Option<Board<C>> {
         let def = self.boards.iter().find(|b| b.id == id)?;
         let options = self.effective(def);
-        let (mut cards, mut invalid) = self.read_board(root, def);
+        let mut stray = Vec::new();
+        let (mut cards, mut invalid) = self.read_board_with(root, def, |card, _, known| {
+            if !card.archived && !known {
+                stray.push(Stray {
+                    id: card.id.clone(),
+                    path: card.path.clone(),
+                    status: card.status.clone(),
+                });
+            }
+        });
         let other_cards: Vec<_> = self
             .boards
             .iter()
@@ -790,33 +820,9 @@ impl Config {
             .collect();
         invalid.sort_by(|a, b| a.path.cmp(&b.path));
 
-        let column = |s: &str| options.statuses.iter().position(|x| x.id == s);
-        cards.sort_by_cached_key(|c| {
-            (
-                column(&c.status),
-                c.rank.is_none(),
-                c.rank.clone(),
-                id_number(&c.id),
-                c.id.clone(),
-            )
-        });
+        sort_cards(&mut cards, options);
         let (users, users_error) = load_users(root);
         invalid.extend(users_error);
-        let stray = if invalid
-            .iter()
-            .any(|i| i.error.starts_with("unknown status"))
-        {
-            self.stray_cards(root, def)
-                .into_iter()
-                .map(|card| Stray {
-                    id: card.id,
-                    path: card.path,
-                    status: card.status,
-                })
-                .collect()
-        } else {
-            Vec::new()
-        };
         Some(Board {
             stray,
             id: def.id.clone(),
@@ -845,7 +851,7 @@ impl Config {
             priority_defaults: HashMap::from(PRIORITY_DEFAULTS),
             areas: options.areas.clone(),
             users,
-            cards,
+            cards: cards.into_iter().map(project).collect(),
             archived_count,
             invalid,
             link_tasks,
@@ -1017,7 +1023,7 @@ impl Config {
         self.card_from_yaml(path, doc, &file.to_text(), file.body())
     }
 
-    fn scan_card(&self, path: String, text: &str) -> Result<Option<Card>, String> {
+    fn scan_card(&self, path: String, text: &str) -> Result<Option<(Card, TaskFile)>, String> {
         let file = match TaskFile::parse(text) {
             Ok(file) => file,
             Err(ParseError::MissingFrontmatter) => return Ok(None),
@@ -1038,7 +1044,10 @@ impl Config {
             Ok(docs) => docs
                 .first()
                 .filter(|doc| is_task(doc))
-                .map(|doc| self.card_from_yaml(path, doc, text, file.body()))
+                .map(|doc| {
+                    self.card_from_yaml(path, doc, text, file.body())
+                        .map(|card| (card, file))
+                })
                 .transpose(),
             Err(error) if declares_task_in_broken_yaml(file.frontmatter()) => {
                 Err(error.to_string())
@@ -1140,6 +1149,19 @@ fn declares_task_in_broken_yaml(yaml: &str) -> bool {
         key_colon(line, "type").is_some()
             && Yaml::load_from_str(line).is_ok_and(|docs| docs.first().is_some_and(is_task))
     })
+}
+
+pub(crate) fn sort_cards(cards: &mut [Card], options: &BoardOptions) {
+    let column = |s: &str| options.statuses.iter().position(|x| x.id == s);
+    cards.sort_by_cached_key(|c| {
+        (
+            column(&c.status),
+            c.rank.is_none(),
+            c.rank.clone(),
+            id_number(&c.id),
+            c.id.clone(),
+        )
+    });
 }
 
 pub(crate) fn duplicate_ids<'a>(

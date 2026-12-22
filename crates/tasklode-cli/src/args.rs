@@ -55,7 +55,7 @@ pub struct Cli {
     /// Board ID (task ID commands search all boards by default), or a folder for init
     #[arg(long, global = true, value_name = "ID_OR_FOLDER")]
     pub board: Option<String>,
-    /// Print JSON to stdout
+    /// Print JSON results to stdout and command errors to stderr
     #[arg(long, global = true)]
     pub json: bool,
     /// Attribute writes to a user from users.yml
@@ -303,6 +303,9 @@ pub enum Command {
         /// Report the selected release without installing it
         #[arg(long)]
         check: bool,
+        /// Leave the running login service on its current version
+        #[arg(long)]
+        no_restart: bool,
         /// Select a release tag, including an older version
         #[arg(long, value_name = "TAG")]
         version: Option<String>,

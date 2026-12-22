@@ -11,7 +11,15 @@ pub fn emit(output: impl Display) -> Result<(), WriteError> {
     writeln!(io::stdout().lock(), "{output}").map_err(|e| WriteError::File(format!("stdout: {e}")))
 }
 
-pub fn report_error(message: &str) {
+pub fn report_error(json: bool, code: &str, message: &str) {
+    if json {
+        eprintln!("{}", json!({"error": {"code": code, "message": message}}));
+        return;
+    }
+    text_error(message);
+}
+
+pub fn text_error(message: &str) {
     eprintln!("error: {}", single_line(message));
 }
 

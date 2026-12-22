@@ -84,6 +84,16 @@ impl std::fmt::Display for WriteError {
                 "{}: task ID allocation is busy; try again",
                 path.display()
             ),
+            Self::Busy(path)
+                if path
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(|name| {
+                        name.starts_with("setup-manifest") && name.ends_with(".json")
+                    }) =>
+            {
+                write!(f, "{}: setup manifest is busy; try again", path.display())
+            }
             Self::Busy(path) => write!(
                 f,
                 "{}: a write is already in progress or left a temporary file",

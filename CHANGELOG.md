@@ -4,6 +4,24 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.0.16] — Faster reads, agent-friendly CLI, service restart on update
+
+### Added
+
+- CLI errors with `--json` include a stable reason code on stderr so scripts can distinguish an empty queue from a failed request.
+- `tasklode help agents` explains how to handle untrusted task content and use the version from `show` for a conditional edit.
+
+### Changed
+
+- `tasklode self-update` restarts the running login service and checks its version after installation. Use `--no-restart` to skip the restart.
+- Speed up task reads and automatic archiving, and share live reload scans across clients of the same repository.
+
+### Fixed
+
+- `tasklode setup --undo` no longer fails on a brief manifest lock immediately after an import.
+- `next --claim` skips tasks already assigned in progress and can claim the next available task in the same column.
+- `tasklode version --json` returns the installed version as a JSON object.
+
 ## [0.0.15] — Safer writes and commits, interface polish
 
 ### Changed
@@ -243,7 +261,8 @@ All notable changes to this project are documented here. The format follows [Kee
 - CLI for people and agents: `list`, `show`, `new`, `move`, `edit`, `note`, `next`, `archive`, `restore`, `validate`, `user`, `priority`, `serve`; `--json`, `--fields`, `--as`.
 - Agent workflow guide and a reusable skill.
 
-[Unreleased]: https://github.com/FTarkowski/tasklode/compare/v0.0.15...HEAD
+[Unreleased]: https://github.com/FTarkowski/tasklode/compare/v0.0.16...HEAD
+[0.0.16]: https://github.com/FTarkowski/tasklode/compare/v0.0.15...v0.0.16
 [0.0.15]: https://github.com/FTarkowski/tasklode/compare/v0.0.14...v0.0.15
 [0.0.14]: https://github.com/FTarkowski/tasklode/compare/v0.0.13...v0.0.14
 [0.0.13]: https://github.com/FTarkowski/tasklode/compare/v0.0.12...v0.0.13
