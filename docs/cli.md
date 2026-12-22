@@ -156,7 +156,11 @@ The service writes `service.log` under `$XDG_STATE_HOME/tasklode/` (defaults to 
 
 ## Update Tasklode
 
-`tasklode self-update` checks the GitHub release list, including pre-releases, and installs the newest published release if its version is newer. Use `--check` to see the selected version and release notes without downloading an archive or changing files. To select a specific release, pass `--version TAG` or set `TASKLODE_VERSION`. An explicit tag can also select an older version, and the flag takes precedence over the environment variable.
+`tasklode self-update` checks the GitHub release list, including pre-releases, and installs the newest published release if its version is newer. Use `--check` to see the selected version and a link to the release notes without downloading an archive or changing files. To select a specific release, pass `--version TAG` or set `TASKLODE_VERSION`. An explicit tag can also select an older version, and the flag takes precedence over the environment variable.
+
+Checks run only on request. Even with `--check`, the updater asks `api.github.com` for the release list or the selected tag. It sends `User-Agent: tasklode`. The install commands in the README fetch the scripts from `raw.githubusercontent.com`. The scripts skip the API lookup when `TASKLODE_VERSION` is set.
+
+When installing a release, both the scripts and the updater request the platform archive and `SHA256SUMS` from `github.com` and follow download redirects. The URLs identify the release tag and the archive name identifies the OS and CPU architecture. GitHub receives the client IP and HTTP headers. These requests include no task content or local repository paths.
 
 Updates use `curl` and `tar` and verify the archive against the release's `SHA256SUMS` before replacing the running executable. The install directory must be writable. On Windows, the previous executable is kept as `tasklode.exe.old` until the next update.
 

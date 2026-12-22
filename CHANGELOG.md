@@ -6,6 +6,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Changed
 
+- Ask browsers to skip DNS prefetching for links on the local board and document network access for avatars, installation and updates.
 - Buttons and cards no longer move up on hover, in both interface styles.
 - Scroll a long list of notes inside the task window instead of stretching it, starting at the newest note.
 - Say in the delete dialog how many tasks keep a column from being deleted, instead of trying and failing.

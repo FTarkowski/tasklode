@@ -148,3 +148,14 @@ Candidate libraries (to evaluate, not decided): `axum` (HTTP), `notify` (file wa
 | Leaked agent token (server mode) | per-agent tokens with scopes, expiry and revocation; tokens never in the repo |
 
 The Content Security Policy allows scripts from the same origin. The theme script loads from `/theme.js` in the document head before the first paint. Inline CSS is allowed in `style-src` because the drag-and-drop library inserts a style element at runtime.
+
+### Network access
+
+The installed board serves its own scripts, styles and icons and uses system fonts. The browser sends task edits, preferences and live reload requests to the same local server on `127.0.0.1`. The CLI checks for the background service with a local `HEAD /api/repositories` request. Tasklode sends no telemetry or crash reports.
+
+- **Member avatars** are off by default. Check `show_avatars` in `.tasklode/preferences/<id>.yml` before opening a new clone. A saved `true` enables automatic image requests on Board, Table and Members. Without a current member, the browser remembers the setting locally. Turn it off in **Settings → Appearance → Show member avatars**.
+- For each GitHub avatar, the browser requests `https://github.com/<username>.png?size=40` and may follow a redirect to `avatars.githubusercontent.com`. GitHub sees the requested username, client IP and normal browser headers. The browser omits the board URL as a referrer. GitLab-only profiles use initials.
+- **External links** open documentation on GitHub, profiles on GitHub or GitLab, or destinations specified in task Markdown. The preview skips raw HTML and images. The server sends `Referrer-Policy: no-referrer` and asks browsers to skip speculative DNS lookups for links with `X-DNS-Prefetch-Control: off`. Browser support varies.
+- **Installation and updates** use [GitHub Releases](cli.md#update-tasklode) on demand. The board and login service never check for updates.
+
+Tasklode reads local Git history and status and makes local commits on request. It runs no fetch, pull or push. Git hooks, filters and applications you open files with can have their own network behavior.
