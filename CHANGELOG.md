@@ -22,6 +22,7 @@ All notable changes to this project are documented here. The format follows [Kee
 - Keep copied tasks out of auto-archive until their own time in the column passes, skip tasks with an invalid `status_since` and report it in `validate`, and leave a task for the next check when its file changed after the scan.
 - Refuse to read or write repository metadata through symbolic links, including a linked `.tasklode/` directory.
 - Keep symbolic links to tasks intact when adding notes, archiving, restoring or moving cards. Changes go to the target file inside the repository.
+- Align `tasklode list` columns and shorten titles without splitting emoji, wide characters or letters with combining marks.
 
 ## [0.0.14] — Auto-archive, Elevated style, per-board settings
 

@@ -47,7 +47,7 @@ The [personal display and interaction preferences](task-format.md#8-preferencesi
 | `init [--board FOLDER] [--prefix PREFIX]` | Run from the repository root or pass `--root`. Create `.tasklode/config.yml` with one board called `main` and an empty `.tasklode/users.yml` if missing. The folder defaults to `.tasklode/boards/main` and is created if needed. Existing notes and tasks stay in place. The prefix defaults to `TL`. An existing config causes exit 2. |
 | `adopt FOLDER [--dry-run] [--status S]` | Add missing task fields to Markdown files directly in a configured board folder. Preview the additions per file with `--dry-run`. Set the column for files missing a status with `--status S`. |
 | `import FILE --format gfm\|csv\|yaml\|todotxt [--dry-run] [--status S]` | Create one task per item on the selected board. Use `--dry-run` to preview counts, duplicates and unmapped items. See [Import a list](#import-a-list). |
-| `list` | Show active cards in column and rank order. Repeat `--status S` to match any of those statuses. Combine with exact `--assignee @x`, `--tag t` and `--priority p` filters. Use `--archived` to see only archived cards. Use `--fields id,title,status` for just those columns. The table limits titles to the available terminal width, or 60 characters when redirected. |
+| `list` | Show active cards in column and rank order. Repeat `--status S` to match any of those statuses. Combine with exact `--assignee @x`, `--tag t` and `--priority p` filters. Use `--archived` to see only archived cards. Use `--fields id,title,status` for just those columns. The table limits titles to the available terminal width, or 60 terminal columns when redirected. |
 | `show ID` | Show an active task's fields and plain Markdown body. Use the JSON `version` to make a later edit conditional. `--fields id,title,status` selects specific fields. `--body-only` prints the Markdown body exactly when redirected. |
 | `next` | Show one active task. Search `next.columns` from `config.yml` in order, or search only the first non-done column if the setting is absent. Pass `--status todo review` (or repeat `--status`) to override the list. Columns in `done_statuses` are skipped. Tasks with unfinished prerequisites are also skipped by default. Set `respect_blocked_by: false` in `config.yml` or change it in **Settings → Board → Agent queue**. In the first column with a match, choose by configured priority order, then rank and task number. Unlisted or missing priorities sort after configured values. `--assignee @x` filters by an exact ID. Use `--fields id,title,status` to select output fields as with `show`. With no match, print `error: no task` to stderr and exit 1. Add `--claim --as @member` to claim the selected task before returning it. |
 | `link ID --blocked-by ID [ID...]` | Add one or more prerequisites in the given order. Use `--next ID [ID...]` to add suggested next steps. |
@@ -224,7 +224,7 @@ Command errors are printed as one line on stderr beginning with `error: `. Impor
 
 ## JSON output
 
-Task writes by ID and `new` identify the task by ID, board and title. Text output shortens long titles to 60 characters, while JSON includes the full title.
+Task writes by ID and `new` identify the task by ID, board and title. Text output shortens long titles to 60 terminal columns, while JSON includes the full title.
 
 | Command | Value |
 |---|---|

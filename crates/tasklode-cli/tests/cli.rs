@@ -668,6 +668,46 @@ fn lists_in_column_order_and_combines_filters() {
 }
 
 #[test]
+fn list_aligns_unicode_fields_by_terminal_column() {
+    let repo = Repo::empty();
+    fs::create_dir_all(repo.0.join(MAIN)).unwrap();
+    fs::write(
+        repo.0.join(".tasklode/config.yml"),
+        format!("statuses: [todo, 作業中🚀, done]\nboards: [{{id: main, path: {MAIN}}}]\n"),
+    )
+    .unwrap();
+    for (title, status) in [
+        ("Żółć", "todo"),
+        ("東京駅", "作業中🚀"),
+        ("e\u{301}👩‍💻❤️", "done"),
+    ] {
+        repo.text(&["new", "--title", title, "--status", status]);
+    }
+
+    assert_eq!(
+        repo.text(&["list", "--fields", "title,status,id"]),
+        "TITLE   STATUS    ID\n\
+         Żółć    todo      TL-1\n\
+         東京駅  作業中🚀  TL-2\n\
+         e\u{301}👩‍💻❤️   done      TL-3\n"
+    );
+    assert!(repo.text(&["list"]).contains("作業中🚀  -"));
+}
+
+#[test]
+fn list_keeps_whole_graphemes_before_the_ellipsis_and_full_titles_in_json() {
+    let repo = board_repo();
+    let prefix = "界".repeat(29);
+    let title = format!("{prefix}👩‍💻abc");
+    repo.text(&["new", "--title", &title]);
+    let fields = ["list", "--fields", "title,id"];
+    assert!(repo.text(&fields).ends_with(&format!("{prefix}…   TL-1\n")));
+    assert!(repo.text(&["list"]).ends_with(&format!("{prefix}…\n")));
+    assert_eq!(repo.json(&fields), json!([{"id": "TL-1", "title": title}]));
+    assert_eq!(repo.json(&["list"])[0]["title"], title);
+}
+
+#[test]
 fn shows_the_task_details_payload() {
     let repo = Repo::demo();
     let card = repo.json(&["list"])[2].clone();
