@@ -2177,15 +2177,9 @@ button:enabled:focus-visible, select:focus-visible {
   .columns:not([data-dragging='true']) .card:where(:hover) {
     border-color: var(--muted);
     background: color-mix(in srgb, var(--card), var(--text) 3%);
-    translate: 0 -1px;
   }
 
-  button:enabled:not([aria-disabled='true']):hover {
-    translate: 0 -1px;
-  }
-
-  .view-tabs button:enabled:hover, .task-table button:enabled:hover {
-    translate: none;
+  .view-tabs button:enabled:hover, .task-table button:enabled:hover, .filter-help-trigger:enabled:hover {
     background: transparent;
     color: var(--text);
   }
