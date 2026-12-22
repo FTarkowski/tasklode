@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Changed
+
+- Speed up task reads and automatic archiving, and share live reload scans across clients of the same repository.
+
 ## [0.0.15] — Safer writes and commits, interface polish
 
 ### Changed

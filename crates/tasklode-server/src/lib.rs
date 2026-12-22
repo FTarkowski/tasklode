@@ -25,7 +25,7 @@ use rust_embed::Embed;
 use serde::{Deserialize, Serialize};
 use tasklode_core::{
     BoardDef, Card, CardPosition, Config, Created, Direction, NewNote, NewStatus, NewTask,
-    StatusPatch, TaskPatch, WriteError, board_fingerprint,
+    StatusPatch, TaskPatch, WriteError,
 };
 use tokio::sync::Mutex;
 
@@ -255,12 +255,10 @@ async fn changes(
 }
 
 async fn scan_board(app: &App) -> Result<(String, Vec<tasklode_core::Renumbered>), Response> {
-    let result = if app.read_only {
-        let root = app.root.clone();
-        tokio::task::spawn_blocking(move || (board_fingerprint(&root), Vec::new())).await
-    } else {
-        app.repairs.scan(&app.root, &app.writer).await
-    };
+    let result = app
+        .repairs
+        .scan(&app.root, &app.writer, app.read_only)
+        .await;
     result.map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response())
 }
 
@@ -271,41 +269,50 @@ async fn board(
     if !app.read_only {
         scan_board(&app).await?;
     }
-    let board = config(&app)?.load_board(&app.root, &id);
-    Ok(match board {
-        Some(board) => {
-            let mut json = serde_json::to_value(&board).expect("board serializes");
-            include_card_dates(&mut json["cards"], board.cards);
-            json["read_only"] = app.read_only.into();
-            Json(json).into_response()
-        }
-        None => (StatusCode::NOT_FOUND, format!("no board `{id}`")).into_response(),
-    })
+    board_response(app, id, false).await
 }
 
-fn include_card_dates(json: &mut serde_json::Value, cards: Vec<Card>) {
-    for (json_card, card) in json
-        .as_array_mut()
-        .expect("board cards serialize as an array")
-        .iter_mut()
-        .zip(cards)
-    {
-        json_card["created"] = card.created.into();
-    }
+#[derive(Serialize)]
+struct DatedCard {
+    #[serde(flatten)]
+    card: Card,
+    created: String,
+}
+
+#[derive(Serialize)]
+struct BoardResponse {
+    #[serde(flatten)]
+    board: tasklode_core::Board<DatedCard>,
+    read_only: bool,
 }
 
 async fn archived_cards(
     Extension(app): Extension<App>,
     Path(id): Path<String>,
-) -> Result<Json<serde_json::Value>, Response> {
-    config(&app)?
-        .load_board_with_archive_state(&app.root, &id, true)
-        .map(|board| {
-            let mut cards = serde_json::to_value(&board.cards).expect("board cards serialize");
-            include_card_dates(&mut cards, board.cards);
-            Json(cards)
+) -> Result<Response, Response> {
+    board_response(app, id, true).await
+}
+
+async fn board_response(app: App, id: String, archived: bool) -> Result<Response, Response> {
+    tokio::task::spawn_blocking(move || {
+        let board = config(&app)?
+            .load_board_as(&app.root, &id, archived, |mut card| DatedCard {
+                created: std::mem::take(&mut card.created),
+                card,
+            })
+            .ok_or_else(|| (StatusCode::NOT_FOUND, format!("no board `{id}`")).into_response())?;
+        Ok(if archived {
+            Json(board.cards).into_response()
+        } else {
+            Json(BoardResponse {
+                board,
+                read_only: app.read_only,
+            })
+            .into_response()
         })
-        .ok_or_else(|| (StatusCode::NOT_FOUND, format!("no board `{id}`")).into_response())
+    })
+    .await
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response())?
 }
 
 // Handlers that change files hold the writer lock and re-read what they edit.
@@ -567,8 +574,12 @@ async fn task_details(
     Extension(app): Extension<App>,
     Path((board, id)): Path<(String, String)>,
 ) -> Result<Response, Response> {
-    let result = config(&app)?.task_details(&app.root, &board, &id).map(Json);
-    Ok(written(result, StatusCode::OK))
+    tokio::task::spawn_blocking(move || {
+        let result = config(&app)?.task_details(&app.root, &board, &id).map(Json);
+        Ok(written(result, StatusCode::OK))
+    })
+    .await
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response())?
 }
 
 async fn edit_task(
@@ -780,6 +791,7 @@ mod tests {
     use super::*;
     use axum::body::{Body, to_bytes};
     use axum::http::Method;
+    use tasklode_core::board_fingerprint;
     use tower::ServiceExt;
 
     async fn get(path: &str, host: &str) -> (StatusCode, String) {
@@ -909,6 +921,45 @@ mod tests {
         let payload: serde_json::Value = serde_json::from_str(&body).unwrap();
         assert_eq!(payload["fingerprint"].as_str().unwrap().len(), 16);
         assert_eq!(get("/api/changes", host).await, (status, body));
+    }
+
+    #[tokio::test]
+    async fn external_edit_wakes_all_read_only_clients() {
+        let root = std::env::temp_dir().join(format!("tasklode-polls-{}", std::process::id()));
+        std::fs::create_dir_all(root.join(".tasklode")).unwrap();
+        std::fs::write(
+            root.join(".tasklode/config.yml"),
+            "statuses: [todo]\nboards: [{ id: main, path: . }]\n",
+        )
+        .unwrap();
+        let task = root.join("TL-1.md");
+        let text = "---\ntype: task\nid: TL-1\ntitle: First\ntask_status: todo\ncreated: 2026-01-01\n---\n";
+        std::fs::write(&task, text).unwrap();
+        let app = router(root.clone(), 4280, true);
+        let uri = format!("/api/changes?since={}", board_fingerprint(&root));
+        let mut polls = Vec::new();
+        for _ in 0..5 {
+            polls.push(tokio::spawn(app.clone().oneshot(write(
+                Method::GET,
+                &uri,
+                "",
+            ))));
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(polls.iter().all(|poll| !poll.is_finished()));
+        std::fs::write(task, format!("{text}Changed outside the browser")).unwrap();
+        let expected = board_fingerprint(&root);
+        for poll in polls {
+            let reply = tokio::time::timeout(Duration::from_secs(2), poll)
+                .await
+                .unwrap()
+                .unwrap()
+                .unwrap();
+            let body = to_bytes(reply.into_body(), usize::MAX).await.unwrap();
+            let payload: serde_json::Value = serde_json::from_slice(&body).unwrap();
+            assert_eq!(payload["fingerprint"], expected);
+        }
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     async fn send(root: PathBuf, req: Request) -> StatusCode {

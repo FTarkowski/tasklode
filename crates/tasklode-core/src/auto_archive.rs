@@ -9,7 +9,7 @@ use std::path::Path;
 use serde::Serialize;
 
 use crate::WriteError;
-use crate::board::Config;
+use crate::board::{Config, duplicate_ids, sort_cards};
 use crate::tasks::{is_date, today};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -31,22 +31,33 @@ impl Config {
         root: &Path,
         today: i64,
     ) -> Result<Vec<AutoArchived>, WriteError> {
+        let has_rule = |def| {
+            self.effective(def)
+                .statuses
+                .iter()
+                .any(|s| s.auto_archive_days.is_some())
+        };
+        if !self.boards.iter().any(has_rule) {
+            return Ok(Vec::new());
+        }
+        // Boards without rules and archived cards still participate in duplicate checks.
+        let boards: Vec<_> = self
+            .boards
+            .iter()
+            .map(|def| (def, self.read_board(root, def).0))
+            .collect();
+        let duplicates = duplicate_ids(root, boards.iter().flat_map(|(_, cards)| cards));
         let mut writer = self.clone();
         writer.actor.get_or_insert_with(|| "system".into());
         let mut archived = Vec::new();
-        for def in &self.boards {
-            let options = self.effective(def);
-            if options
-                .statuses
-                .iter()
-                .all(|s| s.auto_archive_days.is_none())
-            {
+        for (def, mut cards) in boards {
+            if !has_rule(def) {
                 continue;
             }
-            let Some(board) = self.load_board(root, &def.id) else {
-                continue;
-            };
-            for card in board.cards {
+            let options = self.effective(def);
+            cards.retain(|card| !card.archived && !duplicates.contains(&card.id));
+            sort_cards(&mut cards, options);
+            for card in cards {
                 let Some(days) = options
                     .statuses
                     .iter()
@@ -127,6 +138,29 @@ mod tests {
     }
 
     const CONFIG: &str = "statuses:\n  - todo\n  - id: done\n    auto_archive_days: 7\nboards: [{ id: main, path: board }]\n";
+
+    #[test]
+    fn archived_duplicate_on_another_board_prevents_automatic_writes() {
+        let dir =
+            repo(&CONFIG.replace("path: board }", "path: board }, { id: other, path: other }"));
+        fs::create_dir(dir.0.join("other")).unwrap();
+        task(&dir, "TL-1", "done", "");
+        task(&dir, "TL-2", "done", "");
+        let path = dir.0.join("board/TL-1.md");
+        let original = fs::read_to_string(&path).unwrap();
+        fs::write(
+            dir.0.join("other/copy.md"),
+            original.replace("type: task", "type: task\narchived: true"),
+        )
+        .unwrap();
+        let archived = Config::load(&dir.0)
+            .unwrap()
+            .auto_archive_on(&dir.0, day_number("2026-12-01").unwrap())
+            .unwrap();
+        assert_eq!(archived.len(), 1);
+        assert_eq!(archived[0].id, "TL-2");
+        assert_eq!(fs::read_to_string(path).unwrap(), original);
+    }
 
     #[test]
     fn day_number_matches_known_dates() {

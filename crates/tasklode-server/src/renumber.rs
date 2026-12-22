@@ -13,11 +13,12 @@ pub(super) const INTERVAL: Duration = Duration::from_millis(500);
 const AUTO_ARCHIVE_INTERVAL: Duration = Duration::from_secs(60);
 
 #[derive(Default)]
-pub(super) struct Repairs(Mutex<HashMap<PathBuf, Scan>>);
+pub(super) struct Repairs(Mutex<HashMap<PathBuf, Arc<Mutex<Scan>>>>);
 
 #[derive(Default)]
 struct Scan {
     fingerprint: String,
+    latest: Option<(Instant, String)>,
     notice: Option<(Instant, Vec<Renumbered>)>,
     auto_archived_at: Option<Instant>,
 }
@@ -27,11 +28,28 @@ impl Repairs {
         &self,
         root: &Path,
         writer: &Arc<Mutex<()>>,
+        read_only: bool,
     ) -> Result<(String, Vec<Renumbered>), tokio::task::JoinError> {
+        let state = self
+            .0
+            .lock()
+            .await
+            .entry(root.to_path_buf())
+            .or_default()
+            .clone();
+        // Serialize only scans of this repository, including the first fingerprint.
+        let mut scan = state.lock().await;
+        if let Some((at, current)) = &scan.latest
+            && at.elapsed() < INTERVAL
+        {
+            return Ok((current.clone(), scan.notices()));
+        }
         let path = root.to_path_buf();
         let fingerprint = tokio::task::spawn_blocking(move || board_fingerprint(&path)).await?;
-        let mut scans = self.0.lock().await;
-        let scan = scans.entry(root.to_path_buf()).or_default();
+        if read_only {
+            scan.latest = Some((Instant::now(), fingerprint.clone()));
+            return Ok((fingerprint, Vec::new()));
+        }
         let mut current = fingerprint.clone();
         let changed = scan.fingerprint != fingerprint;
         if changed {
@@ -98,12 +116,8 @@ impl Repairs {
                 current = after;
             }
         }
-        let changes = scan
-            .notice
-            .as_ref()
-            .filter(|(at, _)| at.elapsed() < Duration::from_secs(10))
-            .map_or_else(Vec::new, |(_, changes)| changes.clone());
-        Ok((current, changes))
+        scan.latest = Some((Instant::now(), current.clone()));
+        Ok((current, scan.notices()))
     }
 
     pub(super) async fn watch(&self, repos: &Repositories, writer: &Arc<Mutex<()>>) {
@@ -118,10 +132,19 @@ impl Repairs {
                     .collect(),
             };
             for root in &roots {
-                let _ = self.scan(root, writer).await;
+                let _ = self.scan(root, writer, false).await;
             }
             self.0.lock().await.retain(|root, _| roots.contains(root));
             tokio::time::sleep(INTERVAL).await;
         }
+    }
+}
+
+impl Scan {
+    fn notices(&self) -> Vec<Renumbered> {
+        self.notice
+            .as_ref()
+            .filter(|(at, _)| at.elapsed() < Duration::from_secs(10))
+            .map_or_else(Vec::new, |(_, changes)| changes.clone())
     }
 }

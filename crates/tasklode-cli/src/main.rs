@@ -523,9 +523,7 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
                 .as_deref()
                 .map(|value| output::parse_fields(value, true))
                 .transpose()?;
-            let (board, card) = active_task(&id)?;
-            let id = card.id;
-            let task = config.task_details(&root, board, &id)?;
+            let (board, task) = config.show_task(&root, selected_board, &id)?;
             output::show(board, &task, json, fields.as_deref(), body_only)?;
         }
         Command::Link {

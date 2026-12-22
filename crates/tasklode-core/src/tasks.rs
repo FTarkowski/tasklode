@@ -439,6 +439,16 @@ impl Config {
                 .filter(|(_, card)| matches_task_id(&card.id, input))
                 .collect();
         }
+        Self::select_task(root, board, input, archived, matches)
+    }
+
+    fn select_task<'a>(
+        root: &Path,
+        board: Option<&str>,
+        input: &str,
+        archived: bool,
+        mut matches: Vec<(&'a str, Card)>,
+    ) -> Result<(&'a str, Card), WriteError> {
         let duplicates = duplicate_ids(root, matches.iter().map(|(_, card)| card));
         if let Some(id) = duplicates.iter().min() {
             return Err(duplicate_task_error(id, &matches));
@@ -467,15 +477,103 @@ impl Config {
         board: &str,
         id: &str,
     ) -> Result<TaskDetails, WriteError> {
-        let (snapshot, _, text) = self.read_task(root, board, id)?;
-        let file = TaskFile::parse(&text).map_err(|e| WriteError::Invalid(e.to_string()))?;
-        let details = self
-            .details(snapshot.path.clone(), &file)?
-            .with_links(snapshot);
-        if details.card.id != id || details.card.archived {
-            return Err(WriteError::NotFound(format!("no task `{id}`")));
+        self.lookup_details(root, Some(board), id, false)
+            .map(|(_, details)| details)
+    }
+
+    /// Resolve a CLI argument and read its details from the same repository snapshot.
+    pub fn show_task<'a>(
+        &'a self,
+        root: &Path,
+        board: Option<&str>,
+        input: &str,
+    ) -> Result<(&'a str, TaskDetails), WriteError> {
+        self.lookup_details(root, board, input, true)
+    }
+
+    fn lookup_details<'a>(
+        &'a self,
+        root: &Path,
+        board: Option<&str>,
+        input: &str,
+        shorthand: bool,
+    ) -> Result<(&'a str, TaskDetails), WriteError> {
+        if let Some(id) = board
+            && !self.boards.iter().any(|def| def.id == id)
+        {
+            return Err(WriteError::NotFound(format!("no board `{id}`")));
         }
-        Ok(details)
+        let matches = |id: &str| {
+            if shorthand {
+                matches_task_id(id, input)
+            } else {
+                id == input
+            }
+        };
+        let mut body = None;
+        let mut candidates = Vec::new();
+        let mut stray = Vec::new();
+        let mut boards = Vec::new();
+        for def in &self.boards {
+            let (found, _) = self.read_board_with(root, def, |card, text, known| {
+                if !matches(&card.id) {
+                    return;
+                }
+                let candidate = (def.id.as_str(), card.clone());
+                if known {
+                    candidates.push(candidate);
+                    if !card.archived && board.is_none_or(|id| id == def.id) {
+                        // Only the first match can win. Ambiguous IDs are rejected below.
+                        body.get_or_insert_with(|| text.to_owned());
+                    }
+                } else if !card.archived {
+                    stray.push(candidate);
+                }
+            });
+            boards.push((def, found));
+        }
+        let missing = || WriteError::NotFound(format!("no task `{input}`"));
+        let (board, mut card) = if shorthand {
+            if candidates.is_empty() {
+                let (_, card) = Self::select_task(root, board, input, false, stray)?;
+                return Err(WriteError::NotFound(format!("no task `{}`", card.id)));
+            }
+            Self::select_task(root, board, input, false, candidates)?
+        } else {
+            candidates
+                .into_iter()
+                .find(|(id, c)| Some(*id) == board && !c.archived)
+                .ok_or_else(missing)?
+        };
+        let selected = self.board(board)?;
+        boards.retain(|(def, _)| def.id == board || def.resolved_path != selected.resolved_path);
+        let duplicates = duplicate_ids(root, boards.iter().flat_map(|(_, cards)| cards));
+        if duplicates.contains(&card.id) {
+            return Err(missing());
+        }
+        // Only prerequisites and incoming edges can affect this card.
+        let blockers: std::collections::HashSet<_> = card.blocked_by.iter().collect();
+        let related = boards
+            .iter()
+            .flat_map(|(def, cards)| cards.iter().map(|c| (def.id.as_str(), c)))
+            .filter(|(_, c)| {
+                !duplicates.contains(&c.id)
+                    && (blockers.contains(&c.id)
+                        || c.blocked_by.contains(&card.id)
+                        || c.next_steps.contains(&card.id))
+            });
+        crate::links::LinkGraph::new(related, self).populate(&mut card);
+        task_target(root, &root.join(&card.path))?;
+        let body = body.ok_or_else(missing)?;
+        Ok((
+            board,
+            TaskDetails {
+                created: card.created.clone(),
+                card,
+                notes: notes_range(&body),
+                body,
+            },
+        ))
     }
 
     pub fn edit_task(
@@ -1445,6 +1543,49 @@ fn civil_date(days: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn details_match_board_links_across_boards_and_archive() {
+        let repo = crate::tempdir::Dir::new();
+        let root = &repo.0;
+        Config::init(root, "board", "TL").unwrap();
+        fs::create_dir(root.join("other")).unwrap();
+        fs::write(root.join(".tasklode/config.yml"), "statuses: [todo, done]\ndone_statuses: [done]\nboards: [{ id: main, path: board }, { id: other, path: other }]\n").unwrap();
+        let write = |folder: &str, id: &str, extra: &str| {
+            fs::write(root.join(folder).join(format!("{id}.md")), format!("---\ntype: task\nid: {id}\ntitle: Sample\ncreated: 2026-01-01\n{extra}\n---\n{id} body")).unwrap();
+        };
+        write("board", "TL-1", "task_status: todo\nblocked_by: [TL-2]");
+        write("other", "TL-2", "task_status: done\narchived: true");
+        write(
+            "other",
+            "TL-3",
+            "task_status: todo\nblocked_by: [TL-1]\nnext_steps: [TL-1]",
+        );
+        let config = Config::load(root).unwrap();
+        let details = config.task_details(root, "main", "TL-1").unwrap();
+        assert_eq!(
+            details.card,
+            config.load_board(root, "main").unwrap().cards[0]
+        );
+        assert!(details.card.ready);
+        assert_eq!(details.card.blocks, ["TL-3"]);
+        assert_eq!(details.card.previous_steps, ["TL-3"]);
+        assert_eq!(details.body, "TL-1 body");
+        assert_eq!(
+            config.show_task(root, None, "#1").unwrap().1.card,
+            details.card
+        );
+        write("board", "TL-2", "task_status: done");
+        assert!(
+            !config
+                .task_details(root, "main", "TL-1")
+                .unwrap()
+                .card
+                .ready
+        );
+        write("other", "TL-1", "task_status: done\narchived: true");
+        assert!(config.task_details(root, "main", "TL-1").is_err());
+    }
 
     #[cfg(unix)]
     #[test]
