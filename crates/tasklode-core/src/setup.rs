@@ -100,7 +100,11 @@ impl Setup {
         )
     }
 
-    pub fn read_import_source(root: &Path, path: &Path) -> Result<(String, String), WriteError> {
+    pub fn read_import_source(
+        root: &Path,
+        path: &Path,
+        format: ImportFormat,
+    ) -> Result<(String, String), WriteError> {
         if path.components().next().is_some_and(|part| {
             let name = part.as_os_str();
             name.eq_ignore_ascii_case(".git") || name.eq_ignore_ascii_case(META)
@@ -110,13 +114,12 @@ impl Setup {
             ));
         }
         let source = checked_path(root, path)?;
-        if !source.is_file() {
+        if format != ImportFormat::BacklogMd && !source.is_file() {
             return Err(WriteError::Invalid(
                 "choose a task list file inside the repository".into(),
             ));
         }
-        let original =
-            fs::read_to_string(&source).map_err(|error| settings_error(&source, &error))?;
+        let original = format.read_source(&source)?;
         if Self::is_migrated(&original) {
             return Err(WriteError::Refused(
                 "the source is already marked as migrated".into(),
@@ -312,9 +315,16 @@ impl Setup {
                             })
                             .transpose()
                             .map_err(|error| WriteError::Invalid(error.to_string()))?;
-                        for (_, task) in tasks {
+                        let mut ids = crate::import::ImportIds::default();
+                        let mut planned_tasks = Vec::with_capacity(tasks.len());
+                        for (_, row) in tasks {
                             highest = next_after(highest)?;
                             let id = format!("{}-{highest}", config.id_prefix);
+                            ids.record(&row, &id);
+                            planned_tasks.push((id, row));
+                        }
+                        for (id, mut task) in planned_tasks {
+                            ids.resolve(&mut task, &id);
                             let (title, text) = config.render_imported_task(
                                 root,
                                 config.board_options(board)?,
@@ -467,7 +477,12 @@ impl Setup {
         folder: &Path,
         count: usize,
     ) -> Result<(), WriteError> {
-        if count == 0 || format == ImportFormat::Csv {
+        if count == 0
+            || matches!(
+                format,
+                ImportFormat::Csv | ImportFormat::Github | ImportFormat::BacklogMd
+            )
+        {
             return Ok(());
         }
         if Self::is_migrated(original) {

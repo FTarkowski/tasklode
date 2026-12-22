@@ -13,6 +13,8 @@ export default function BoardImportDialog({ trigger, version, disabled, onChange
   onClose: () => void
 }) {
   const [preview, setPreview] = useState<BoardImportPreview>()
+  const [format, setFormat] = useState('')
+  const canMark = !['github', 'backlog-md'].includes(preview?.format ?? format)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
 
@@ -44,20 +46,22 @@ export default function BoardImportDialog({ trigger, version, disabled, onChange
         {(controlId) => <input id={controlId} name="path" required autoComplete="off" spellCheck={false} data-initial-focus />}
       </Field>
       <Field label={t('boardSettings.importFormat')}>
-        {(controlId) => <select id={controlId} name="format" defaultValue="">
+        {(controlId) => <select id={controlId} name="format" defaultValue="" onChange={event => setFormat(event.target.value)}>
           <option value="">{t('boardSettings.importAuto')}</option>
           <option value="gfm">{t('boardSettings.format.gfm')}</option>
           <option value="csv">{t('boardSettings.format.csv')}</option>
           <option value="yaml">{t('boardSettings.format.yaml')}</option>
           <option value="todotxt">{t('boardSettings.format.todotxt')}</option>
+          <option value="github">{t('boardSettings.format.github')}</option>
+          <option value="backlog-md">{t('boardSettings.format.backlog-md')}</option>
         </select>}
       </Field>
       <Field label={t('boardSettings.id')}>
         {(controlId) => <input id={controlId} name="id" placeholder={preview?.id ?? t('boardSettings.importDefaultId')}
           maxLength={60} pattern={'[A-Za-z0-9][A-Za-z0-9_\\-]*'} autoComplete="off" spellCheck={false} />}
       </Field>
-      <label>
-        <input type="checkbox" name="mark_migrated" defaultChecked /> {t('boardSettings.markMigrated')}
+      <label hidden={!canMark}>
+        <input type="checkbox" name="mark_migrated" disabled={!canMark} defaultChecked /> {t('boardSettings.markMigrated')}
       </label>
     </fieldset>
     <button type="button" disabled={disabled || loading} onClick={(event) => {
@@ -72,6 +76,9 @@ export default function BoardImportDialog({ trigger, version, disabled, onChange
         count: Object.values(preview.columns).reduce((sum, count) => sum + count, 0),
       })}</p>
       <ul>{Object.entries(preview.columns).map(([column, count]) => <li key={column}>{column} ({count})</li>)}</ul>
+      {preview.warnings.map(({ line, reason }, index) => <p key={index}>
+        {t('boardSettings.importWarning', { line, reason })}
+      </p>)}
     </div>}
   </EditorDialog>
 }

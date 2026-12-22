@@ -46,7 +46,7 @@
 }
 
 /* Buttons become filled pills; inputs keep their outline so fields stay recognizable. */
-:where(:root[data-style='elevated']) button:not(.filter-help-trigger) {
+:where(:root[data-style='elevated']) button:not(:where(.filter-help-trigger)) {
   border-color: transparent;
   border-radius: 999px;
   background: var(--button-fill);
@@ -73,7 +73,7 @@
 }
 
 /* Rounded ends need more room so they do not cut into the text. */
-:where(:root[data-style='elevated']) :is(button:not(.filter-help-trigger), select) {
+:where(:root[data-style='elevated']) :is(button:not(:where(.filter-help-trigger)), select) {
   padding-inline: 10px;
 }
 

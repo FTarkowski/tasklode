@@ -1,0 +1,4 @@
+[
+  {"number":7,"title":"Plant mint","body":"Use a pot.","state":"OPEN","labels":[{"name":"garden"}],"assignees":[{"login":"sam"},{"login":"guest"}],"createdAt":"2025-05-04T10:00:00Z","closedAt":null,"url":"https://github.com/example/garden/issues/7"},
+  {"number":8,"title":"Find seeds","body":"","state":"CLOSED","labels":[],"assignees":[],"createdAt":"2025-04-04T10:00:00Z","closedAt":"2025-04-05T10:00:00Z","url":"https://github.com/example/garden/issues/8"}
+]

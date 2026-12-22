@@ -863,13 +863,10 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
 }
 
 fn import_format(format: &str) -> ImportFormat {
-    match format {
-        "gfm" => ImportFormat::Gfm,
-        "csv" => ImportFormat::Csv,
-        "yaml" => ImportFormat::Yaml,
-        "todotxt" => ImportFormat::TodoTxt,
-        _ => unreachable!("clap validates the format"),
-    }
+    ImportFormat::ALL
+        .into_iter()
+        .find_map(|(name, adapter)| (name == format).then_some(adapter))
+        .expect("clap validates the format")
 }
 
 fn edit_task(

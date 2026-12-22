@@ -497,6 +497,7 @@ export interface BoardImportPreview {
   id: string
   format: string
   source_version: string
+  warnings: { line: number, reason: string }[]
   columns: Record<string, number>
   skipped: number
   problems: number

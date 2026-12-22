@@ -39,14 +39,14 @@ The [personal display and interaction preferences](task-format.md#8-preferencesi
 | `status`, `--status` | Show the version, background service and registered repositories, and this repository’s board URL and open task counts. Discovers the repository from the current directory or `--root`. Outside a Tasklode repository, prints setup guidance and exits successfully. |
 | `setup` | Find task sources and configure one or more boards. See [First run](#first-run) for all flags and undo. |
 | `board list` | List configured boards in order with their ID, folder and open task count. JSON rows use `id`, `folder` and `open_task_count`. Done and archived tasks are excluded. |
-| `board add ID --folder PATH [--import FILE --format F]` | Append one board to an existing configuration. Use a repository-relative folder and an explicit board ID. Optional import formats are `gfm`, `csv`, `yaml`, and `todotxt`. |
+| `board add ID --folder PATH [--import FILE --format F]` | Append one board to an existing configuration. Use a repository-relative folder and an explicit board ID. Optional import formats are `gfm`, `csv`, `yaml`, `todotxt`, `github`, and `backlog-md`. |
 | `board rename OLD NEW [--move-folder]` | Change a board ID. With `--move-folder`, rename a folder named after the old ID in the same parent directory. The destination must be free. |
 | `board move ID PATH` | Move the folder with a filesystem rename to an unused repository-relative path. Git picks up the changes in the working tree. |
 | `board remove ID [--delete-files]` | Remove the board from configuration. Files stay on disk unless `--delete-files` is supplied. This flag deletes the entire folder. At least one board must remain. |
 | `board default ID` | Move the board to the front and select it as the default. |
 | `init [--board FOLDER] [--prefix PREFIX]` | Run from the repository root or pass `--root`. Create `.tasklode/config.yml` with one board called `main` and an empty `.tasklode/users.yml` if missing. The folder defaults to `.tasklode/boards/main` and is created if needed. Existing notes and tasks stay in place. The prefix defaults to `TL`. An existing config causes exit 2. |
 | `adopt FOLDER [--dry-run] [--status S]` | Add missing task fields to Markdown files directly in a configured board folder. Preview the additions per file with `--dry-run`. Set the column for files missing a status with `--status S`. |
-| `import FILE --format gfm\|csv\|yaml\|todotxt [--dry-run] [--status S]` | Create one task per item on the selected board. Use `--dry-run` to preview counts, duplicates and unmapped items. See [Import a list](#import-a-list). |
+| `import FILE --format gfm\|csv\|yaml\|todotxt\|github\|backlog-md [--dry-run] [--status S]` | Create one task per item on the selected board. Use `--dry-run` to preview counts, duplicates and unmapped items. See [Import a list](#import-a-list). |
 | `list` | Show active cards in column and rank order. Repeat `--status S` to match any of those statuses. Combine with exact `--assignee @x`, `--tag t` and `--priority p` filters. Use `--archived` to see only archived cards. Use `--fields id,title,status` for just those columns. The table limits titles to the available terminal width, or 60 terminal columns when redirected. |
 | `show ID` | Show an active task's fields and plain Markdown body. Use the JSON `version` to make a later edit conditional. `--fields id,title,status` selects specific fields. `--body-only` prints the Markdown body exactly when redirected. |
 | `next` | Show one active task. Search `next.columns` from `config.yml` in order, or search only the first non-done column if the setting is absent. Pass `--status todo review` (or repeat `--status`) to override the list. Columns in `done_statuses` are skipped. Tasks with unfinished prerequisites are also skipped by default. Set `respect_blocked_by: false` in `config.yml` or change it in **Settings → Board → Agent queue**. In the first column with a match, choose by configured priority order, then rank and task number. Unlisted or missing priorities sort after configured values. `--assignee @x` filters by an exact ID. Use `--fields id,title,status` to select output fields as with `show`. With no match, exit 1 (`no_work` in JSON). Add `--claim --as @member` to claim the selected task before returning it. |
@@ -177,12 +177,27 @@ tasklode self-update --version v0.0.4
 
 ## Import a list
 
-Pass a UTF-8 source file. Each new Markdown file uses the board's folder and its [configured frontmatter keys](task-format.md#3-fields). The source stays byte-for-byte unchanged. Use `--status S` to send every item to a particular column, or let the source format choose. Open items without an explicit status go to the first column. Completed GFM, YAML, and todo.txt items go to the first column listed on the board that is in `done_statuses`. Supply `--status` if there is no done column.
+Pass a UTF-8 source file or a Backlog.md directory. Each new Markdown file uses the board's folder and its [configured frontmatter keys](task-format.md#3-fields). The source stays byte-for-byte unchanged. Use `--status S` to send every item to a particular column, or let the source format choose. Open items without an explicit status go to the first column. Completed GFM, YAML, todo.txt, GitHub and Backlog.md items go to the first column listed on the board that is in `done_statuses`. Supply `--status` if there is no done column.
 
 - **`gfm`** reads Markdown list items marked with `[ ]`, `[x]`, or `[X]`. It uses the nearest preceding Markdown heading as an area when its name exactly matches a configured area, or as a tag otherwise. Registered `@mentions` become assignees. A `due:YYYY-MM-DD` token or a standalone ISO date sets the due date. Indented continuation lines become the body.
 - **`csv`** requires a header with `title`. Optional columns are `status`, `assignees`, `priority`, `tags`, `due`, `area`, and `body`. Separate multiple assignees or tags within a field with commas or semicolons. Quote fields containing commas, line breaks or double quotes, and double literal quotes inside quoted fields. Unknown column names are reported.
 - **`yaml`** reads a top-level list or a list under `items`, `tasks`, `todos`, or `entries`. It accepts `title`, `name`, or `summary` for the title and `status` or `state` for the column. The values `done`, `closed`, and `completed` map to the first completed column. It reads `priority`, `area` / `category` / `project` / `labels`, and `due` / `deadline`. For a label list, the first usable label supplies the area when no area is set, and the labels also become tags. It places `notes` / `description` / `body` in the Markdown body and `path` / `link` / `url` on a `Docs:` line.
 - **`todotxt`** treats a leading `x` followed by whitespace as completed. Leading completion and creation dates are skipped. Priorities `(A)`, `(B)`, and `(C)` become `critical`, `high`, and `medium` when those priorities are listed in the configuration. Projects (`+website`) and contexts (`@home`) become tags. A `due:YYYY-MM-DD` token sets the due date.
+- **`github`** reads a local JSON array exported by GitHub CLI. Each issue becomes a task with its title, body, issue number, URL and creation date. Open issues go to the first column and closed issues to the first completed column. Diagnostics count issues from 1, even in a single-line export.
+- **`backlog-md`** accepts either the project’s `backlog/` directory or its `tasks/` subdirectory. It reads `task-*.md` in filename order, counting files from 1. It keeps Markdown sections and the creation date. To Do goes to the first column, In Progress and Review use matching columns when available, and Done uses the first completed column. Priorities `high`, `medium` and `low` carry over when configured. Dependencies with a unique target in the same import become new IDs in `blocked_by`. Other references stay in the body.
+
+Both formats turn labels into tags and match assignees to `@login` IDs in `.tasklode/users.yml`. Unknown assignees produce warnings and the task is still imported. Use `--status` to override all source states, including completed items.
+
+Run the export separately with GitHub CLI. Only the `gh` command contacts GitHub. Tasklode reads local files and never fetches issue URLs.
+
+```sh
+gh issue list --state all --limit 1000 \
+  --json number,title,body,state,labels,assignees,createdAt,closedAt,url > issues.json
+tasklode import issues.json --format github --dry-run
+tasklode import issues.json --format github
+tasklode import backlog/tasks --format backlog-md --dry-run
+tasklode board add garden --folder boards/garden --import backlog --format backlog-md
+```
 
 CSV and YAML imports append non-empty unmapped values in one HTML comment at the end of the body, with one line per field. For example, `<!-- imported: checkbox: true -->`. The comment is visible in the raw editor and hidden in the Markdown preview.
 
@@ -194,6 +209,21 @@ Exact titles already on the board, including archived tasks and duplicates withi
 tasklode import TODO.yml --format yaml --board main --dry-run
 tasklode import TODO.md --format gfm --board main --as @migration-helper
 ```
+
+### Write your own adapter
+
+Without Rust, export your data to CSV or YAML. For example, rename a spreadsheet’s subject column to `title` and its notes column to `body`, then save it as `garden.csv`.
+
+```csv
+title,priority,body
+Plant mint,high,"Use a pot, near the window."
+```
+
+Check the result with `tasklode import garden.csv --format csv --dry-run`. Remove `--dry-run` to write the tasks.
+
+For a native format, add a module under `crates/tasklode-core/src/import/` following `github.rs`. Register the module, enum variant, public name in `ImportFormat::ALL` and dispatch arm in `ImportFormat::parse`. Return one `Item<Row>` per entry with its one-based position and either a `NewTask` wrapped in a `Row` or an error. Add recoverable issues to `report.warnings`. Use the adapter context for column and member lookup. Leave duplicate checks, validation, ID allocation and file writes to the shared importer.
+
+Add a display name in CLI setup and an option in `BoardImportDialog`. Keep source marking disabled for formats that cannot safely contain a migration header. Test a dry run, the files it would create, repeated imports and unchanged source bytes.
 
 ## Import members from Git
 

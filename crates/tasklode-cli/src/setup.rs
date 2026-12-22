@@ -134,6 +134,8 @@ pub fn run(
             Some(ImportFormat::Csv) => "CSV",
             Some(ImportFormat::TodoTxt) => "todo.txt",
             Some(ImportFormat::Yaml) => "YAML",
+            Some(ImportFormat::Github) => "GitHub Issues",
+            Some(ImportFormat::BacklogMd) => "Backlog.md",
             None => "Markdown notes",
         };
         if candidate.existing {
@@ -586,7 +588,7 @@ pub fn add_board(
         .map_err(|error| file_error(root, &error))?;
     let source;
     let entry = if let Some((path, format)) = import.zip(format) {
-        source = fs::read_to_string(root.join(path)).map_err(|error| file_error(path, &error))?;
+        source = format.read_source(&root.join(path))?;
         SetupSource::Collection(&source, format)
     } else {
         SetupSource::Empty
