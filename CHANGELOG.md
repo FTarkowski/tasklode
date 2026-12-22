@@ -6,6 +6,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Fixed
 
+- Retry for about a minute when a restored tab loads before the service is ready, instead of showing that the repository is no longer registered.
 - Commit only the files shown in the Git preview, ask for a fresh review when the list changed, let non-task files be left out when the board folder is the repository root, refuse partially staged files, and never commit temporary or lock files.
 - Prevent concurrent task creation, copying and imports in the same working copy from assigning the same task ID.
 - Refuse column edits that would drop unknown keys from a status in `config.yml`, naming the key instead.

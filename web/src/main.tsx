@@ -22,6 +22,29 @@ window.addEventListener('keydown', (event) => {
 
 const root = createRoot(document.getElementById('root')!)
 
+// The browser can restore this tab before the service has started or loaded its repository
+// list, so a missing repository or a failed load is retried for about a minute first.
+const retryDelays = [1, 2, 3, 5, 8, 13, 21].map((seconds) => seconds * 1000)
+let attempt = 0
+
+function retryLater(): boolean {
+  const delay = retryDelays[attempt++]
+  if (delay === undefined) return false
+  window.setTimeout(() => void run(), delay)
+  return true
+}
+
+function run() {
+  return start().catch((error: unknown) => {
+    const message = error instanceof Error ? error.message : t('app.unexpectedError')
+    const retrying = retryLater()
+    root.render(<div className="notice error" role="alert">
+      <p>{t('app.loadRepositoriesError', { error: message })}</p>
+      {retrying && <p role="status">{t('app.retrying')}</p>}
+    </div>)
+  })
+}
+
 async function start() {
   const catalog = await getRepositories()
   if (!catalog || (catalog.pinned && catalog.repos.length === 0)) {
@@ -36,6 +59,7 @@ async function start() {
   const explicit = catalog.pinned ?? url.searchParams.get('repo')
   const repo = selectRepository(catalog.repos, explicit, readLocal(repositoryKey))
   if (!repo || repo.warning) {
+    const retrying = !repo && explicit !== null && retryLater()
     const unavailable = repo ? [repo] : catalog.repos.filter(({ warning }) => warning)
     const hub = catalog.pinned
       ? location.origin.replace(location.hostname, 'tasklode.localhost')
@@ -47,6 +71,7 @@ async function start() {
         )}
         <p>{t('app.removeRepositoryHint')}</p>
       </> : <p>{t('app.repositoryMissing')}</p>}
+      {retrying && <p role="status">{t('app.retrying')}</p>}
       {(catalog.pinned || explicit !== null) && <a href={hub}>{t('app.openRepositories')}</a>}
     </div>)
     return
@@ -58,7 +83,4 @@ async function start() {
   root.render(<StrictMode><App repositories={catalog.repos} repository={repo.slug} /></StrictMode>)
 }
 
-void start().catch((error: unknown) => {
-  const message = error instanceof Error ? error.message : t('app.unexpectedError')
-  root.render(<p className="notice error" role="alert">{t('app.loadRepositoriesError', { error: message })}</p>)
-})
+void run()

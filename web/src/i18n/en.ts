@@ -26,6 +26,7 @@ export const en = {
   'app.openRepositories': 'Open registered repositories',
   'app.projectTitle': '{project} — Tasklode',
   'app.repositoryMissing': 'This repository is no longer registered.',
+  'app.retrying': 'Tasklode may still be starting. Trying again…',
   'app.repositoryUnavailable': '{name} — {warning}',
   'app.removeRepositoryHint': 'To remove the entry, run tasklode service remove PATH with the registered path.',
   'app.repositoryOption': '{name} ({slug})',
