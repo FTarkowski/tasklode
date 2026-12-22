@@ -532,9 +532,13 @@ function BoardColumn({
         <EditorDialog
           trigger={dialog.trigger}
           title={t('column.deleteTitle')}
-          description={t('column.confirmDelete', { name })}
+          // Say up front that tasks block the delete; the server still checks archived ones.
+          description={cards.length > 0
+            ? t(cards.length === 1 ? 'column.deleteBlocked.one' : 'column.deleteBlocked.other', { count: cards.length, name })
+            : t('column.confirmDelete', { name })}
           submitLabel={t('column.delete')}
           pendingLabel={t('common.deleting')}
+          submitDisabled={cards.length > 0}
           danger
           onSubmit={async () => {
             await deleteStatus(board.id, column.id)

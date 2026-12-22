@@ -214,6 +214,8 @@ export const en = {
   'column.count.one': '{count} task',
   'column.count.other': '{count} tasks',
   'column.delete': 'Delete column',
+  'column.deleteBlocked.one': 'The {name} column still has {count} task. Move it to another column first.',
+  'column.deleteBlocked.other': 'The {name} column still has {count} tasks. Move them to another column first.',
   'column.deleteTitle': 'Delete column?',
   'column.edit': 'Edit column',
   'column.id': 'ID',
