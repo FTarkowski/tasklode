@@ -17,7 +17,9 @@
 ```
 
 - A **board** reads task files from a folder defined in `config.yml`.
+- Tasklode rejects symbolic links in metadata paths, including `.tasklode/`, `config.yml`, `users.yml` and personal preferences.
 - A board path in `config.yml` is relative to the repository root. It may point outside `.tasklode/` and must resolve inside the repository. Absolute paths and paths with a `..` component are rejected. Tasklode reads and edits the files where they are. [Decision 0011](decisions/0011-files-stay-in-place.md)
+- A task file may be a symbolic link to a file inside the repository. Tasklode edits the target and keeps the link intact. The board skips links to files outside the repository.
 - File name: `<ID>-<slug>.md`. The **ID in frontmatter is authoritative**. Editing the title leaves the file name as it is.
 
 ## 2. A task file
@@ -83,6 +85,8 @@ Command output, test results, links to commits — required by some rules before
 ### Task IDs
 
 The canonical form uses the repository's `id_prefix` from `config.yml` and a decimal number, for example `TL-42`. Use the full form in task fields, file names, the API, card URLs, git commit messages, and CLI output. Board and Table default to `#42` and can show `TL-42` through a personal preference. See [decision 0013](decisions/0013-personal-task-id-display.md).
+
+The CLI and server share a lock file (`.git/tasklode-task-ids.lock`, or `.tasklode/task-ids.lock` when the root has no `.git` folder) while allocating IDs and writing new tasks, copies, imports and duplicate repairs in the same working copy. An import reserves one number per accepted row, so a failed write can leave a gap. If the lock stays busy for a second, retry the operation. The file stays in place after the lock is released; in `.tasklode/` it is excluded from commits made through the board.
 
 #### Duplicate task IDs
 

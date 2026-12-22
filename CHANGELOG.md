@@ -4,6 +4,29 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.0.15] — Safer writes and commits, interface polish
+
+### Changed
+
+- Ask browsers to skip DNS prefetching for links on the local board and document network access for avatars, installation and updates.
+- Buttons and cards no longer move up on hover, in both interface styles.
+- Scroll a long list of notes inside the task window instead of stretching it, starting at the newest note.
+- Say in the delete dialog how many tasks keep a column from being deleted, instead of trying and failing.
+
+### Fixed
+
+- Ask before closing a task, or opening a linked one, while a typed note has not been added.
+- Keep Fit to screen column widths while switching boards.
+- In the Elevated style, keep Filter syntax a plain link, keep the selected view tab filled on hover, and give select lists rounded, accent-highlighted options in browsers that support styling them.
+- Retry for about a minute when a restored tab loads before the service is ready, instead of showing that the repository is no longer registered.
+- Commit only the files shown in the Git preview, ask for a fresh review when the list changed, let non-task files be left out when the board folder is the repository root, refuse partially staged files, and never commit temporary or lock files.
+- Prevent concurrent task creation, copying and imports in the same working copy from assigning the same task ID.
+- Refuse column edits that would drop unknown keys from a status in `config.yml`, naming the key instead.
+- Keep copied tasks out of auto-archive until their own time in the column passes, skip tasks with an invalid `status_since` and report it in `validate`, and leave a task for the next check when its file changed after the scan.
+- Refuse to read or write repository metadata through symbolic links, including a linked `.tasklode/` directory.
+- Keep symbolic links to tasks intact when adding notes, archiving, restoring or moving cards. Changes go to the target file inside the repository.
+- Align `tasklode list` columns and shorten titles without splitting emoji, wide characters or letters with combining marks.
+
 ## [0.0.14] — Auto-archive, Elevated style, per-board settings
 
 ### Added
@@ -220,7 +243,8 @@ All notable changes to this project are documented here. The format follows [Kee
 - CLI for people and agents: `list`, `show`, `new`, `move`, `edit`, `note`, `next`, `archive`, `restore`, `validate`, `user`, `priority`, `serve`; `--json`, `--fields`, `--as`.
 - Agent workflow guide and a reusable skill.
 
-[Unreleased]: https://github.com/FTarkowski/tasklode/compare/v0.0.14...HEAD
+[Unreleased]: https://github.com/FTarkowski/tasklode/compare/v0.0.15...HEAD
+[0.0.15]: https://github.com/FTarkowski/tasklode/compare/v0.0.14...v0.0.15
 [0.0.14]: https://github.com/FTarkowski/tasklode/compare/v0.0.13...v0.0.14
 [0.0.13]: https://github.com/FTarkowski/tasklode/compare/v0.0.12...v0.0.13
 [0.0.12]: https://github.com/FTarkowski/tasklode/compare/v0.0.11...v0.0.12

@@ -50,6 +50,16 @@ flowchart TB
 - **Yours to shape.** Columns, priorities, areas, members (people and agents) and the ID prefix are edited in the UI or in `config.yml`.
 - **One binary.** Written in Rust, with the web UI built in. Runs locally on `127.0.0.1` with a strict Content Security Policy.
 
+## Privacy and network access
+
+Tasklode sends **no telemetry, usage statistics or crash reports**. The installed board works offline and never checks for updates in the background.
+
+- The installers and [`tasklode self-update`](docs/cli.md#update-tasklode) contact GitHub Releases when you run them. This includes `self-update --check`.
+- **Settings → Appearance → Show member avatars** is off by default. When enabled in your saved preferences, the browser automatically requests images from GitHub using members’ GitHub usernames.
+- Opening a documentation, profile or task link takes you to its destination. The board skips images in task Markdown.
+
+See [Network access](docs/architecture.md#network-access) for request details and how to check saved preferences.
+
 ## Screenshots
 
 **Table view**

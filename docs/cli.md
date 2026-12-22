@@ -47,7 +47,7 @@ The [personal display and interaction preferences](task-format.md#8-preferencesi
 | `init [--board FOLDER] [--prefix PREFIX]` | Run from the repository root or pass `--root`. Create `.tasklode/config.yml` with one board called `main` and an empty `.tasklode/users.yml` if missing. The folder defaults to `.tasklode/boards/main` and is created if needed. Existing notes and tasks stay in place. The prefix defaults to `TL`. An existing config causes exit 2. |
 | `adopt FOLDER [--dry-run] [--status S]` | Add missing task fields to Markdown files directly in a configured board folder. Preview the additions per file with `--dry-run`. Set the column for files missing a status with `--status S`. |
 | `import FILE --format gfm\|csv\|yaml\|todotxt [--dry-run] [--status S]` | Create one task per item on the selected board. Use `--dry-run` to preview counts, duplicates and unmapped items. See [Import a list](#import-a-list). |
-| `list` | Show active cards in column and rank order. Repeat `--status S` to match any of those statuses. Combine with exact `--assignee @x`, `--tag t` and `--priority p` filters. Use `--archived` to see only archived cards. Use `--fields id,title,status` for just those columns. The table limits titles to the available terminal width, or 60 characters when redirected. |
+| `list` | Show active cards in column and rank order. Repeat `--status S` to match any of those statuses. Combine with exact `--assignee @x`, `--tag t` and `--priority p` filters. Use `--archived` to see only archived cards. Use `--fields id,title,status` for just those columns. The table limits titles to the available terminal width, or 60 terminal columns when redirected. |
 | `show ID` | Show an active task's fields and plain Markdown body. Use the JSON `version` to make a later edit conditional. `--fields id,title,status` selects specific fields. `--body-only` prints the Markdown body exactly when redirected. |
 | `next` | Show one active task. Search `next.columns` from `config.yml` in order, or search only the first non-done column if the setting is absent. Pass `--status todo review` (or repeat `--status`) to override the list. Columns in `done_statuses` are skipped. Tasks with unfinished prerequisites are also skipped by default. Set `respect_blocked_by: false` in `config.yml` or change it in **Settings → Board → Agent queue**. In the first column with a match, choose by configured priority order, then rank and task number. Unlisted or missing priorities sort after configured values. `--assignee @x` filters by an exact ID. Use `--fields id,title,status` to select output fields as with `show`. With no match, print `error: no task` to stderr and exit 1. Add `--claim --as @member` to claim the selected task before returning it. |
 | `link ID --blocked-by ID [ID...]` | Add one or more prerequisites in the given order. Use `--next ID [ID...]` to add suggested next steps. |
@@ -156,7 +156,11 @@ The service writes `service.log` under `$XDG_STATE_HOME/tasklode/` (defaults to 
 
 ## Update Tasklode
 
-`tasklode self-update` checks the GitHub release list, including pre-releases, and installs the newest published release if its version is newer. Use `--check` to see the selected version and release notes without downloading an archive or changing files. To select a specific release, pass `--version TAG` or set `TASKLODE_VERSION`. An explicit tag can also select an older version, and the flag takes precedence over the environment variable.
+`tasklode self-update` checks the GitHub release list, including pre-releases, and installs the newest published release if its version is newer. Use `--check` to see the selected version and a link to the release notes without downloading an archive or changing files. To select a specific release, pass `--version TAG` or set `TASKLODE_VERSION`. An explicit tag can also select an older version, and the flag takes precedence over the environment variable.
+
+Checks run only on request. Even with `--check`, the updater asks `api.github.com` for the release list or the selected tag. It sends `User-Agent: tasklode`. The install commands in the README fetch the scripts from `raw.githubusercontent.com`. The scripts skip the API lookup when `TASKLODE_VERSION` is set.
+
+When installing a release, both the scripts and the updater request the platform archive and `SHA256SUMS` from `github.com` and follow download redirects. The URLs identify the release tag and the archive name identifies the OS and CPU architecture. GitHub receives the client IP and HTTP headers. These requests include no task content or local repository paths.
 
 Updates use `curl` and `tar` and verify the archive against the release's `SHA256SUMS` before replacing the running executable. The install directory must be writable. On Windows, the previous executable is kept as `tasklode.exe.old` until the next update.
 
@@ -224,7 +228,7 @@ Command errors are printed as one line on stderr beginning with `error: `. Impor
 
 ## JSON output
 
-Task writes by ID and `new` identify the task by ID, board and title. Text output shortens long titles to 60 characters, while JSON includes the full title.
+Task writes by ID and `new` identify the task by ID, board and title. Text output shortens long titles to 60 terminal columns, while JSON includes the full title.
 
 | Command | Value |
 |---|---|

@@ -295,6 +295,40 @@ fn creates_a_task_file_with_the_next_id() {
 }
 
 #[test]
+fn a_failed_write_releases_the_task_id_lock() {
+    let repo = Repo::copy_of_demo("id-lock");
+    let config = repo.config();
+    let task = NewTask {
+        title: "Draft".into(),
+        status: "todo".into(),
+        ..Default::default()
+    };
+    let create = || config.create_task(&repo.0, "main", &task);
+    let temp = repo.0.join(".tasklode/boards/main/TL-7-draft.tasklode-tmp");
+    fs::write(&temp, "occupied").unwrap();
+    let before = board_fingerprint(&repo.0);
+    assert!(matches!(create(), Err(WriteError::File(_))));
+    assert_eq!(board_fingerprint(&repo.0), before);
+    assert_eq!(fs::read_to_string(&temp).unwrap(), "occupied");
+    fs::remove_file(temp).unwrap();
+    assert_eq!(create().unwrap().id, "TL-7");
+}
+
+#[test]
+fn a_held_task_id_lock_reports_busy() {
+    let repo = Repo::copy_of_demo("id-busy");
+    let path = repo.0.join(".tasklode/task-ids.lock");
+    let lock = fs::File::create(&path).unwrap();
+    lock.lock().unwrap();
+    let error = repo
+        .config()
+        .copy_task(&repo.0, "main", "TL-2", "todo")
+        .unwrap_err();
+    assert_eq!(error, WriteError::Busy(path));
+    assert!(error.to_string().contains("busy"));
+}
+
+#[test]
 fn archives_a_column_and_hides_it_from_the_board() {
     let repo = Repo::copy_of_demo("archive");
     assert_eq!(
@@ -739,8 +773,10 @@ fn copies_tasks_with_unique_titles_and_preserves_markdown_bytes() {
         } else {
             title.into()
         };
+        // A copy records when it entered its column.
+        assert!(text.contains("\r\nstatus_since: \""), "{text}");
         assert_eq!(
-            text,
+            without_status_since(&text.replace("\r\n", "\n")).replace('\n', "\r\n"),
             format!(
                 "\u{feff}---\r\ntype: task\r\nid: {}\r\ntitle: {}\r\ncustom: [one, two] # keep\r\ntask_status: {status}\r\ntags: [demo]\r\ncreated: {}\r\n---\r\n{body}",
                 copy.id, yaml_title, details.created
@@ -1092,4 +1128,28 @@ fn writes_flow_board_overrides_without_reformatting_neighboring_yaml() {
     );
     Config::set_board_override(&repo.0, &version(), "main", "areas", false).unwrap();
     assert_eq!(fs::read_to_string(&path).unwrap(), before);
+}
+
+#[test]
+fn column_edits_refuse_to_drop_unknown_status_keys() {
+    let repo = Repo::copy_of_demo("unknown-status-keys");
+    let path = repo.0.join(".tasklode/config.yml");
+    let text = fs::read_to_string(&path).unwrap();
+    let marked = text.replacen(
+        "statuses:\n",
+        "statuses:\n  - id: triage\n    external_id: 42\n",
+        1,
+    );
+    assert_ne!(
+        marked, text,
+        "the demo config starts its status list on its own line"
+    );
+    fs::write(&path, &marked).unwrap();
+    let patch: StatusPatch = serde_json::from_value(serde_json::json!({ "color": "red" })).unwrap();
+    let error = Config::update_status(&repo.0, None, "todo", &patch).unwrap_err();
+    assert!(
+        matches!(&error, WriteError::Refused(message) if message.contains("external_id")),
+        "{error:?}"
+    );
+    assert_eq!(fs::read_to_string(&path).unwrap(), marked);
 }

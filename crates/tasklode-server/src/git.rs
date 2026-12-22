@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::io::ErrorKind;
 use std::path::{MAIN_SEPARATOR, Path, PathBuf};
 use std::process::{Command, Output, Stdio};
@@ -7,7 +7,15 @@ use serde::{Deserialize, Serialize};
 use tasklode_core::{Config, WriteError};
 
 const TASKLODE: &str = ".tasklode/";
-const MANIFEST_EXCLUSION: &str = ":(top,exclude,glob).tasklode/setup-manifest*.json";
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct CommitRequest {
+    message: String,
+    preview: Vec<String>,
+    #[serde(default)]
+    excluded: HashSet<String>,
+}
 
 #[derive(Default, Deserialize)]
 pub(super) struct Target {
@@ -38,6 +46,9 @@ pub(super) struct GitStatus {
     ahead: u64,
     behind: u64,
     dirty: Vec<String>,
+    repository_wide: bool,
+    #[serde(skip)]
+    partially_staged: Option<String>,
     task_ids: BTreeMap<String, String>,
     last_commit: Option<Commit>,
     id_prefix: Option<String>,
@@ -210,10 +221,10 @@ impl<'a> Repositories<'a> {
 
     fn scope(&self, repository: &Path, board_folder: Option<&str>) -> Result<Scope, WriteError> {
         let mut folders = Vec::new();
+        let mut excluded = Vec::new();
         if repository == self.root {
             folders.push(TASKLODE.to_owned());
         }
-        let mut excluded = Vec::new();
         for (_, folder) in &self.boards[repository] {
             match board_folder {
                 None => folders.push(folder.clone()),
@@ -293,7 +304,11 @@ fn scoped_git(root: &Path, args: &[&str], scope: &Scope) -> Result<Vec<u8>, Writ
                 .map(|path| format!(":(top,exclude,literal){path}")),
         )
         .collect();
-    specs.push(MANIFEST_EXCLUSION.to_owned());
+    specs.extend([
+        ":(top,exclude,glob).tasklode/setup-manifest*.json".into(),
+        ":(top,exclude,glob).tasklode/*.lock".into(),
+        ":(top,exclude,glob)**/*.tasklode-tmp".into(),
+    ]);
     let args: Vec<_> = args
         .iter()
         .copied()
@@ -326,8 +341,11 @@ fn read_status(
     let mut head = String::new();
     let (mut ahead, mut behind) = (0, 0);
     let mut dirty = Vec::new();
+    let mut partially_staged = None;
     for record in output.split(|&byte| byte == 0) {
-        let record = String::from_utf8_lossy(record);
+        let record = std::str::from_utf8(record).map_err(|_| {
+            WriteError::Refused("Git status contains a path that is not valid UTF-8.".into())
+        })?;
         if let Some(name) = record.strip_prefix("# branch.head ") {
             branch = name.into();
         } else if let Some(hash) = record.strip_prefix("# branch.oid ") {
@@ -343,10 +361,21 @@ fn read_status(
             Some(b'?') => record.strip_prefix("? "),
             _ => None,
         } {
+            // Porcelain v2 uses '.' for an unchanged index or work tree.
+            if record.starts_with("1 ") && !record.as_bytes()[2..4].contains(&b'.') {
+                partially_staged = Some(path.to_owned());
+            }
             dirty.push(path.to_owned());
         }
     }
     dirty.sort();
+    // A staged deletion followed by a new file at the same path yields two records.
+    dirty.dedup_by(|a, b| {
+        if a == b {
+            partially_staged = Some(a.clone());
+        }
+        a == b
+    });
     let last_commit = if head.is_empty() || head == "(initial)" {
         None
     } else {
@@ -388,24 +417,41 @@ fn read_status(
         ahead,
         behind,
         dirty,
+        repository_wide: scope.folders.iter().any(|folder| folder == "./"),
+        partially_staged,
         task_ids,
         last_commit,
         id_prefix: config.map(|config| config.id_prefix.clone()),
     })
 }
 
-pub(super) fn commit(root: &Path, target: &Target, message: &str) -> Result<(), WriteError> {
-    let message = message.trim();
+pub(super) fn commit(
+    root: &Path,
+    target: &Target,
+    request: CommitRequest,
+) -> Result<(), WriteError> {
+    let message = request.message.trim();
     if message.is_empty() || message.contains('\0') {
         return Err(WriteError::Invalid("Enter a commit message.".into()));
     }
     let (root, config) = load(root)?;
     let repositories = Repositories::load(root, config.as_ref())?;
-    let (repository, mut scope) = repositories.select(target, config.as_ref())?;
+    let (repository, scope) = repositories.select(target, config.as_ref())?;
     if !checked(git(repository, &["ls-files", "--unmerged", "-z"])?)?.is_empty() {
         return Err(WriteError::Refused(
             "Resolve Git conflicts before committing tasks.".into(),
         ));
+    }
+    let status = read_status(repository, config.as_ref(), &scope)?;
+    if status.dirty != request.preview {
+        return Err(WriteError::Refused(
+            "The file list changed. Refresh the preview and review the files again.".into(),
+        ));
+    }
+    if let Some(path) = status.partially_staged {
+        return Err(WriteError::Refused(format!(
+            "{path} is partially staged. Stage or unstage the whole file before committing."
+        )));
     }
     let diff = ["diff", "--cached", "--name-only", "--no-renames", "-z"];
     let staged = checked(git(repository, &diff)?)?;
@@ -414,33 +460,57 @@ pub(super) fn commit(root: &Path, target: &Target, message: &str) -> Result<(), 
             "Other files are staged. Commit or unstage them before committing tasks.".into(),
         ));
     }
-    let status = read_status(repository, config.as_ref(), &scope)?;
+
+    // Only pass literal file names from status. Git 2.55 can skip new files when
+    // folder exclusions are mixed with individual names during staging.
+    let mut files = vec!["--"];
+    for path in &status.dirty {
+        if request.excluded.contains(path) {
+            continue;
+        }
+        if repository
+            .join(path)
+            .symlink_metadata()
+            .is_ok_and(|meta| meta.is_dir())
+        {
+            return Err(WriteError::Refused(format!(
+                "Cannot commit a directory as a file: {path}"
+            )));
+        }
+        files.push(path);
+    }
     let nothing = || WriteError::Refused("No board or Tasklode changes to commit.".into());
-    // Name the changed files themselves: Git rejects a pathspec for a folder that never held
-    // tracked files, and some Git versions do not add untracked files through a folder pathspec.
-    scope.folders = status
-        .dirty
-        .iter()
-        .filter(|path| {
-            scope
-                .folders
-                .iter()
-                .any(|folder| folder == "./" || path.starts_with(folder.as_str()))
-        })
-        .cloned()
-        .collect();
-    if scope.folders.is_empty() {
+    if files.len() == 1 {
         return Err(nothing());
     }
-    // Status already left out other boards' folders; Git 2.55 stages nothing when a literal
-    // exclusion is combined with literal file paths.
-    scope.excluded.clear();
-    scoped_git(repository, &["add"], &scope)?;
-    if scoped_git(repository, &diff, &scope)?.is_empty() {
+    let named = |args: &[&str]| {
+        let args: Vec<_> = ["--literal-pathspecs"]
+            .iter()
+            .chain(args)
+            .chain(&files)
+            .copied()
+            .collect();
+        checked(git(repository, &args)?)
+    };
+    named(&["add"])?;
+    if named(&diff)?.is_empty() {
         return Err(nothing());
     }
     // Keep the commit scoped even if another Git client stages files after our check.
-    scoped_git(repository, &["commit", "-m", message, "--only"], &scope)?;
+    named(&["commit", "-m", message, "--only"]).map_err(|error| {
+        // A hook or another client may have changed the index. Never overwrite their work.
+        let state = match git(repository, &diff).and_then(checked) {
+            Ok(paths) if paths.is_empty() => "No files are staged.".into(),
+            Ok(paths) => format!(
+                "Files still staged: {}",
+                String::from_utf8_lossy(&paths)
+                    .trim_end_matches('\0')
+                    .replace('\0', ", ")
+            ),
+            Err(_) => "Files may still be staged. Check git status before retrying.".into(),
+        };
+        WriteError::Refused(format!("{error}\n{state}"))
+    })?;
     Ok(())
 }
 
@@ -468,6 +538,156 @@ mod tests {
         }
         assert!(output.unwrap().status.success());
         true
+    }
+
+    fn commit_all(root: &Path, target: &Target, message: &str) -> Result<(), WriteError> {
+        commit(
+            root,
+            target,
+            CommitRequest {
+                message: message.into(),
+                preview: status(root, target)?.dirty,
+                excluded: HashSet::new(),
+            },
+        )
+    }
+
+    fn root_board(name: &str) -> Repo {
+        let repo =
+            Repo(env::temp_dir().join(format!("tasklode-git-{name}-{}", std::process::id())));
+        let root = &repo.0;
+        fs::create_dir_all(root.join(".tasklode")).unwrap();
+        for args in [
+            &["init"][..],
+            &["config", "user.name", "Test User"],
+            &["config", "user.email", "test@example.invalid"],
+            &["config", "commit.gpgSign", "false"],
+            &["config", "core.hooksPath", ".git/test-hooks"],
+        ] {
+            checked(git(root, args).unwrap()).unwrap();
+        }
+        fs::write(
+            root.join(".tasklode/config.yml"),
+            "statuses: [todo]\nboards: [{ id: main, path: ./ }]\n",
+        )
+        .unwrap();
+        repo
+    }
+
+    #[tokio::test]
+    async fn stale_preview_refuses_new_files_and_only_selected_paths_are_committed() {
+        use axum::{
+            body::{Body, to_bytes},
+            http::{Request, StatusCode},
+        };
+        use tower::ServiceExt;
+        if !git_available() {
+            return;
+        }
+        let repo = root_board("preview");
+        let root = &repo.0;
+        let target = Target::default();
+        for path in [
+            "draft.tasklode-tmp",
+            ".tasklode/a.tasklode-tmp",
+            ".tasklode/renumber.lock",
+            ".tasklode/task-ids.lock",
+            "Cargo.lock",
+        ] {
+            fs::write(root.join(path), "local").unwrap();
+        }
+        let preview = status(root, &target).unwrap();
+        assert!(preview.repository_wide);
+        assert_eq!(preview.dirty, [".tasklode/config.yml", "Cargo.lock"]);
+        fs::write(root.join("new.txt"), "new").unwrap();
+        let response = crate::router(root.clone(), 4280, false).oneshot(
+            Request::builder().method("POST").uri("/api/git/commit?board=main")
+                .header("Host", "localhost:4280")
+                .header("Origin", "http://localhost:4280")
+                .header("Content-Type", "application/json")
+                .body(Body::from(serde_json::json!({"message":"Update", "preview":preview.dirty, "excluded":["Cargo.lock"]}).to_string())).unwrap()
+        ).await.unwrap();
+        assert_eq!(response.status(), StatusCode::CONFLICT);
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        assert!(String::from_utf8_lossy(&body).contains("Refresh the preview"));
+        assert!(
+            checked(git(root, &["ls-files"]).unwrap())
+                .unwrap()
+                .is_empty()
+        );
+
+        commit(
+            root,
+            &target,
+            CommitRequest {
+                message: "Selected".into(),
+                preview: status(root, &target).unwrap().dirty,
+                excluded: HashSet::from(["new.txt".into(), "Cargo.lock".into()]),
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            checked(git(root, &["ls-tree", "-r", "--name-only", "HEAD"]).unwrap()).unwrap(),
+            b".tasklode/config.yml\n"
+        );
+        assert_eq!(
+            status(root, &target).unwrap().dirty,
+            ["Cargo.lock", "new.txt"]
+        );
+    }
+
+    #[test]
+    fn partially_staged_file_is_refused_without_touching_the_index() {
+        if !git_available() {
+            return;
+        }
+        let repo = root_board("partial");
+        let root = &repo.0;
+        let path = "notes.md";
+        fs::write(root.join(path), "staged").unwrap();
+        checked(git(root, &["add", "--", path]).unwrap()).unwrap();
+        fs::write(root.join(path), "unstaged").unwrap();
+        let index = || checked(git(root, &["ls-files", "--stage"]).unwrap()).unwrap();
+        let before = index();
+        let error = commit_all(root, &Target::default(), "Refuse").unwrap_err();
+        assert!(error.to_string().contains("notes.md is partially staged"));
+        assert_eq!(index(), before);
+        assert_eq!(fs::read(root.join(path)).unwrap(), b"unstaged");
+    }
+
+    #[test]
+    fn failing_pre_commit_hook_reports_the_remaining_index() {
+        if !git_available() {
+            return;
+        }
+        let repo = root_board("hook");
+        let root = &repo.0;
+        let hook = root.join(".git/test-hooks/pre-commit");
+        fs::create_dir(hook.parent().unwrap()).unwrap();
+        fs::write(&hook, "#!/bin/sh\necho rejected >&2\nexit 1\n").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let error = commit_all(root, &Target::default(), "Reject")
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("rejected"), "{error}");
+        assert!(
+            error.contains("Files still staged: .tasklode/config.yml"),
+            "{error}"
+        );
+        assert_eq!(
+            checked(git(root, &["diff", "--cached", "--name-only"]).unwrap()).unwrap(),
+            b".tasklode/config.yml\n"
+        );
+        assert!(
+            status(root, &Target::default())
+                .unwrap()
+                .last_commit
+                .is_none()
+        );
     }
 
     #[test]
@@ -555,6 +775,7 @@ mod tests {
         )
         .unwrap();
         fs::write(dir.join(task), "task one").unwrap();
+        fs::write(dir.join(".tasklode/task-ids.lock"), "").unwrap();
         fs::write(dir.join(adopted), "---\ntype: task\nid: TL-8\ntitle: Existing note\ntask_status: todo\ncreated: 2000-01-01\n---\n").unwrap();
         fs::write(dir.join(second), "review").unwrap();
         let unrelated = "docs/todo-extra/unrelated.txt";
@@ -569,14 +790,14 @@ mod tests {
 
         run(&["add", "--", unrelated]);
         assert!(
-            matches!(commit(dir, &target, "Refuse"), Err(WriteError::Refused(message)) if message.contains("Other files"))
+            matches!(commit_all(dir, &target, "Refuse"), Err(WriteError::Refused(message)) if message.contains("Other files"))
         );
         assert_eq!(
             run(&["diff", "--cached", "--name-only"]),
             format!("{unrelated}\n").as_bytes()
         );
         run(&["rm", "--cached", "--", unrelated]);
-        commit(dir, &target, "Update tasks: TL-7, TL-8, TL-9").unwrap();
+        commit_all(dir, &target, "Update tasks: TL-7, TL-8, TL-9").unwrap();
         let git = status(dir, &target).unwrap();
         assert!(git.dirty.is_empty());
         let last = git.last_commit.unwrap();
@@ -589,7 +810,7 @@ mod tests {
         );
         assert!(dir.join(unrelated).is_file());
         assert!(
-            matches!(commit(dir, &target, "Nothing"), Err(WriteError::Refused(message)) if message.starts_with("No board or Tasklode changes"))
+            matches!(commit_all(dir, &target, "Nothing"), Err(WriteError::Refused(message)) if message.starts_with("No board or Tasklode changes"))
         );
 
         run(&[
@@ -607,7 +828,7 @@ mod tests {
         run(&["config", "branch.main.merge", "refs/heads/main"]);
         fs::remove_file(dir.join(adopted)).unwrap();
         assert_eq!(status(dir, &target).unwrap().dirty, [adopted]);
-        commit(dir, &target, "-m is part of the message").unwrap();
+        commit_all(dir, &target, "-m is part of the message").unwrap();
         let git = status(dir, &target).unwrap();
         assert!(git.dirty.is_empty());
         assert_eq!((git.ahead, git.behind), (1, 0));
@@ -701,6 +922,7 @@ created: 2000-01-01
             (main, "main board"),
             (second, "second board"),
             (manifest, "numbered undo data"),
+            (".tasklode/task-ids.lock", ""),
             (".tasklode/setup-manifest.json", "updated undo data"),
         ] {
             fs::write(outer.join(path), text).unwrap();
@@ -736,7 +958,7 @@ created: 2000-01-01
         for path in ["unrelated.txt", other] {
             run(&inner, &["add", "--", path]);
             assert!(
-                matches!(commit(outer, &target, "Refuse"), Err(WriteError::Refused(message)) if message.contains("Other files"))
+                matches!(commit_all(outer, &target, "Refuse"), Err(WriteError::Refused(message)) if message.contains("Other files"))
             );
             assert_eq!(run(&inner, &["rev-parse", "HEAD"]), inner_head);
             run(&inner, &["rm", "--cached", "--", path]);
@@ -766,7 +988,7 @@ created: 2000-01-01
                     .header("Host", "localhost:4280")
                     .header("Origin", "http://localhost:4280")
                     .header("Content-Type", "application/json")
-                    .body(Body::from(r#"{"message":"Update tasks: TL-1"}"#))
+                    .body(Body::from(serde_json::json!({"message": "Update tasks: TL-1", "preview": body["dirty"]}).to_string()))
                     .unwrap(),
             )
             .await
@@ -804,7 +1026,7 @@ created: 2000-01-01
             repository: Some("docs/project".into()),
             ..Target::default()
         };
-        commit(
+        commit_all(
             outer,
             &inner_target,
             "Commit remaining project board changes",
@@ -822,10 +1044,10 @@ created: 2000-01-01
 
         run(outer, &["add", "--", manifest]);
         assert!(
-            matches!(commit(outer, &main_target, "Refuse"), Err(WriteError::Refused(message)) if message.contains("Other files"))
+            matches!(commit_all(outer, &main_target, "Refuse"), Err(WriteError::Refused(message)) if message.contains("Other files"))
         );
         run(outer, &["rm", "--cached", "--", manifest]);
-        commit(outer, &main_target, "Commit main board and settings").unwrap();
+        commit_all(outer, &main_target, "Commit main board and settings").unwrap();
         assert_eq!(
             run(
                 outer,
@@ -854,7 +1076,7 @@ created: 2000-01-01
             status(outer, &project_target).unwrap().dirty,
             ["unrelated.txt"]
         );
-        commit(
+        commit_all(
             outer,
             &project_target,
             "Commit a board at the repository root",

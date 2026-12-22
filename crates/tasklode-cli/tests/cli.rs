@@ -411,7 +411,13 @@ fn adoption_previews_and_preserves_existing_bytes_and_ids() {
         repo.json(&["new", "--title", "A later task"])["id"],
         "NOTE-15"
     );
-    assert_eq!(repo.text(&["validate"]).trim(), "ok: 5 tasks in 1 boards");
+    let validation = repo.run(&["validate"]);
+    assert!(validation.status.success());
+    assert_eq!(validation.stdout, b"ok: 5 tasks in 1 boards\n");
+    assert!(
+        String::from_utf8_lossy(&validation.stderr)
+            .starts_with("warning: .tasklode/task-ids.lock:")
+    );
 }
 
 #[test]
@@ -659,6 +665,46 @@ fn lists_in_column_order_and_combines_filters() {
         ["TL-2"]
     );
     assert!(ids(&repo.json(&["list", "--archived"])).is_empty());
+}
+
+#[test]
+fn list_aligns_unicode_fields_by_terminal_column() {
+    let repo = Repo::empty();
+    fs::create_dir_all(repo.0.join(MAIN)).unwrap();
+    fs::write(
+        repo.0.join(".tasklode/config.yml"),
+        format!("statuses: [todo, 作業中🚀, done]\nboards: [{{id: main, path: {MAIN}}}]\n"),
+    )
+    .unwrap();
+    for (title, status) in [
+        ("Żółć", "todo"),
+        ("東京駅", "作業中🚀"),
+        ("e\u{301}👩‍💻❤️", "done"),
+    ] {
+        repo.text(&["new", "--title", title, "--status", status]);
+    }
+
+    assert_eq!(
+        repo.text(&["list", "--fields", "title,status,id"]),
+        "TITLE   STATUS    ID\n\
+         Żółć    todo      TL-1\n\
+         東京駅  作業中🚀  TL-2\n\
+         e\u{301}👩‍💻❤️   done      TL-3\n"
+    );
+    assert!(repo.text(&["list"]).contains("作業中🚀  -"));
+}
+
+#[test]
+fn list_keeps_whole_graphemes_before_the_ellipsis_and_full_titles_in_json() {
+    let repo = board_repo();
+    let prefix = "界".repeat(29);
+    let title = format!("{prefix}👩‍💻abc");
+    repo.text(&["new", "--title", &title]);
+    let fields = ["list", "--fields", "title,id"];
+    assert!(repo.text(&fields).ends_with(&format!("{prefix}…   TL-1\n")));
+    assert!(repo.text(&["list"]).ends_with(&format!("{prefix}…\n")));
+    assert_eq!(repo.json(&fields), json!([{"id": "TL-1", "title": title}]));
+    assert_eq!(repo.json(&["list"])[0]["title"], title);
 }
 
 #[test]
@@ -1885,6 +1931,23 @@ fn import_gfm_previews_reports_and_keeps_source_intact() {
 }
 
 #[test]
+fn import_reserves_each_number_even_when_a_row_cannot_be_written() {
+    let repo = Repo::empty();
+    repo.text(&["init"]);
+    fs::write(repo.0.join("tasks.csv"), "title\nDraft\nReview\nPublish\n").unwrap();
+    let blocked = repo.task("TL-2-review.tasklode-tmp");
+    fs::write(&blocked, "occupied").unwrap();
+    let out = repo.run(&["import", "tasks.csv", "--format", "csv", "--json"]);
+    assert_eq!(out.status.code(), Some(1));
+    let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(ids(&report["created"]), ["TL-1", "TL-3"]);
+    assert_eq!(report["columns"], json!({"todo": 2}));
+    assert_eq!(report["problems"][0]["line"], 3);
+    assert_eq!(fs::read_to_string(blocked).unwrap(), "occupied");
+    assert_eq!(repo.json(&["show", "TL-3"])["title"], "Publish");
+}
+
+#[test]
 fn import_csv_maps_quoted_rows_and_reports_unknown_columns_and_row_errors() {
     let repo = Repo::empty();
     repo.text(&["init"]);
@@ -2742,6 +2805,36 @@ fn validate_warns_about_task_temporary_files() {
 }
 
 #[test]
+fn validate_warns_about_lock_files_without_removing_them() {
+    let repo = Repo::empty();
+    repo.text(&["init"]);
+    fs::create_dir(repo.0.join(".tasklode/folder.lock")).unwrap();
+    fs::create_dir(repo.0.join(".git")).unwrap();
+    fs::write(repo.0.join(".git/tasklode-task-ids.lock"), "").unwrap();
+    let locks = [".tasklode/renumber.lock", ".tasklode/task-ids.lock"];
+    for path in locks {
+        fs::write(repo.0.join(path), "keep").unwrap();
+    }
+    let result = repo.run(&["validate", "--json"]);
+    assert!(result.status.success());
+    let json: Value = serde_json::from_slice(&result.stdout).unwrap();
+    let warnings = json["problems"].as_array().unwrap();
+    assert_eq!(warnings.len(), locks.len());
+    for (warning, path) in warnings.iter().zip(locks) {
+        assert_eq!(warning["path"], path);
+        assert_eq!(warning["warning"], true);
+        assert!(
+            warning["error"]
+                .as_str()
+                .unwrap()
+                .contains("only if no Tasklode process is running")
+        );
+        assert!(String::from_utf8_lossy(&result.stderr).contains(&format!("warning: {path}:")));
+        assert_eq!(fs::read_to_string(repo.0.join(path)).unwrap(), "keep");
+    }
+}
+
+#[test]
 fn validate_reports_an_unconfigured_area_as_a_warning() {
     let repo = Repo::empty();
     repo.text(&["init"]);
@@ -2861,6 +2954,27 @@ fn claim_uses_the_configured_progress_column_and_refuses_a_second_claim() {
         without_status_since(&fs::read_to_string(path).unwrap()),
         after
     );
+}
+
+#[test]
+fn simultaneous_creations_return_distinct_ids_for_the_saved_tasks() {
+    let repo = Repo::empty();
+    repo.text(&["init"]);
+    let children = ["Draft", "Publish"].map(|title| {
+        repo.command(&["new", "--title", title, "--json"])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap()
+    });
+    let created = children.map(|child| {
+        serde_json::from_str::<Value>(&success(child.wait_with_output().unwrap())).unwrap()
+    });
+    assert_ne!(created[0]["id"], created[1]["id"]);
+    for task in created {
+        let id = task["id"].as_str().unwrap();
+        assert_eq!(repo.json(&["show", id])["title"], task["title"]);
+    }
 }
 
 #[test]

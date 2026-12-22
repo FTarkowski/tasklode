@@ -11,13 +11,11 @@ use serde::{Deserialize, Serialize};
 use crate::board::{duplicate_ids, duplicate_problem, parse_users, validate_assignee};
 use crate::edit::{self, Edit};
 use crate::settings::{
-    present, quote, read_settings, replace_setting, settings_error, write_changes_then,
-    write_settings_file,
+    USERS, checked_path, present, quote, read_settings, replace_setting, settings_error,
+    write_changes_then, write_settings_file,
 };
 use crate::tasks::apply_list;
 use crate::{Card, Config, Invalid, ParseError, TaskFile, User, WriteError};
-
-const USERS: &str = ".tasklode/users.yml";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -152,7 +150,7 @@ fn append_users(
     if added.is_empty() {
         return Ok(());
     }
-    let path = root.join(USERS);
+    let path = checked_path(root, Path::new(USERS))?;
     let updated = render_added_users(&path, text, users, added)?;
     write_settings_file(&path, text, &updated)
 }
@@ -381,7 +379,7 @@ pub fn update_user(root: &Path, id: &str, patch: &UserPatch) -> Result<(), Write
     if edits.is_empty() {
         return Ok(());
     }
-    let path = root.join(USERS);
+    let path = checked_path(root, Path::new(USERS))?;
     let text = text.expect("a user implies a users file");
     let updated = edit_users(
         &path,
@@ -430,7 +428,7 @@ impl Config {
             return Ok(());
         }
 
-        let path = root.join(USERS);
+        let path = checked_path(root, Path::new(USERS))?;
         let text = text.expect("a user implies a users file");
         let count = users.len();
         let updated = if let Some(next) = replacement {
@@ -541,8 +539,7 @@ pub(crate) fn referencing_tasks<'a>(
                 problem.path, problem.error
             )));
         }
-        let path = root.join(&card.path);
-        let path = fs::canonicalize(&path).map_err(|e| settings_error(&path, &e))?;
+        let path = crate::tasks::task_target(root, &root.join(&card.path))?;
         if seen.insert(path.clone()) {
             result.push((path, card));
         }
@@ -576,15 +573,7 @@ fn invalid_may_use(root: &Path, problem: &Invalid, field: &str, list: bool, id: 
 }
 
 fn read_users(root: &Path) -> Result<(Option<String>, Vec<User>), WriteError> {
-    let path = root.join(USERS);
-    match fs::read_to_string(&path) {
-        Ok(text) => {
-            let users = parse_users(&text).map_err(|e| settings_error(&path, &e))?;
-            Ok((Some(text), users))
-        }
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok((None, Vec::new())),
-        Err(e) => Err(settings_error(&path, &e)),
-    }
+    crate::board::read_users_file(root).map_err(|error| settings_error(&root.join(USERS), &error))
 }
 
 fn check_users(path: &Path, text: &str, expected: &[User]) -> Result<(), WriteError> {

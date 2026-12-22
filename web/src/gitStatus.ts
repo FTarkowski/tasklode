@@ -16,6 +16,16 @@ export function gitStatusPreview(status: Pick<GitStatus, 'branch' | 'ahead' | 'b
   }
 }
 
+export function gitPreviewChanged(preview: GitStatus, current: GitStatus) {
+  return preview.repository_wide !== current.repository_wide
+    || preview.dirty.length !== current.dirty.length
+    || preview.dirty.some((path, index) => path !== current.dirty[index])
+}
+
+export function isNonTaskFile(status: GitStatus, path: string) {
+  return status.repository_wide && !path.startsWith('.tasklode/') && !Object.hasOwn(status.task_ids, path)
+}
+
 export function gitCommitUnavailable(status: GitStatus | undefined, error: string, locked: boolean, offline: boolean) {
   if (offline) return t('git.offline')
   if (!status) return error || t('git.loading')

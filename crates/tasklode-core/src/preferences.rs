@@ -13,8 +13,8 @@ use serde::{Deserialize, Serialize};
 use crate::{
     Config, edit,
     settings::{
-        WriteError, present, quote, render_string_list, replace_setting, settings_error,
-        write_settings_file,
+        WriteError, checked_path, present, quote, render_string_list, replace_setting,
+        settings_error, write_settings_file,
     },
     users::valid_id,
 };
@@ -528,22 +528,10 @@ fn render_map<T>(map: &BTreeMap<String, T>, render: impl Fn(&T) -> String) -> St
 
 pub(crate) fn preference_path(root: &Path, id: &str) -> Result<PathBuf, WriteError> {
     valid_id(id)?;
-    let dir = root.join(".tasklode/preferences");
-    let path = dir.join(format!("{}.yml", &id[1..]));
-    for candidate in [root.join(".tasklode"), dir, path.clone()] {
-        match fs::symlink_metadata(&candidate) {
-            Ok(meta) if meta.is_symlink() => {
-                return Err(settings_error(
-                    &candidate,
-                    &"preferences cannot use symbolic links",
-                ));
-            }
-            Ok(_) => {}
-            Err(error) if error.kind() == ErrorKind::NotFound => {}
-            Err(error) => return Err(settings_error(&candidate, &error)),
-        }
-    }
-    Ok(path)
+    checked_path(
+        root,
+        &Path::new(".tasklode/preferences").join(format!("{}.yml", &id[1..])),
+    )
 }
 
 pub(crate) fn board_rename_changes(
@@ -551,7 +539,7 @@ pub(crate) fn board_rename_changes(
     id: &str,
     replacement: &str,
 ) -> Result<Vec<(PathBuf, String, String)>, WriteError> {
-    let dir = root.join(".tasklode/preferences");
+    let dir = checked_path(root, Path::new(".tasklode/preferences"))?;
     match fs::symlink_metadata(&dir) {
         Ok(meta) if meta.is_dir() => {}
         Ok(_) => return Err(settings_error(&dir, &"expected a preferences directory")),

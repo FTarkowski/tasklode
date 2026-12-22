@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs::{self, File, OpenOptions};
 use std::io::{ErrorKind, Read, Write};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 use saphyr::Yaml;
 use serde::{Deserialize, Serialize};
@@ -12,14 +12,15 @@ use crate::board_settings::{
 use crate::edit::{read_mapping, yaml_key};
 use crate::fingerprint::version;
 use crate::init::{initial_config, resolve_new_board_folder};
-use crate::settings::{settings_error, write_settings_bytes, write_settings_file};
+use crate::settings::{
+    CONFIG, USERS, checked_path, safe_relative, settings_error, write_settings_bytes,
+    write_settings_file,
+};
 use crate::tasks::{next_after, slug, today};
 use crate::users::plan_new_users;
 use crate::{AdoptReport, COLORS, Config, ImportFormat, ImportReport, NewUser, WriteError};
 
 const META: &str = ".tasklode";
-const CONFIG: &str = ".tasklode/config.yml";
-const USERS: &str = ".tasklode/users.yml";
 const MANIFEST: &str = ".tasklode/setup-manifest.json";
 
 #[derive(Clone, Copy)]
@@ -910,35 +911,6 @@ fn manifest_path_value(path: PathBuf) -> PathBuf {
         return PathBuf::from(text.replace('\\', "/"));
     }
     path
-}
-
-fn safe_relative(path: &Path) -> bool {
-    !path.as_os_str().is_empty()
-        && path
-            .components()
-            .all(|part| matches!(part, Component::Normal(_)))
-}
-
-fn checked_path(root: &Path, relative: &Path) -> Result<PathBuf, WriteError> {
-    if !safe_relative(relative) {
-        return Err(WriteError::Invalid(format!(
-            "invalid setup path: {}",
-            relative.display()
-        )));
-    }
-    let mut path = root.to_path_buf();
-    for part in relative.components() {
-        path.push(part);
-        match fs::symlink_metadata(&path) {
-            Ok(meta) if meta.is_symlink() || !(meta.is_dir() || meta.is_file()) => {
-                return Err(WriteError::Conflict(path));
-            }
-            Ok(_) => {}
-            Err(error) if error.kind() == ErrorKind::NotFound => {}
-            Err(error) => return Err(settings_error(&path, &error)),
-        }
-    }
-    Ok(path)
 }
 
 fn read_optional(path: &Path) -> Result<Option<Vec<u8>>, WriteError> {

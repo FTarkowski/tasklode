@@ -21,7 +21,7 @@ if (taskCommitMessage([adopted, paths[0]], 'TL', { [adopted]: 'TL-8', [paths[0]]
   throw new Error('Expected frontmatter IDs to take precedence over names')
 }
 const status: GitStatus = {
-  branch: 'main', ahead: 2, behind: 1, dirty: paths, id_prefix: 'TL', task_ids: {}, last_commit: null,
+  branch: 'main', ahead: 2, behind: 1, dirty: paths, repository_wide: false, id_prefix: 'TL', task_ids: {}, last_commit: null,
 }
 const preview = gitStatusPreview(status)
 if (!preview.summary.includes('main · 2 ahead · 1 behind · 5 changed board files')

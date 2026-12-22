@@ -117,6 +117,9 @@ export default function CardPanel({
   const [action, setAction] = useState<'open' | 'archive' | null>(null)
   const [actionError, setActionError] = useState('')
   const [confirmClose, setConfirmClose] = useState(false)
+  // A typed but unsent note counts as unsaved work, like a title or body draft.
+  const [notePending, setNotePending] = useState(false)
+  const unsaved = draft !== null || notePending
   const [navigation, setNavigation] = useState<LinkTask>()
   const [copyStatus, setCopyStatus] = useState<{ text: string } | null>(null)
   const task = draft?.base ?? result?.task
@@ -163,6 +166,7 @@ export default function CardPanel({
     closeRef.current?.focus()
     setEditingBody(false)
     setDraft(null)
+    setNotePending(false)
     setConfirmClose(false)
     setDismissedVersion(undefined)
     setActionError('')
@@ -182,7 +186,7 @@ export default function CardPanel({
   function requestClose() {
     if (saving === 'body' || saving === 'note' || saving === 'links') return
     setNavigation(undefined)
-    if (draft) {
+    if (unsaved) {
       setConfirmClose(true)
       return
     }
@@ -223,7 +227,7 @@ export default function CardPanel({
   }
 
   function focusDraft() {
-    const control = body !== null ? 'textarea:enabled' : '.card-title-form input:enabled'
+    const control = body !== null ? 'textarea:enabled' : draft ? '.card-title-form input:enabled' : '.card-notes input:enabled'
     const target = dialogRef.current?.querySelector<HTMLElement>(control) ?? closeRef.current
     target?.focus({ preventScroll: true })
   }
@@ -289,8 +293,9 @@ export default function CardPanel({
         )}
         {task && <CardDetails key={reload} task={task} board={board} locked={locked} disabled={missing || action !== null}
           body={body} onBodyChange={changeBody} title={draft?.title} onTitleChange={(title) => changeDraft('title', title)}
+          onNotePendingChange={setNotePending}
           onNavigate={(target) => {
-            if (draft) {
+            if (unsaved) {
               setNavigation(target)
               setConfirmClose(true)
             } else {
@@ -315,7 +320,7 @@ export default function CardPanel({
   )
 }
 
-function CardDetails({ task, board, locked, disabled, body, onBodyChange, title, onTitleChange, changedOnDisk, onKeepEditing, saving, onSavingChange, onTaskChange, onReload, onNavigate }: {
+function CardDetails({ task, board, locked, disabled, body, onBodyChange, title, onTitleChange, changedOnDisk, onKeepEditing, saving, onSavingChange, onTaskChange, onReload, onNavigate, onNotePendingChange }: {
   task: TaskDetails
   board: Board
   locked: boolean
@@ -331,16 +336,25 @@ function CardDetails({ task, board, locked, disabled, body, onBodyChange, title,
   onTaskChange: (task: TaskDetails) => void
   onReload: () => void
   onNavigate: (target: LinkTask) => void
+  onNotePendingChange: (pending: boolean) => void
 }) {
   const fieldsId = useId()
   const [tag, setTag] = useState('')
   const [note, setNote] = useState('')
+  const notePending = note.trim() !== ''
+  useEffect(() => onNotePendingChange(notePending), [notePending, onNotePendingChange])
   const [failure, setFailure] = useState<{ field: Field; message: string; stale: boolean } | null>(null)
   const writing = useRef(false)
   const reloadRef = useRef<HTMLButtonElement>(null)
   const titleRef = useRef<HTMLInputElement>(null)
   const tagRef = useRef<HTMLInputElement>(null)
   const noteRef = useRef<HTMLInputElement>(null)
+  const notesRef = useRef<HTMLDivElement>(null)
+  // Long note lists scroll on their own; keep the newest note, next to the input, in view.
+  useLayoutEffect(() => {
+    const list = notesRef.current
+    if (list) list.scrollTop = list.scrollHeight
+  }, [task.version])
   const dueRef = useRef<HTMLInputElement>(null)
   const bodyRef = useRef<HTMLTextAreaElement>(null)
   const bodyEditRef = useRef<HTMLButtonElement>(null)
@@ -565,7 +579,7 @@ function CardDetails({ task, board, locked, disabled, body, onBodyChange, title,
           {feedback('body')}
           <section className="card-notes">
             <h3>{t('card.notes.title')}</h3>
-            <div className="markdown" tabIndex={-1} onKeyDown={selectPreview}><MarkdownPreview task={task} section="notes" /></div>
+            <div ref={notesRef} className="markdown card-notes-list" tabIndex={-1} onKeyDown={selectPreview}><MarkdownPreview task={task} section="notes" /></div>
             {!locked && (
               <form className="card-note-form" onSubmit={(event) => {
                 event.preventDefault()

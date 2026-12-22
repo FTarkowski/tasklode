@@ -9,13 +9,16 @@ use crate::Config;
 pub fn board_fingerprint(root: &Path) -> String {
     let mut files = BTreeMap::new();
     let mut visited = BTreeSet::new();
-    scan(root, &root.join(".tasklode"), &mut visited, &mut files);
+    if let Ok(dir) = crate::settings::checked_path(root, Path::new(".tasklode")) {
+        scan(root, &dir, &mut visited, &mut files);
+    }
     if let Ok(config) = Config::load(root) {
         for board in config.boards {
             scan(root, &root.join(board.path), &mut visited, &mut files);
         }
     }
 
+    files.remove(Path::new(crate::tasks::ID_LOCK));
     let mut bytes = Vec::new();
     for (path, (len, modified)) in files {
         let path = path.as_os_str().as_encoded_bytes();
@@ -40,13 +43,29 @@ fn scan(
     for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
         let path = entry.path();
         // Configured folders may be symlinks, but do not recurse through links in a walk.
-        if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+        let Ok(kind) = entry.file_type() else {
+            continue;
+        };
+        if kind.is_dir() {
             scan(root, &path, visited, files);
-        } else if !entry
+            continue;
+        }
+        if entry
             .file_name()
             .as_encoded_bytes()
             .ends_with(b".tasklode-tmp")
-            && let Ok(meta) = path.metadata()
+        {
+            continue;
+        }
+        let metadata = if kind.is_symlink() && path.extension().is_some_and(|ext| ext == "md") {
+            let Ok(target) = crate::tasks::task_target(root, &path) else {
+                continue;
+            };
+            target.metadata()
+        } else {
+            entry.metadata()
+        };
+        if let Ok(meta) = metadata
             && meta.is_file()
         {
             let modified =

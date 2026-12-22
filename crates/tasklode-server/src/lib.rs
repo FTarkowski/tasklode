@@ -17,15 +17,15 @@ use axum::Json;
 use axum::Router;
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Extension, Path, Query, Request};
-use axum::http::{HeaderValue, StatusCode, Uri, header};
+use axum::http::{HeaderName, HeaderValue, StatusCode, Uri, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, patch, post, put};
 use rust_embed::Embed;
 use serde::{Deserialize, Serialize};
 use tasklode_core::{
-    BoardDef, Card, CardPosition, Config, Direction, NewNote, NewStatus, NewTask, StatusPatch,
-    TaskPatch, WriteError, board_fingerprint,
+    BoardDef, Card, CardPosition, Config, Created, Direction, NewNote, NewStatus, NewTask,
+    StatusPatch, TaskPatch, WriteError, board_fingerprint,
 };
 use tokio::sync::Mutex;
 
@@ -168,6 +168,7 @@ async fn security_headers(req: Request, next: Next) -> Response {
         (header::CONTENT_SECURITY_POLICY, CONTENT_SECURITY_POLICY),
         (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
         (header::REFERRER_POLICY, "no-referrer"),
+        (HeaderName::from_static("x-dns-prefetch-control"), "off"),
         (header::X_FRAME_OPTIONS, "DENY"),
     ] {
         headers.insert(name, HeaderValue::from_static(value));
@@ -364,21 +365,15 @@ async fn git_repositories(Extension(app): Extension<App>) -> Result<Response, Re
     Ok(written(result.map(Json), StatusCode::OK))
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct CommitMessage {
-    message: String,
-}
-
 async fn git_commit(
     Extension(app): Extension<App>,
     Query(target): Query<git::Target>,
-    Json(commit): Json<CommitMessage>,
+    Json(commit): Json<git::CommitRequest>,
 ) -> Result<Response, Response> {
     let guard = app.writer.lock_owned().await;
     let result = tokio::task::spawn_blocking(move || {
         let _guard = guard;
-        git::commit(&app.root, &target, &commit.message)
+        git::commit(&app.root, &target, commit)
     })
     .await
     .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response())?;
@@ -522,18 +517,32 @@ async fn move_card(
     written(result, StatusCode::NO_CONTENT)
 }
 
+// Waiting for the repository's ID lock must not block an async worker.
+async fn write_new_task(
+    app: App,
+    actor: Actor,
+    create: impl FnOnce(&Config, &FsPath) -> Result<Created, WriteError> + Send + 'static,
+) -> Result<Response, Response> {
+    let guard = app.writer.clone().lock_owned().await;
+    let result = tokio::task::spawn_blocking(move || {
+        let _guard = guard;
+        create(&task_config(&app, &actor)?, &app.root)
+    })
+    .await
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response())?;
+    Ok(written(result.map(Json), StatusCode::CREATED))
+}
+
 async fn create_task(
     Extension(app): Extension<App>,
     Path(board): Path<String>,
     Query(actor): Query<Actor>,
     Json(task): Json<NewTask>,
-) -> Response {
-    let _guard = app.writer.lock().await;
-    let result = task_config(&app, &actor);
-    let result = result
-        .and_then(|c| c.create_task(&app.root, &board, &task))
-        .map(Json);
-    written(result, StatusCode::CREATED)
+) -> Result<Response, Response> {
+    write_new_task(app, actor, move |config, root| {
+        config.create_task(root, &board, &task)
+    })
+    .await
 }
 
 #[derive(Deserialize)]
@@ -548,10 +557,10 @@ async fn copy_task(
     Query(actor): Query<Actor>,
     Json(task): Json<CopyTask>,
 ) -> Result<Response, Response> {
-    let _guard = app.writer.lock().await;
-    let result = task_config(&app, &actor)
-        .and_then(|config| config.copy_task(&app.root, &board, &id, &task.status));
-    Ok(written(result.map(Json), StatusCode::CREATED))
+    write_new_task(app, actor, move |config, root| {
+        config.copy_task(root, &board, &id, &task.status)
+    })
+    .await
 }
 
 async fn task_details(
@@ -884,6 +893,7 @@ mod tests {
             );
             assert_eq!(headers[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
             assert_eq!(headers[header::REFERRER_POLICY], "no-referrer");
+            assert_eq!(headers["x-dns-prefetch-control"], "off");
             assert_eq!(headers[header::X_FRAME_OPTIONS], "DENY");
         }
     }

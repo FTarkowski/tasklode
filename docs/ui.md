@@ -64,7 +64,7 @@ By default, when an existing Board card's file version changes between loads of 
 
 Each column header has two icon buttons:
 
-- **⋯ Actions**, grouped as *Column* (edit details: name, color, description, limit, auto-archive after a number of days; hide from view; delete when empty), *Items* (archive all) and *Position* (move left, move right). Hidden columns are personal and appear under an "N hidden" button.
+- **⋯ Actions**, grouped as *Column* (edit details: name, color, description, limit, auto-archive after a number of days; hide from view; delete when empty; the dialog says how many tasks still block it), *Items* (archive all) and *Position* (move left, move right). Hidden columns are personal and appear under an "N hidden" button.
 - **+ Add task** opens the new-task dialog for that column; the task becomes a new Markdown file.
 
 All headers reserve one line for the description, so their cards start at the same height. **Add task** also appears below the last card on hover or keyboard focus and stays visible on touch. It opens the same form as the header button. Click outside a column or task dialog to cancel it.
@@ -166,11 +166,11 @@ The centered modal has a dimmed backdrop and a header with the ID, file path, an
 
 The menu offers **Copy ID**, **Copy link**, **Copy file path**, **Open in editor**, and **Archive**. The copied link keeps the current URL parameters, including the filter, view and sort, and sets `card=TL-3`. Opening a task uses the operating system's default app for Markdown. Archiving asks for confirmation, hides the card, and keeps its file in place. The edit lock and read-only server leave the copy actions available.
 
-Close with Escape, the close button, browser Back, or a click on the backdrop. Escape, the close button, and the backdrop ask before discarding a draft. Focus stays in the window until it closes, then returns to the card or row if it is visible. The window and its scrollable content show a focus ring for keyboard navigation.
+Close with Escape, the close button, browser Back, or a click on the backdrop. Escape, the close button, the backdrop, and opening a linked task ask before discarding a draft, including a typed note that was not added yet. Focus stays in the window until it closes, then returns to the card or row if it is visible. The window and its scrollable content show a focus ring for keyboard navigation.
 
 Press Enter to save the title. If the new title matches another active task in the same column, a red alert appears near the top and the draft stays editable. The other fields save as they change. Edit the plain-text Markdown body with Save and Cancel. Open cards refresh in place. If there is a draft when the task changes on disk, **Reload** loads the latest version and discards the draft, while **Keep editing** preserves the draft and the original version for the next save. A stale save offers **Reload**. If the task is deleted or archived, the window reports that it no longer exists and disables editing.
 
-**Notes**, below the body, displays the `## Notes` section. **Add note** appends a dated line as the current member. When there is no current member, it uses the first human user in `users.yml` or `@me`. Finish or cancel a raw body edit before appending a note. The edit lock and read-only server leave the notes visible.
+**Notes**, below the body, displays the `## Notes` section. A long list scrolls on its own and opens at the newest note. **Add note** appends a dated line as the current member. When there is no current member, it uses the first human user in `users.yml` or `@me`. Finish or cancel a raw body edit before appending a note. The edit lock and read-only server leave the notes visible.
 
 Click inside the Markdown body or Notes preview and press Ctrl+A (Cmd+A on macOS) to select that preview’s contents. Text fields keep their usual Select All behavior.
 
@@ -188,7 +188,7 @@ Solid lines draw toward the target and dashed lines fade in with their dash patt
 
 ### Git status
 
-The toolbar shows the current board’s Git branch and ahead/behind counts based on the locally known upstream. A dot marks changes in the current board folder or in `.tasklode/` settings when they share the same repository. Hover or focus the button for a summary with the count and up to three changed paths. Open it for the full list and an editable commit message. **Commit** stages and commits changes in those folders. The suggested message uses full task IDs from frontmatter, falling back to conventional filenames or **Update board files** when it finds no IDs.
+The toolbar shows the current board’s Git branch and ahead/behind counts based on the locally known upstream. A dot marks changes in the current board folder or in `.tasklode/` settings when they share the same repository. Hover or focus the button for a summary with the count and up to three changed paths. Open it for the full list and an editable commit message. **Commit** stages and commits exactly the files shown in the preview. If the list changed since you opened it, Tasklode asks you to review it again. When the board folder is the repository root, files that are not tasks or settings are marked and can be left out. A file with both staged and unstaged changes blocks the commit until it is staged or unstaged as a whole. Temporary files and lock files are never committed. The suggested message uses full task IDs from frontmatter, falling back to conventional filenames or **Update board files** when it finds no IDs.
 
 **More in Settings** shows a section for the root repository and each nested repository with boards. Each section shows the branch, ahead/behind counts, changed files, last commit, and a commit form for that repository’s board and settings changes. Setup undo manifests stay local. **Commit** explains why it is disabled when the folder is outside a Git working tree, there are no board changes, editing is locked, or the server is offline. Escape or a click outside closes the quick panel and returns focus to the branch button. Git status refreshes with live reload.
 

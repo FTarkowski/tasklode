@@ -1,6 +1,9 @@
+mod columns;
+
 use std::fmt::Display;
 use std::io::{self, IsTerminal, Write};
 
+use columns::{display_width, truncate};
 use serde_json::{Value, json};
 use tasklode_core::{Card, TaskDetails, WriteError};
 
@@ -30,7 +33,7 @@ pub fn task_json(board: &str, mut task: Value) -> Value {
 }
 
 pub fn task_message(board: &str, id: &str, title: &str, message: &str) -> String {
-    let title = truncate(&single_line(title), 60);
+    let title = truncate(single_line(title), 60);
     single_line(&format!("{id} [{board}] {}: {message}", json!(title)))
 }
 
@@ -125,39 +128,37 @@ fn value_text(value: &Value) -> String {
 }
 
 fn render_table(rows: Vec<Vec<String>>, title: Option<usize>) -> String {
-    let widths: Vec<_> = (0..rows[0].len())
+    let mut widths: Vec<_> = (0..rows[0].len())
         .map(|i| {
             rows.iter()
-                .map(|row| row[i].chars().count())
+                .map(|row| display_width(&row[i]))
                 .max()
                 .unwrap_or(0)
         })
         .collect();
-    let title_width = title.map(|title| {
-        if io::stdout().is_terminal() {
+    if let Some(title) = title {
+        let limit = if io::stdout().is_terminal() {
             let other_widths = widths.iter().sum::<usize>() - widths[title];
             terminal_width().saturating_sub(other_widths + 2 * (widths.len() - 1))
         } else {
             60
-        }
-    });
+        };
+        widths[title] = widths[title].min(limit);
+    }
     rows.into_iter()
         .map(|row| {
             let last = row.len() - 1;
             row.into_iter()
                 .enumerate()
-                .map(|(i, value)| {
-                    let (value, width) = if Some(i) == title {
-                        let width = title_width.unwrap_or(0);
-                        (truncate(&value, width), width.min(widths[i]))
-                    } else {
-                        (value, widths[i])
-                    };
-                    if i == last {
-                        value
-                    } else {
-                        format!("{value:width$}")
+                .map(|(i, mut value)| {
+                    if Some(i) == title {
+                        value = truncate(value, widths[i]);
                     }
+                    if i != last {
+                        let padding = widths[i] - display_width(&value);
+                        value.extend(std::iter::repeat_n(' ', padding));
+                    }
+                    value
                 })
                 .collect::<Vec<_>>()
                 .join("  ")
@@ -226,17 +227,6 @@ fn terminal_body(body: &str) -> String {
         }
     }
     text
-}
-
-// shortcut: widths count Unicode characters, use a display-width library for wide glyphs and combining marks.
-fn truncate(value: &str, width: usize) -> String {
-    if value.chars().count() <= width {
-        value.to_owned()
-    } else if width == 0 {
-        String::new()
-    } else {
-        value.chars().take(width - 1).chain(['…']).collect()
-    }
 }
 
 fn terminal_width() -> usize {

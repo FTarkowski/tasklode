@@ -3,10 +3,10 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use crate::board::{Config, resolve_board_path};
-use crate::settings::{WriteError, quote, settings_error, valid_id_prefix, write_settings_file};
-
-const CONFIG: &str = ".tasklode/config.yml";
-const USERS: &str = ".tasklode/users.yml";
+use crate::settings::{
+    CONFIG, USERS, WriteError, checked_path, quote, settings_error, valid_id_prefix,
+    write_settings_file,
+};
 
 impl Config {
     /// Create a repository configuration. Return the paths that were created,
@@ -16,10 +16,11 @@ impl Config {
         board: &str,
         prefix: &str,
     ) -> Result<Option<Vec<PathBuf>>, WriteError> {
-        let config_path = root.join(CONFIG);
+        let config_path = checked_path(root, Path::new(CONFIG))?;
         if exists(&config_path)? {
             return Ok(None);
         }
+        let users_path = checked_path(root, Path::new(USERS))?;
         let board = crate::portable_path(Path::new(board)).map_err(|error| {
             WriteError::Invalid(format!("board `main` path `{board}`: {error}"))
         })?;
@@ -34,7 +35,6 @@ impl Config {
         }
         let metadata = root.join(".tasklode");
         fs::create_dir_all(&metadata).map_err(|e| settings_error(&metadata, &e))?;
-        let users_path = root.join(USERS);
         if !exists(&users_path)? {
             match write_settings_file(&users_path, None, "users: []\n") {
                 Ok(()) => created.push(USERS.into()),

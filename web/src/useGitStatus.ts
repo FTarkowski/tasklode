@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { commitTasks } from './api.ts'
 import type { GitStatus, GitTarget } from './api.ts'
-import { gitCommitUnavailable, taskCommitMessage } from './gitStatus.ts'
+import { gitCommitUnavailable, gitPreviewChanged, taskCommitMessage } from './gitStatus.ts'
 import { t } from './i18n/index.ts'
 
 export function useGitData<T>(load: (signal: AbortSignal) => Promise<T>, refresh: number, offline: boolean) {
@@ -33,26 +33,47 @@ export function useGitCommit({ status, error, reload }: {
   status?: GitStatus
   error: string
   reload: () => void
-}, target: GitTarget | undefined, locked: boolean, offline: boolean) {
+}, target: GitTarget | undefined, locked: boolean, offline: boolean, open = true) {
   const [commitError, setCommitError] = useState('')
   const [draft, setDraft] = useState<string>()
   const [saving, setSaving] = useState(false)
-  const [committedStatus, setCommittedStatus] = useState<GitStatus>()
-  const committing = saving || (status !== undefined && committedStatus === status)
-  const unavailable = gitCommitUnavailable(status, error, locked, offline)
+  const [preview, setPreview] = useState(status)
+  const [excluded, setExcluded] = useState(new Set<string>())
+  const [refreshFrom, setRefreshFrom] = useState<GitStatus>()
+  const refreshing = !!refreshFrom && refreshFrom === status
+
+  // Keep the reviewed paths stable while live reload updates the toolbar.
+  if (!open || !preview?.dirty.length || !status || (refreshFrom && !refreshing)) {
+    if (preview !== status) setPreview(status)
+    if (refreshFrom && !refreshing) setRefreshFrom(undefined)
+  }
+  const changed = preview && status && gitPreviewChanged(preview, status)
+  const selected = useMemo(() => preview?.dirty.filter((path) => !excluded.has(path)) ?? [], [preview, excluded])
+  const unavailable = gitCommitUnavailable(preview, error, locked, offline)
+    || (refreshing ? t('git.loading') : changed ? t('git.previewChanged') : !selected.length ? t('git.selectFiles') : '')
   const suggestion = useMemo(() =>
-    taskCommitMessage(status?.dirty ?? [], status?.id_prefix ?? null, status?.task_ids), [status])
+    taskCommitMessage(selected, preview?.id_prefix ?? null, preview?.task_ids), [preview, selected])
   const message = draft ?? suggestion
 
-  async function commit() {
-    if (!target || unavailable || committing || !message.trim()) return
-    setSaving(true)
+  function toggle(path: string) {
+    const next = new Set(excluded)
+    if (!next.delete(path)) next.add(path)
+    setExcluded(next)
+  }
+
+  function refreshPreview() {
     setCommitError('')
+    setRefreshFrom(status)
+    reload()
+  }
+
+  async function commit() {
+    if (!target || !preview || unavailable || saving || commitError || !message.trim()) return
+    setSaving(true)
     try {
-      await commitTasks(message, target)
-      setCommittedStatus(status)
+      await commitTasks(message, target, preview.dirty, excluded)
       setDraft(undefined)
-      reload()
+      refreshPreview()
     } catch (failure) {
       setCommitError(failure instanceof Error ? failure.message : t('git.commitError'))
     } finally {
@@ -60,5 +81,5 @@ export function useGitCommit({ status, error, reload }: {
     }
   }
 
-  return { message, unavailable, committing, commitError, setDraft, commit }
+  return { preview, excluded, toggle, message, unavailable, committing: saving, commitError, setDraft, commit, refreshPreview, changed }
 }

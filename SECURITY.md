@@ -1,6 +1,6 @@
 # Security policy
 
-Tasklode writes files and can talk to git remotes, so security reports are taken seriously.
+Tasklode edits local files and serves a board on `127.0.0.1`. See [Network access](docs/architecture.md#network-access) for details on external requests.
 
 ## Reporting a vulnerability
 

@@ -46,7 +46,7 @@
 }
 
 /* Buttons become filled pills; inputs keep their outline so fields stay recognizable. */
-:where(:root[data-style='elevated']) button {
+:where(:root[data-style='elevated']) button:not(.filter-help-trigger) {
   border-color: transparent;
   border-radius: 999px;
   background: var(--button-fill);
@@ -73,7 +73,7 @@
 }
 
 /* Rounded ends need more room so they do not cut into the text. */
-:where(:root[data-style='elevated']) :is(button, select) {
+:where(:root[data-style='elevated']) :is(button:not(.filter-help-trigger), select) {
   padding-inline: 10px;
 }
 
@@ -83,4 +83,41 @@
 
 :where(:root[data-style='elevated']) :is(.editor-field :is(input, textarea, select), .card-panel :is(input:not([type='checkbox']), textarea), .git-commit-form input) {
   border-radius: 8px;
+}
+
+/* The selected tab keeps its pill on hover instead of flashing transparent. */
+@media (hover: hover) {
+  :where(:root[data-style='elevated']) .view-tabs button[aria-selected='true']:enabled:hover {
+    background: var(--button-fill);
+  }
+}
+
+/* Rounded option list with the accent highlight where the browser lets pages style it. */
+@supports (appearance: base-select) {
+  :where(:root[data-style='elevated']) select,
+  :where(:root[data-style='elevated']) select::picker(select) {
+    appearance: base-select;
+  }
+
+  :where(:root[data-style='elevated']) select::picker(select) {
+    padding: 4px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--card);
+    box-shadow: var(--elevation-2);
+  }
+
+  :where(:root[data-style='elevated']) select option {
+    padding: 5px 10px;
+    border-radius: 8px;
+  }
+
+  :where(:root[data-style='elevated']) select option:is(:hover, :focus-visible, :checked) {
+    background: color-mix(in srgb, var(--accent), transparent 80%);
+    color: var(--text);
+  }
+
+  :where(:root[data-style='elevated']) select option::checkmark {
+    display: none;
+  }
 }

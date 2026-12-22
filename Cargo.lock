@@ -705,7 +705,7 @@ checksum = "38e2e59f9899319b8392d162b49e5c1aa92bea310f46378de43eba6e47f5aebb"
 
 [[package]]
 name = "tasklode-cli"
-version = "0.0.14"
+version = "0.0.15"
 dependencies = [
  "clap",
  "libc",
@@ -718,7 +718,7 @@ dependencies = [
 
 [[package]]
 name = "tasklode-core"
-version = "0.0.14"
+version = "0.0.15"
 dependencies = [
  "saphyr",
  "serde",
@@ -727,7 +727,7 @@ dependencies = [
 
 [[package]]
 name = "tasklode-server"
-version = "0.0.14"
+version = "0.0.15"
 dependencies = [
  "axum",
  "rust-embed",
@@ -760,9 +760,9 @@ dependencies = [
 
 [[package]]
 name = "tokio"
-version = "1.54.1"
+version = "1.54.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b52fd3255258d26fac7264ab5a76b53c13367136dc011d3d6ad4f8ed070396a3"
+checksum = "f7702d3d4e86c25d85d951165f46c3ca888d603a63ed730268bec62f60d67312"
 dependencies = [
  "libc",
  "mio",
