@@ -305,8 +305,8 @@ async fn board_response(app: App, id: String, archived: bool) -> Result<Response
             Json(board.cards).into_response()
         } else {
             Json(BoardResponse {
+                read_only: app.read_only || board.locked,
                 board,
-                read_only: app.read_only,
             })
             .into_response()
         })
@@ -835,6 +835,51 @@ mod tests {
             get("/api/boards/x", "127.0.0.1:4280").await.0,
             StatusCode::NOT_FOUND
         );
+    }
+
+    #[tokio::test]
+    async fn board_reports_locks_and_returns_rule_errors_to_drag_requests() {
+        let root = std::env::temp_dir().join(format!("tasklode-rules-{}", std::process::id()));
+        std::fs::create_dir(&root).unwrap();
+        Config::init(&root, "board", "TL").unwrap().unwrap();
+        let config = root.join(".tasklode/config.yml");
+        let base = std::fs::read_to_string(&config).unwrap();
+        let path = root.join("board/one.md");
+        let original = "---\ntype: task\nid: TL-1\ntitle: First\ntask_status: todo\ncreated: 2026-01-01\n---\n";
+        std::fs::write(&path, original).unwrap();
+        for locked in [false, true] {
+            std::fs::write(
+                &config,
+                format!("{base}    locked: {locked}\nrules: {{human_only: [done]}}\n"),
+            )
+            .unwrap();
+            let app = router(root.clone(), 4280, false);
+            let res = app
+                .clone()
+                .oneshot(write(Method::GET, "/api/boards/main", ""))
+                .await
+                .unwrap();
+            let body = to_bytes(res.into_body(), usize::MAX).await.unwrap();
+            let board: serde_json::Value = serde_json::from_slice(&body).unwrap();
+            assert_eq!(board["read_only"], locked);
+            let res = app
+                .oneshot(write(
+                    Method::POST,
+                    "/api/boards/main/move",
+                    r#"{"id":"TL-1","status":"done"}"#,
+                ))
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::CONFLICT);
+            let body = to_bytes(res.into_body(), usize::MAX).await.unwrap();
+            assert!(String::from_utf8_lossy(&body).contains(if locked {
+                "locked:"
+            } else {
+                "human_only"
+            }));
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
+        }
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[tokio::test]

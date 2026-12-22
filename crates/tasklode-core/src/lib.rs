@@ -16,6 +16,7 @@ mod preferences;
 mod priorities;
 mod renumber;
 pub mod repositories;
+mod rules;
 mod settings;
 mod setup;
 mod tasks;

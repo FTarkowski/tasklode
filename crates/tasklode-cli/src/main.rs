@@ -83,6 +83,8 @@ fn main() -> ExitCode {
             let (code, exit) = match &e {
                 WriteError::NotFound(_) => ("not_found", 1),
                 WriteError::Invalid(_) => ("invalid", 1),
+                WriteError::Refused(m) if m.starts_with("rule:") => ("rule", 1),
+                WriteError::Refused(m) if m.starts_with("locked:") => ("locked", 1),
                 WriteError::Refused(_) => ("refused", 1),
                 WriteError::Busy(_) => ("busy", 1),
                 WriteError::File(_) => ("file", 1),

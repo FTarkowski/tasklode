@@ -28,16 +28,20 @@ pub struct Config {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct BoardOptions {
+    pub(crate) rules: crate::rules::Rules,
     pub statuses: Vec<Status>,
     pub priorities: Vec<String>,
     pub priority_colors: HashMap<String, String>,
     pub priority_animations: HashMap<String, bool>,
     pub areas: Vec<String>,
     pub done_statuses: Vec<String>,
+    pub locked: bool,
     pub agent_queue: AgentQueue,
 }
 
 pub(crate) const BOARD_OPTION_KEYS: &[&str] = &[
+    "rules",
+    "locked",
     "areas",
     "statuses",
     "done_statuses",
@@ -300,6 +304,7 @@ pub struct Board<C = Card> {
     pub id_prefix: String,
     pub fields: FieldMapping,
     pub columns: Vec<Status>,
+    pub locked: bool,
     pub agent_queue: AgentQueue,
     pub config_version: String,
     pub overrides: Vec<&'static str>,
@@ -448,6 +453,12 @@ impl BoardOptions {
             agent_queue.validate(&statuses)?;
         }
         Ok(Self {
+            rules: crate::rules::Rules::parse(doc, &statuses)?,
+            locked: match get(doc, "locked") {
+                None => false,
+                Some(Yaml::Value(Scalar::Boolean(value))) => *value,
+                _ => return Err("`locked` must be true or false".into()),
+            },
             statuses,
             priorities,
             priority_colors,
@@ -838,6 +849,7 @@ impl Config {
                 })
                 .collect(),
             priorities: options.priorities.clone(),
+            locked: self.check_unlocked(def).is_err(),
             agent_queue: options.agent_queue.clone(),
             config_version: self.config_version.clone(),
             overrides: BOARD_OPTION_KEYS
@@ -1387,7 +1399,7 @@ pub(crate) fn scalar(v: &Yaml) -> Option<String> {
     }
 }
 
-fn strings(v: Option<&Yaml>) -> Option<Vec<String>> {
+pub(crate) fn strings(v: Option<&Yaml>) -> Option<Vec<String>> {
     v?.as_vec()?.iter().map(scalar).collect()
 }
 

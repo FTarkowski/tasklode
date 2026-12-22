@@ -104,6 +104,19 @@ impl TaskFile {
     }
 }
 
+pub(crate) fn has_content(body: &str, heading: &str) -> bool {
+    find_section(body, heading).0.is_some_and(|section| {
+        let mut text = body[section.content_start..section.end].trim_start();
+        while let Some(comment) = text.strip_prefix("<!--") {
+            let Some((_, rest)) = comment.split_once("-->") else {
+                return false;
+            };
+            text = rest.trim_start();
+        }
+        !text.is_empty()
+    })
+}
+
 // shortcut: recognise top-level ATX headings, fences and comments; use a Markdown parser if other section styles are adopted.
 fn find_section(body: &str, heading: &str) -> (Option<Section>, bool) {
     let mut section: Option<Section> = None;

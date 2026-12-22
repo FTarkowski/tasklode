@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- Configure allowed moves, required Markdown sections and human-only destinations in `config.yml`, with per-board overrides. Set `locked: true` to make a board read-only in the CLI and web app. CLI JSON errors distinguish `rule` and `locked` refusals.
+
 ## [0.0.17] — Import from GitHub Issues and Backlog.md
 
 ### Added

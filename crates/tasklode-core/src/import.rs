@@ -170,6 +170,9 @@ impl Config {
         status: Option<&str>,
         dry_run: bool,
     ) -> Result<ImportReport, WriteError> {
+        if !dry_run {
+            self.check_unlocked(self.board(board)?)?;
+        }
         let text = format.read_source(source)?;
         let (mut report, tasks) = self.preview_import(root, board, &text, format, status, None)?;
         report.dry_run = dry_run;
@@ -248,6 +251,9 @@ impl Config {
         board: Option<&str>,
         areas: &BTreeSet<String>,
     ) -> Result<String, WriteError> {
+        if areas.is_empty() {
+            return Ok(text.into());
+        }
         let scope = self.setting_scope(board, "areas")?;
         let mut current = self.options_for_scope(scope).areas.clone();
         let added: Vec<_> = areas
@@ -314,7 +320,7 @@ impl Config {
         let mut validation = options.clone();
         let mut tasks = Vec::new();
         for (line, item) in items {
-            let result = item.and_then(|mut row| {
+            let result = item.map_err(WriteError::Invalid).and_then(|mut row| {
                 let task = &mut row.task;
                 let title = task.title.trim().to_owned();
                 let original = task.title.clone();
@@ -346,7 +352,7 @@ impl Config {
                     && let Some(area) = &mut task.area
                 {
                     let normalized = area.trim().to_lowercase();
-                    valid_area_name(&normalized).map_err(|e| e.to_string())?;
+                    valid_area_name(&normalized)?;
                     *area = validation
                         .areas
                         .iter()
@@ -364,8 +370,7 @@ impl Config {
                     }
                 }
 
-                self.render_imported_task(root, &validation, &row, &preview_id)
-                    .map_err(|e| e.to_string())?;
+                self.render_imported_task(root, &validation, &row, &preview_id)?;
                 let task = &row.task;
                 if let Some(area) = &task.area {
                     report.areas.insert(area.clone());
@@ -375,8 +380,11 @@ impl Config {
                 tasks.push((line, row));
                 Ok(())
             });
+            if let Err(error @ WriteError::Refused(_)) = result {
+                return Err(error);
+            }
             if let Err(reason) = result {
-                report.problems.push(issue(line, &reason));
+                report.problems.push(issue(line, &reason.to_string()));
             }
         }
         Ok((report, tasks))

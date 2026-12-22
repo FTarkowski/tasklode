@@ -4300,3 +4300,126 @@ fn backlog_keeps_failed_dependencies_in_the_body() {
     assert!(text.ends_with("Dependencies: TASK-2, TASK-9"));
     assert!(!text.contains("blocked_by:"));
 }
+
+fn rule_repo(settings: &str) -> Repo {
+    let repo = Repo::empty();
+    repo.text(&["init"]);
+    let path = repo.0.join(".tasklode/config.yml");
+    let base = fs::read_to_string(&path).unwrap();
+    fs::write(path, format!("{base}{settings}\n")).unwrap();
+    fs::write(repo.task("sample.md"), "---\r\ntype: task\r\nid: TL-1\r\ntitle: Sample\r\ntask_status: todo # keep\r\ncreated: 2026-01-01\r\nextra: [a, b]\r\n---\r\nBody").unwrap();
+    repo
+}
+
+#[test]
+fn transition_rules_cover_moves_edits_claims_and_handoffs() {
+    let repo = rule_repo("rules: {transitions: {todo: [review]}}");
+    repo.text(&["user", "add", "@jo", "--kind", "agent"]);
+    let path = repo.task("sample.md");
+    let before = fs::read(&path).unwrap();
+    for args in [
+        &["move", "1", "--status", "done"][..],
+        &["edit", "1", "--status", "done", "--body", "Changed"],
+        &["next", "--claim", "--as", "@jo"],
+        &["handoff", "1", "--as", "@jo", "--done", "Tested"],
+    ] {
+        let out = repo.command(args).arg("--json").output().unwrap();
+        let message = json_error(&out, 1, "rule");
+        assert!(message.contains("transitions") && message.contains("todo"));
+        assert_eq!(fs::read(&path).unwrap(), before);
+    }
+    repo.text(&["move", "1", "--status", "review"]);
+    let after = fs::read_to_string(path).unwrap();
+    assert!(after.contains("task_status: review # keep\r\n"));
+    assert!(after.contains("extra: [a, b]\r\n"));
+    assert!(after.ends_with("---\r\nBody"));
+}
+
+#[test]
+fn required_sections_use_the_body_being_saved() {
+    let repo = rule_repo("rules: {required_sections: {done: [Proof of work]}}");
+    let path = repo.task("sample.md");
+    let before = fs::read(&path).unwrap();
+    for body in [
+        "## Proof of work\n  \n## Notes\nOther",
+        "## Proof of work\n<!-- placeholder -->",
+        "```\n## Proof of work\nTests\n```",
+        "<!--\n## Proof of work\nTests\n-->",
+    ] {
+        let out = repo.run(&["edit", "1", "--status", "done", "--body", body, "--json"]);
+        assert!(json_error(&out, 1, "rule").contains("Proof of work"));
+        assert_eq!(fs::read(&path).unwrap(), before);
+    }
+    let body = "## Proof of work\r\nTests passed";
+    repo.text(&["edit", "1", "--status", "done", "--body", body]);
+    assert!(fs::read_to_string(path).unwrap().ends_with(body));
+    repo.text(&["archive", "1"]);
+    repo.text(&["restore", "1"]);
+}
+
+#[test]
+fn human_only_requires_an_explicit_human() {
+    let repo = rule_repo("rules: {human_only: [done]}");
+    repo.text(&["user", "add", "@jo", "--kind", "agent"]);
+    repo.text(&["user", "add", "@sam", "--kind", "human"]);
+    for actor in [&[][..], &["--as", "@jo"]] {
+        let out = repo
+            .command(&["move", "1", "--status", "done", "--json"])
+            .args(actor)
+            .output()
+            .unwrap();
+        assert!(json_error(&out, 1, "rule").contains("human_only"));
+    }
+    repo.text(&["move", "1", "--status", "done", "--as", "@sam"]);
+    repo.text(&["move", "1", "--status", "done", "--top"]);
+}
+
+#[test]
+fn locked_board_allows_reads_and_another_board_can_override_defaults() {
+    let repo = rule_repo(
+        "  - id: other\n    path: other\n    locked: false\n    rules: {}\nlocked: true\nrules: {human_only: [done]}",
+    );
+    let path = repo.task("sample.md");
+    let before = fs::read(&path).unwrap();
+    repo.text(&["show", "1"]);
+    for args in [
+        &["move", "1", "--status", "todo"][..],
+        &["edit", "1", "--body", "Changed"],
+        &["archive", "1"],
+        &["new", "--title", "Another"],
+    ] {
+        let out = repo.command(args).arg("--json").output().unwrap();
+        assert!(json_error(&out, 1, "locked").contains("main"));
+        assert_eq!(fs::read(&path).unwrap(), before);
+    }
+    repo.text(&["new", "--board", "other", "--title", "Other"]);
+    repo.text(&["move", "2", "--status", "done"]);
+}
+
+#[test]
+fn validate_rejects_unknown_rule_columns() {
+    for rule in [
+        "transitions: {bad: [todo]}",
+        "transitions: {todo: [bad]}",
+        "required_sections: {bad: [Notes]}",
+        "human_only: [bad]",
+    ] {
+        let repo = rule_repo(&format!("rules: {{{rule}}}"));
+        let out = repo.run(&["validate", "--json"]);
+        json_error(&out, 1, "invalid");
+        assert!(String::from_utf8_lossy(&out.stdout).contains("unknown column `bad`"));
+    }
+}
+
+#[test]
+fn import_checks_destination_before_writing_any_rows() {
+    let repo = rule_repo("rules: {human_only: [done]}");
+    fs::write(
+        repo.0.join("tasks.csv"),
+        "title,status\nFirst,todo\nSecond,done\n",
+    )
+    .unwrap();
+    let out = repo.run(&["import", "tasks.csv", "--format", "csv", "--json"]);
+    assert!(json_error(&out, 1, "rule").contains("human_only"));
+    assert_eq!(fs::read_dir(repo.0.join(MAIN)).unwrap().count(), 1);
+}

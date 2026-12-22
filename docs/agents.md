@@ -1,6 +1,6 @@
 # Tasklode for agents
 
-Use the Tasklode CLI to read tasks, change fields and move cards. Run it from the project or pass `--root <dir>` and, when needed, `--board <id>`. Edit task body text directly in any editor or use a version-checked CLI edit.
+Use the Tasklode CLI to read tasks, change fields and move cards. Run it from the project or pass `--root <dir>` and, when needed, `--board <id>`. Use a version-checked CLI edit to change the task body.
 
 When working on one board, set `TASKLODE_BOARD` to its ID or pass `--board ID`. An explicit flag overrides the variable. Always take task IDs from command output. Read the `id` from `tasklode new --json` and never predict it. Create tasks directly in their target column with `new --status`. If an ID did not come from the current step, run `tasklode show ID --fields board,title` and verify both values before writing.
 
@@ -57,10 +57,14 @@ With `--json`, read the result on stdout on success. On failure, read the JSON e
 | `no_work` | 1 | No task matches the queue and filters. |
 | `not_found` | 1 | The requested task, board or other resource does not exist. |
 | `invalid` | 1 or 2 | Invalid request or report problems (1), or invalid command syntax (2). |
+| `rule` | 1 | A transition, required section or human-only destination blocked the write. |
+| `locked` | 1 | The board is read-only for everyone. |
 | `refused` | 1 or 2 | The operation is disallowed (1), or `init` found an existing config (2). |
 | `busy` | 1 | Another write holds a lock or temporary file outside a claim. |
 | `file` | 1 | A file, configuration or system operation failed. |
 | `conflict` | 3 | The file changed or the claim conflicts with another assignment or write. |
+
+On `rule`, read the message and follow the [board rules](task-format.md#workflow-rules-and-board-locks). Supply actual evidence for missing sections or ask a human to perform a human-only move. On `locked`, stop writing and report the blocked action. Never bypass a refusal by editing files directly, changing the rules, using someone else’s ID or recreating a task.
 
 ## Import a shared task list
 

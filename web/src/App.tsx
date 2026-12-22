@@ -113,8 +113,8 @@ export default function App({ repositories: initialRepositories, repository }: {
   const problemsId = useId()
   const problemsHeadingId = useId()
 
-  const readOnly = snapshot?.project?.read_only === true
-  const profile = usePreferences(gitRefresh, snapshot?.fingerprint, readOnly)
+  const serverReadOnly = snapshot?.project?.read_only === true
+  const profile = usePreferences(gitRefresh, snapshot?.fingerprint, serverReadOnly)
   const personal = Boolean(profile.identity?.user)
   const { prefs } = profile
   const showAvatars = profile.ready && prefs.show_avatars === true
@@ -239,9 +239,11 @@ export default function App({ repositories: initialRepositories, repository }: {
     sortOverride, boardId, profile.ready ? prefs.table_sort : undefined, localSort,
   )
   const editLocked = prefs.edit_locked === true
+  const readOnly = serverReadOnly || board?.read_only === true
   const locked = editLocked || readOnly || (profile.identity === null && !profile.error)
   const refreshGit = () => setGitRefresh((value) => value + 1)
-  const lockLabel = readOnly ? t('lock.serverReadOnly') : locked ? t('lock.unlock') : t('lock.lock')
+  const readOnlyLabel = t(serverReadOnly ? 'lock.serverReadOnly' : 'lock.readOnly')
+  const lockLabel = readOnly ? readOnlyLabel : locked ? t('lock.unlock') : t('lock.lock')
   const invalidFiles = board?.invalid ?? []
   const diagnostics = [...invalidFiles, ...(board?.link_problems ?? [])]
   const revealed = linkedTarget?.board === boardId && !linkedTarget?.archived ? linkedTarget : undefined
@@ -557,7 +559,7 @@ export default function App({ repositories: initialRepositories, repository }: {
   }
 
   const sharedDisabled = locked || offline || !board
-  const preferencesDisabled = !profile.ready || (personal && (readOnly || offline))
+  const preferencesDisabled = !profile.ready || (personal && (serverReadOnly || offline))
   return (
     <SettingsNavigation value={showSettings}>
     <PriorityColors value={board}>
@@ -641,7 +643,7 @@ export default function App({ repositories: initialRepositories, repository }: {
           <button
             className="icon-button lock-button"
             type="button"
-            aria-label={t(readOnly ? 'lock.serverReadOnly' : 'lock.lock')}
+            aria-label={readOnly ? readOnlyLabel : t('lock.lock')}
             aria-pressed={locked}
             title={lockLabel}
             disabled={readOnly || !profile.ready}

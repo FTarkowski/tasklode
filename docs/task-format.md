@@ -175,26 +175,49 @@ fields:
   status: task_status          # override to use an existing status key
   assignees: assignees
 rules:
-  - name: proof-before-done
-    when: { to: done, actor_kind: agent }
-    require: { section: "Proof of work" }
-  - name: humans-close-security
-    when: { to: done, tags_any: [security] }
-    allow: { actor_kind: human }
+  transitions:
+    todo: [in-progress]
+    in-progress: [review, todo]
+  required_sections:
+    done: ["Proof of work"]
+  human_only: [done]
 git:
   mode: commit                 # off | commit | auto
   fetch_interval: 30s
   batch_window: 15s
 ```
 
-The `version`, `rules`, and `git` keys in the sketch describe the planned format.
+The `version` and `git` keys in the sketch describe the planned format.
 
 Set `name` to a single-line text label for the top bar, browser tab, and repository switcher. Tasklode uses the repository folder name when the label is missing or blank. Edit it in **Settings → Board** or with `tasklode config name NAME`. Use `tasklode config name --clear` or leave the settings field empty to restore the folder name. Saved labels are trimmed and limited to 60 characters without control characters.
+
+### Workflow rules and board locks
+
+Edit these settings in `.tasklode/config.yml` only. The CLI and web server enforce the same checks. A board inherits the repository’s entire `rules` mapping unless it supplies its own. Use `rules: {}` to clear all inherited rules. Every column ID must exist in the applicable `statuses` list, including on boards that inherit rules.
+
+- `transitions` lists allowed destinations for each source column. An omitted source allows any destination. An empty list prevents leaving that column.
+- `required_sections` lists headings for a destination. Each must have content in the saved body, including any body edit or handoff made in the same operation. Use an exact level-two heading such as `## Proof of work`. The first matching section ends at the next level-one or level-two heading. Whitespace and HTML comments alone do not count.
+- `human_only` requires a member with `kind: human` in `users.yml`. Pass `--as @member` or select a member in the web app. Anonymous writes have no attributed member and cannot enter these columns. Local member IDs provide attribution, not authentication.
+
+New, copied, adopted and imported tasks must satisfy destination requirements. They have no source column. Reordering within a column, editing without a status change, archiving and restoring in place skip transition checks.
+
+```yaml
+boards:
+  - id: main
+    path: .tasklode/boards/main
+    locked: true
+  - id: support
+    path: .tasklode/boards/support
+    rules:
+      human_only: [done]
+```
+
+With `locked: true`, everyone can still read the board. Tasklode refuses changes to its tasks and board settings, including shared settings it inherits, and skips automatic archiving. This also applies to agents and CLI writes. The default is `false`. A board can override a repository default with `locked: false`. Unlock the board in the config file. The lock cannot prevent direct filesystem edits.
 
 ### Board settings
 
 Each entry in `boards` can set `areas`, `statuses`, `done_statuses`, `priorities`,
-`next`, `handoff`, and `respect_blocked_by`. Omit a key to inherit the repository
+`next`, `handoff`, `respect_blocked_by`, `rules` and `locked`. Omit a key to inherit the repository
 value. An empty list replaces the repository list. As with repository defaults,
 `priorities: []` allows arbitrary priority values. A board with `statuses: []`
 has no columns and cannot accept new tasks until a column is added. Areas can be
