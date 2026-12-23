@@ -9,8 +9,7 @@ use tokio::sync::Mutex;
 use crate::routing::Repositories;
 
 pub(super) const INTERVAL: Duration = Duration::from_millis(500);
-/// Auto-archive deadlines are whole days; a minute keeps the check cheap and timely.
-const AUTO_ARCHIVE_INTERVAL: Duration = Duration::from_secs(60);
+const DEADLINE_INTERVAL: Duration = Duration::from_secs(60);
 
 #[derive(Default)]
 pub(super) struct Repairs(Mutex<HashMap<PathBuf, Arc<Mutex<Scan>>>>);
@@ -20,10 +19,20 @@ struct Scan {
     fingerprint: String,
     latest: Option<(Instant, String)>,
     notice: Option<(Instant, Vec<Renumbered>)>,
-    auto_archived_at: Option<Instant>,
+    deadlines_checked_at: Option<Instant>,
+    warnings: Vec<tasklode_core::LinkProblem>,
+    warning_revision: u64,
 }
 
 impl Repairs {
+    pub(super) async fn warnings(&self, root: &Path) -> Vec<tasklode_core::LinkProblem> {
+        let state = self.0.lock().await.get(root).cloned();
+        match state {
+            Some(scan) => scan.lock().await.warnings.clone(),
+            None => Vec::new(),
+        }
+    }
+
     pub(super) async fn scan(
         &self,
         root: &Path,
@@ -88,33 +97,45 @@ impl Repairs {
                 current = after;
             }
         }
-        let archive_due = scan
-            .auto_archived_at
-            .is_none_or(|at| at.elapsed() >= AUTO_ARCHIVE_INTERVAL)
+        let check_deadlines = scan
+            .deadlines_checked_at
+            .is_none_or(|at| at.elapsed() >= DEADLINE_INTERVAL)
             || changed;
-        if archive_due {
+        if check_deadlines {
             let guard = writer.clone().lock_owned().await;
             let path = root.to_path_buf();
-            let after = tokio::task::spawn_blocking(move || {
+            let (after, warnings) = tokio::task::spawn_blocking(move || {
                 let _guard = guard;
-                let result = Config::load(&path)
-                    .ok()
-                    .map(|config| config.auto_archive(&path));
-                match result {
-                    Some(Ok(archived)) if !archived.is_empty() => Some(board_fingerprint(&path)),
-                    Some(Err(error)) => {
+                let Ok(config) = Config::load(&path) else {
+                    return (None, Vec::new());
+                };
+                let (moved, warnings) = config.run_scheduled_moves(&path);
+                let archived = match config.auto_archive(&path) {
+                    Ok(archived) => !archived.is_empty(),
+                    Err(error) => {
                         eprintln!("{}: could not auto-archive tasks: {error}", path.display());
-                        None
+                        false
                     }
-                    _ => None,
-                }
+                };
+                (
+                    (moved || archived).then(|| board_fingerprint(&path)),
+                    warnings,
+                )
             })
             .await?;
-            scan.auto_archived_at = Some(Instant::now());
+            if scan.warnings != warnings {
+                scan.warning_revision += 1;
+                scan.warnings = warnings;
+            }
+            scan.deadlines_checked_at = Some(Instant::now());
             if let Some(after) = after {
                 scan.fingerprint.clone_from(&after);
                 current = after;
             }
+        }
+        // A refusal changes diagnostics without changing any file. Wake long polls too.
+        if !scan.warnings.is_empty() {
+            current.push_str(&format!("-{}", scan.warning_revision));
         }
         scan.latest = Some((Instant::now(), current.clone()));
         Ok((current, scan.notices()))

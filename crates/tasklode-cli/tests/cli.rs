@@ -4423,3 +4423,65 @@ fn import_checks_destination_before_writing_any_rows() {
     assert!(json_error(&out, 1, "rule").contains("human_only"));
     assert_eq!(fs::read_dir(repo.0.join(MAIN)).unwrap().count(), 1);
 }
+
+#[test]
+fn start_gates_next_and_claim_and_scheduling_preserves_the_file() {
+    let repo = Repo::empty();
+    repo.text(&["init"]);
+    repo.text(&["user", "add", "@sam", "--kind", "agent"]);
+    repo.text(&["new", "--title", "Test reminder"]);
+    let path = repo
+        .0
+        .join(repo.json(&["show", "TL-1"])["path"].as_str().unwrap());
+    let original =
+        fs::read_to_string(&path)
+            .unwrap()
+            .replacen("---\n", "---\ncustom: [a, b] # keep\n", 1);
+    fs::write(&path, format!("{original}\nBody  \r\n")).unwrap();
+    repo.text(&["edit", "1", "--start", "2999-01-01T10:00+02:00"]);
+    for args in [
+        vec!["next", "--json"],
+        vec!["next", "--claim", "--as", "@sam", "--json"],
+    ] {
+        json_error(&repo.run(&args), 1, "no_work");
+    }
+    assert!(
+        !repo
+            .run(&["edit", "1", "--start", "2026-02-29"])
+            .status
+            .success()
+    );
+    repo.text(&["edit", "1", "--start", "2000-01-01"]);
+    assert_eq!(repo.json(&["next"])["id"], "TL-1");
+    repo.text(&[
+        "schedule",
+        "1",
+        "--at",
+        "2030-01-01T08:30Z",
+        "--to",
+        "in-progress",
+        "--from",
+        "todo",
+    ]);
+    let task = repo.json(&["schedule", "1", "--at", "2030-01-02", "--to", "done"]);
+    assert_eq!(task["scheduled_moves"][0]["from"], "todo");
+    assert_eq!(task["scheduled_moves"][1]["to"], "done");
+    repo.text(&["schedule", "1", "--clear"]);
+    repo.text(&["edit", "1", "--no-start"]);
+    let text = fs::read_to_string(&path).unwrap();
+    assert!(text.starts_with("---\ncustom: [a, b] # keep\n"));
+    assert!(text.ends_with("\nBody  \r\n"));
+    assert!(!text.contains("scheduled_moves:") && !text.contains("start:"));
+    fs::write(&path, text.replacen("---\n", "---\nstart: tomorrow\n", 1)).unwrap();
+    let report = repo.run(&["validate", "--json"]);
+    assert!(report.status.success());
+    let result: Value = serde_json::from_slice(&report.stdout).unwrap();
+    assert_eq!(result["ok"], true);
+    assert!(
+        result["problems"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|p| p["warning"] == true && p["error"].as_str().unwrap().contains("start"))
+    );
+}

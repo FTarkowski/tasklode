@@ -97,10 +97,11 @@ impl Rules {
         }
         if self.human_only.iter().any(|id| id == to)
             && !actor.is_some_and(|id| {
-                load_users(root)
-                    .0
-                    .iter()
-                    .any(|u| u.id == id && u.kind == "human")
+                id != "system"
+                    && load_users(root)
+                        .0
+                        .iter()
+                        .any(|u| u.id == id && u.kind == "human")
             })
         {
             return Err(refused(

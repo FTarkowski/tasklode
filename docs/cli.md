@@ -25,7 +25,7 @@ Set `TASKLODE_BOARD` to a board ID to scope task ID lookups and select the board
 
 ## Task ID arguments
 
-Use `show`, `edit`, `move`, `note`, `archive`, `restore`, `claim`, `handoff`, `link`, and `unlink` with a task ID from any configured board. If the task is outside the board selected by `TASKLODE_BOARD` or `--board`, the error names its board and shows which explicit `--board` flag to pass. Duplicate IDs are rejected, with the boards listed and a hint to run `tasklode renumber`.
+Use `show`, `edit`, `schedule`, `move`, `note`, `archive`, `restore`, `claim`, `handoff`, `link`, and `unlink` with a task ID from any configured board. If the task is outside the board selected by `TASKLODE_BOARD` or `--board`, the error names its board and shows which explicit `--board` flag to pass. Duplicate IDs are rejected, with the boards listed and a hint to run `tasklode renumber`.
 
 These commands accept `3`, `'#3'`, or the full ID `TL-3` with a case-insensitive prefix. Quote `'#3'` in the shell. Unknown IDs and ambiguous short IDs give `error: no task` with the supplied argument. Output uses the full ID stored in the file. The `move --before` task must be on the same board as the task being moved. Link targets in `--blocked-by`, `--next`, `--after`, and `--before` use exact full IDs and can refer to tasks on other boards, including when `--board` selects the link owner’s board. With `TASKLODE_BOARD` set, an insertion with `--after` and `--before` requires both edited tasks (the inserted task and its successor) to be on the selected board. Unset the variable to insert across boards.
 
@@ -49,7 +49,7 @@ The [personal display and interaction preferences](task-format.md#8-preferencesi
 | `import FILE --format gfm\|csv\|yaml\|todotxt\|github\|backlog-md [--dry-run] [--status S]` | Create one task per item on the selected board. Use `--dry-run` to preview counts, duplicates and unmapped items. See [Import a list](#import-a-list). |
 | `list` | Show active cards in column and rank order. Repeat `--status S` to match any of those statuses. Combine with exact `--assignee @x`, `--tag t` and `--priority p` filters. Use `--archived` to see only archived cards. Use `--fields id,title,status` for just those columns. The table limits titles to the available terminal width, or 60 terminal columns when redirected. |
 | `show ID` | Show an active task's fields and plain Markdown body. Use the JSON `version` to make a later edit conditional. `--fields id,title,status` selects specific fields. `--body-only` prints the Markdown body exactly when redirected. |
-| `next` | Show one active task. Search `next.columns` from `config.yml` in order, or search only the first non-done column if the setting is absent. Pass `--status todo review` (or repeat `--status`) to override the list. Columns in `done_statuses` are skipped. Tasks with unfinished prerequisites are also skipped by default. Set `respect_blocked_by: false` in `config.yml` or change it in **Settings → Board → Agent queue**. In the first column with a match, choose by configured priority order, then rank and task number. Unlisted or missing priorities sort after configured values. `--assignee @x` filters by an exact ID. Use `--fields id,title,status` to select output fields as with `show`. With no match, exit 1 (`no_work` in JSON). Add `--claim --as @member` to claim the selected task before returning it. |
+| `next` | Show one active task. Both `next` and `next --claim` skip tasks with a future or invalid `start`. Search `next.columns` from `config.yml` in order, or search only the first non-done column if the setting is absent. Pass `--status todo review` (or repeat `--status`) to override the list. Columns in `done_statuses` are skipped. Tasks with unfinished prerequisites are also skipped by default. Set `respect_blocked_by: false` in `config.yml` or change it in **Settings → Board → Agent queue**. In the first column with a match, choose by configured priority order, then rank and task number. Unlisted or missing priorities sort after configured values. `--assignee @x` filters by an exact ID. Use `--fields id,title,status` to select output fields as with `show`. With no match, exit 1 (`no_work` in JSON). Add `--claim --as @member` to claim the selected task before returning it. |
 | `link ID --blocked-by ID [ID...]` | Add one or more prerequisites in the given order. Use `--next ID [ID...]` to add suggested next steps. |
 | `unlink ID --blocked-by ID [ID...]` | Remove the given prerequisites. Use `--next ID [ID...]` to remove suggested next steps. |
 | `link ID --after ID --before ID` | Insert an active task into a prerequisite link. The task given by `--before` must be active and have `--after` as a prerequisite. That entry is replaced by the inserted task, which gains `--after` as a prerequisite. A failed second write rolls back the first. |
@@ -57,7 +57,8 @@ The [personal display and interaction preferences](task-format.md#8-preferencesi
 | `handoff ID --as @member [--status S]` | Replace or add the `## Handoff` section and move the task in one version-checked write. Repeat `--done TEXT`, `--checked TEXT`, `--not-checked TEXT`, and `--ask TEXT` for several entries. Every entry must be one non-empty line. |
 | `new --title T` | Create a task in the first column by default. Set `--status S`, `--area AREA`, `--priority p`, repeatable `--assignee @x` and `--tag t`, `--due YYYY-MM-DD`, and the Markdown body. Prints the assigned ID and file path. |
 | `move ID --status S` | Put a task in column `S`. Choose `--before ID`, `--top`, or `--bottom`. The default is the bottom. If the destination has cards without usable ranks, the core assigns them ranks before moving the task. |
-| `edit ID` | Set `--title T`, `--status S`, `--area AREA`, `--priority p`, `--due YYYY-MM-DD`, repeatable `--assignee @x`, or the Markdown body. Use `--no-area`, `--no-priority`, `--no-due`, or `--no-assignees` to clear those fields. Repeat `--remove-tag t` and `--add-tag t` to update tags, applying removals first. Omitted fields are left alone. |
+| `schedule ID --at TIME --to COL [--from COL]` | Append a move. Use column IDs. Use `schedule ID --clear` to remove all moves. |
+| `edit ID` | Set `--start TIME` (clear with `--no-start`), `--title T`, `--status S`, `--area AREA`, `--priority p`, `--due YYYY-MM-DD`, repeatable `--assignee @x`, or the Markdown body. Use `--no-area`, `--no-priority`, `--no-due`, or `--no-assignees` to clear those fields. Repeat `--remove-tag t` and `--add-tag t` to update tags, applying removals first. Omitted fields are left alone. |
 | `note ID TEXT` | Append one line to `## Notes`, creating the section if needed. Quote text with spaces. Use `--as @x` to select the author and attribute the update. `--author @x` selects only the note author. When both are set, they must match. The default is the first human user or `@me` if there is none. Text must have 1–500 characters on one line. The note uses the current UTC date. |
 | `archive ID` | Hide one active task by setting `archived: true` in its existing file. |
 | `restore ID` | Remove the archive flag, update `updated` and return the task to its previous column. Prints `TL-3: restored to todo` for a task in `todo`. Unknown and active task IDs fail. |
@@ -76,7 +77,7 @@ The [personal display and interaction preferences](task-format.md#8-preferencesi
 | `config id-prefix PREFIX` | Set the prefix for new task IDs on all boards. Existing IDs and file names stay the same. |
 | `config done-statuses [STATUS...]` | Replace the list of columns skipped by `next`. Supply configured status IDs, for example `tasklode config done-statuses done cancelled`. Pass no IDs to clear the list. |
 | `renumber [--dry-run]` | Repair duplicate IDs across all boards, including archived tasks. Use `--dry-run` to preview and `--json` for an array of changes with `old_id`, `new_id`, `old_path` and `new_path`. |
-| `validate` | Check every configured board, including archived tasks. Skip ordinary notes. Report invalid tasks, duplicate IDs across boards, unknown assignees, statuses and priorities for the task’s board, unknown link IDs, and link cycles. An area missing from the task’s board settings or an in-progress or done task with unfinished prerequisites produces a warning with exit code 0 when there are no errors. Prints `ok: N tasks in M boards` on success. Validation is read-only. |
+| `validate` | Check every configured board, including archived tasks. Skip ordinary notes. Report invalid tasks, duplicate IDs across boards, unknown assignees, statuses and priorities for the task’s board, unknown link IDs, and link cycles. An area missing from the task’s board settings or an in-progress or done task with unfinished prerequisites produces a warning with exit code 0 when there are no errors. Prints `ok: N tasks in M boards` on success. Invalid `start` and `scheduled_moves.at` timestamps also produce warnings. Validation is read-only. |
 | `self-update [--check] [--version TAG]` | Check for or install a published release for the running binary's target. See [Update Tasklode](#update-tasklode). |
 | `serve [--all]` | Start the local board server and print its URL, `http://tasklode.localhost:4280/` by default. Set `--port N` to change the port, `--port 0` for a free port, or `--read-only` to refuse edits through the server. With no repository discovered, single-repository serving uses the current directory. `--all` serves the registered repositories and opens the browser in an interactive terminal unless `--no-open` is set. |
 | `service add [PATH]` | Register a configured repository. Omit the path to discover it from the current directory. Adding the same repository again leaves the list as it was. |
@@ -236,6 +237,18 @@ tasklode user import --from-git --dry-run --json
 tasklode user import --from-git --no-emails
 ```
 
+## Schedule work
+
+```sh
+tasklode edit TL-3 --start 2027-01-04
+tasklode schedule TL-3 --at 2027-01-06T16:30+01:00 --from review --to in-progress
+tasklode show TL-3 --json
+tasklode schedule TL-3 --clear
+tasklode edit TL-3 --no-start
+```
+
+Use a date for midnight UTC or an ISO timestamp with `Z` or an explicit offset. A writable server [executes due moves](task-format.md#scheduling) even if it was offline at the deadline. The example returns the task to In progress only if it is in Review at the check.
+
 ## Claim and hand off work
 
 `claim` and `next --claim` require a registered `--as` member. They move the task to the first non-done column after its current one that has `in_progress: true`, the ID `in-progress`, or the name `In progress` (case-insensitive). If no column qualifies, they use the second configured column if it is non-done. A task in a done column or a board without a suitable target is refused. A task with assignees already in an in-progress column, including the fallback when it applies, returns exit 3, as does a conflicting file change. Existing assignees are kept when a claim succeeds. Choose another task after a claim conflict.
@@ -284,7 +297,7 @@ Task writes by ID and `new` identify the task by ID, board and title. Text outpu
 | `adopt` | `{ "dry_run": boolean, "changes": [{ "path": string, "added": [[key, value]] }], "skipped": [{ "path": string, "error": string }], "problems": [{ "path": string, "error": string }] }`. Each added field is a pair of strings. Paths are relative to the repository. |
 | `list` | Array of cards in the same shape as `GET /api/boards/{id}`'s `cards` array |
 | `show`, `next` | Task details in the same shape as `GET /api/boards/{board}/tasks/{id}`, plus the `board` ID |
-| `edit`, `note`, `claim`, `handoff`, `link`, `unlink` | Updated task details, including `board` and `title`, as with `show` |
+| `edit`, `schedule`, `note`, `claim`, `handoff`, `link`, `unlink` | Updated task details, including `board` and `title`, as with `show` |
 | `new` | `{ "id": string, "path": string, "board": string, "title": string }` |
 | `move` | `{ "id": string, "status": string, "previous_status": string, "board": string, "title": string }` |
 | `archive` | `{ "id": string, "archived": true, "board": string, "title": string }` |
@@ -302,11 +315,11 @@ Task writes by ID and `new` identify the task by ID, board and title. Text outpu
 
 For `status`, `repository` is null outside a configured repository. The board URL uses the registered service address when available or the default `serve` address. If the background service occupies the default port and the repository is unregistered, the board URL is null and `tasklode serve` prints the address when started. Custom and dynamically assigned ports are reported by `serve` at startup. A missing registered folder or configuration is marked in `warning`. Board counts follow `board list`.
 
-A card has string fields `id`, `path`, `title`, `status` and `version`, string arrays `assignees`, `tags`, `blocked_by`, `blocks`, `next_steps`, and `previous_steps`, a boolean `ready`, nullable string fields `priority`, `due`, `rank` and `updated`, an optional `has_handoff: true` flag, and optional strings `area` and `updated_by`. The version is a hash of the full task file. Task details add the strings `created` and `body`. Paths are relative to the repository. `validate` counts each successfully parsed task file once, including archived tasks and tasks with duplicate IDs or unknown references. It emits its JSON report even when it finds problems.
+A card has string fields `id`, `path`, `title`, `status` and `version`, string arrays `assignees`, `tags`, `blocked_by`, `blocks`, `next_steps`, and `previous_steps`, a boolean `ready`, nullable string fields `priority`, `due`, `rank` and `updated`, an optional `has_handoff: true` flag, and optional strings `area`, `start` and `updated_by`. A nonempty `scheduled_moves` array contains objects with `at`, `to` and optional `from` strings. The version is a hash of the full task file. Task details add the strings `created` and `body`. Paths are relative to the repository. `validate` counts each successfully parsed task file once, including archived tasks and tasks with duplicate IDs or unknown references. It emits its JSON report even when it finds problems.
 
 When a `## Notes` section is present, task details include `notes` with `start`, `content_start`, and `end` offsets into `body` in UTF-16 code units.
 
-With `--fields`, JSON objects contain only the named keys. `list`, `show`, and `next` accept `id,title,status,path,area,priority,assignees,tags,due,rank,updated,updated_by,version`. `show` and `next` also accept `board,created,body,notes`. Selected fields with no value are `null`. `show --body-only --json` returns the body as a JSON string.
+With `--fields`, JSON objects contain only the named keys. `list`, `show`, and `next` accept `id,title,status,path,area,priority,assignees,tags,due,start,scheduled_moves,rank,updated,updated_by,version`. `show` and `next` also accept `board,created,body,notes`. Selected fields with no value are `null`. `show --body-only --json` returns the body as a JSON string.
 
 ## Agent workflow
 

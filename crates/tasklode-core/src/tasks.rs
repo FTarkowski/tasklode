@@ -124,6 +124,10 @@ pub struct TaskFields {
     pub tags: Option<Vec<String>>,
     #[serde(default, deserialize_with = "present")]
     pub due: Option<Option<String>>,
+    #[serde(default, deserialize_with = "present")]
+    pub start: Option<Option<String>>,
+    #[serde(default, deserialize_with = "present")]
+    pub scheduled_moves: Option<Vec<crate::ScheduledMove>>,
 }
 
 pub enum CardPosition<'a> {
@@ -914,6 +918,7 @@ impl Config {
         for (name, key, field) in [
             ("priority", self.fields.priority.as_str(), &fields.priority),
             ("due", self.fields.due.as_str(), &fields.due),
+            ("start", "start", &fields.start),
             ("area", self.fields.area.as_str(), &fields.area),
         ] {
             match field {
@@ -921,6 +926,7 @@ impl Config {
                     match name {
                         "priority" => options.validate_priority(value)?,
                         "area" => options.validate_area(value)?,
+                        "start" => crate::schedule::validate_time(name, value)?,
                         _ => validate_due(value)?,
                     }
                     apply(
@@ -934,6 +940,31 @@ impl Config {
                 Some(None) => apply(file, Edit::Remove { key })?,
                 None => {}
             }
+        }
+        if let Some(moves) = &fields.scheduled_moves {
+            let key = "scheduled_moves";
+            let mut value = String::new();
+            for entry in moves {
+                crate::schedule::validate_time("scheduled_moves.at", &entry.at)?;
+                options.validate_status(&entry.to)?;
+                value += &format!(
+                    "\n  - at: {}\n    to: {}",
+                    quote(&entry.at),
+                    quote(&entry.to)
+                );
+                if let Some(from) = &entry.from {
+                    options.validate_status(from)?;
+                    value += &format!("\n    from: {}", quote(from));
+                }
+            }
+            apply(
+                file,
+                if moves.is_empty() {
+                    Edit::Remove { key }
+                } else {
+                    Edit::Set { key, value: &value }
+                },
+            )?;
         }
         if let Some(assignees) = &fields.assignees {
             validate_assignees(root, assignees)?;

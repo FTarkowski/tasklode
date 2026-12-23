@@ -140,6 +140,8 @@ impl FieldMapping {
             "rank",
             "updated",
             "updated_by",
+            "start",
+            "scheduled_moves",
             "status_since",
             "archived",
             "related",
@@ -338,6 +340,10 @@ pub struct Card {
     pub priority: Option<String>,
     pub tags: Vec<String>,
     pub due: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub start: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub scheduled_moves: Vec<crate::ScheduledMove>,
     pub rank: Option<String>,
     pub blocked_by: Vec<String>,
     pub blocks: Vec<String>,
@@ -893,6 +899,19 @@ impl Config {
                         error: error.to_string(),
                     });
                 }
+                for (key, value) in card.start.iter().map(|s| ("start", s)).chain(
+                    card.scheduled_moves
+                        .iter()
+                        .map(|m| ("scheduled_moves.at", &m.at)),
+                ) {
+                    if let Err(error) = crate::schedule::validate_time(key, value) {
+                        checks.push(LinkProblem {
+                            path: card.path.clone(),
+                            error: error.to_string(),
+                            warning: true,
+                        });
+                    }
+                }
                 if let Some(since) = card.status_since.as_deref().filter(|since| {
                     !since.get(..10).is_some_and(crate::tasks::is_date) || since.len() < 11
                 }) {
@@ -1105,6 +1124,8 @@ impl Config {
             priority: text_of(doc, &self.fields.priority),
             tags: list(&self.fields.tags)?,
             due: text_of(doc, &self.fields.due),
+            start: get(doc, "start").map(|v| scalar(v).unwrap_or_default()),
+            scheduled_moves: crate::schedule::parse_moves(doc)?,
             rank: text_of(doc, "rank"),
             ready: blocked_by.is_empty(),
             blocked_by,

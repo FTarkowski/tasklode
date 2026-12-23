@@ -423,6 +423,9 @@ function CardDetails({ task, board, locked, disabled, body, onBodyChange, title,
 
   const column = board.columns.find(({ id }) => id === task.status)
 
+  const moves = task.scheduled_moves ?? []
+  const columnName = (id: string) => board.columns.find((c) => c.id === id)?.name ?? id
+
   function addTag() {
     const next = tag.trim()
     if (!next) return
@@ -537,6 +540,62 @@ function CardDetails({ task, board, locked, disabled, body, onBodyChange, title,
             )}
             {feedback('due')}
           </Property>
+          <details className="card-schedule">
+            <summary>{t('schedule.title')}</summary>
+            {!locked && <small id={`${fieldsId}-hint`}>{t('schedule.hint')}</small>}
+            <Property label={t('schedule.start')} htmlFor={locked ? undefined : `${fieldsId}-start`}>
+              {locked ? task.start ?? t('common.none') : (
+                <form key={task.start} onSubmit={(event) => {
+                  event.preventDefault()
+                  const value = new FormData(event.currentTarget).get('start')?.toString().trim()
+                  saveField('start', value || null)
+                }}>
+                  <input id={`${fieldsId}-start`} name="start" defaultValue={task.start ?? ''} aria-describedby={`${fieldsId}-hint`} />
+                  <div className="card-field-actions">
+                    <button type="submit">{t('common.save')}</button>
+                    {task.start && <button type="button" onClick={() => saveField('start', null)}>{t('common.clear')}</button>}
+                  </div>
+                </form>
+              )}
+              {feedback('start')}
+            </Property>
+            <Property label={t('schedule.moves')}>
+              {locked && !moves.length && t('common.none')}
+              {moves.map((move, index) => (
+                <div key={index}>
+                  <div>{t('schedule.entry', { at: move.at, from: move.from ? columnName(move.from) : t('schedule.any'), to: columnName(move.to) })}</div>
+                  {!locked && <button type="button" onClick={() => saveField('scheduled_moves', moves.filter((_, i) => i !== index))}>
+                    {t('schedule.remove')}
+                  </button>}
+                </div>
+              ))}
+              {!locked && <form onSubmit={(event) => {
+                event.preventDefault()
+                const form = event.currentTarget
+                const data = new FormData(form)
+                const at = String(data.get('at')).trim()
+                const to = String(data.get('to'))
+                const from = String(data.get('from')) || undefined
+                saveField('scheduled_moves', [...moves, { at, to, from }], () => form.reset())
+              }}>
+                <label>{t('schedule.at')}<input name="at" required aria-describedby={`${fieldsId}-hint`} /></label>
+                <label>{t('schedule.from')}
+                  <select name="from">
+                    <option value="">{t('schedule.any')}</option>
+                    {board.columns.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                  </select>
+                </label>
+                <label>{t('schedule.to')}
+                  <select name="to" required>
+                    <option value="">{t('schedule.to')}</option>
+                    {board.columns.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                  </select>
+                </label>
+                <button type="submit">{t('common.add')}</button>
+              </form>}
+              {feedback('scheduled_moves')}
+            </Property>
+          </details>
           <Property label={t('field.created')}><time dateTime={task.created}>{task.created}</time></Property>
           <Property label={t('field.updated')}>{task.updated ? <time dateTime={task.updated}>{task.updated}</time> : '—'}</Property>
         </div>

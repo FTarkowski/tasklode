@@ -72,6 +72,8 @@ Command output, test results, links to commits — required by some rules before
 | `priority` | no | yes | one of the priorities in `config.yml` |
 | `tags` | no | yes | free labels |
 | `due` | no | yes | ISO date |
+| `start` | no | yes | Earliest date or timestamp for `next` and `next --claim` |
+| `scheduled_moves` | no | yes | List of timed column changes with `at`, `to` and optional `from` |
 | `rank` | no | yes | order inside a column: base-36 text (`0-9a-z`) compared as text; moving a card changes only its own rank, unless cards in the target column have no usable rank — then they get evenly spaced ranks once |
 | `related` | no | preserved | links to docs, ADRs, other tasks (repository-relative paths or IDs) |
 | `blocked_by` | no | yes | ordered list of task IDs that must all be done before this task is ready |
@@ -99,6 +101,24 @@ Links in `blocked_by` and `next_steps` store only IDs. A link to a duplicated ID
 - The table gives the default frontmatter keys. Use `fields` in `.tasklode/config.yml` to map `status`, `assignees`, `priority`, `tags`, `due`, `title`, `created`, and `area` to keys already used by your notes. Tasklode uses the selected keys for reading, creating, adopting and editing files. For example, `fields: { assignees: owner, status: state }` reads and writes `owner` and `state` while keeping the default keys for the other fields.
 - A mapping changes the key, while the value format stays the same. For example, `owner` still holds a YAML list of member IDs. Use distinct keys made of ASCII letters, digits, underscores or hyphens that YAML reads as plain text. The fixed task keys `type`, `id`, `rank`, `updated`, `updated_by`, `archived`, `related`, `blocked_by`, and `next_steps` are reserved. Changing the config does not rename existing keys.
 - Use the **Area** field or `tasklode new --area AREA` and `tasklode edit ID --area AREA` to set the configured area key. Clear it in the card editor or with `tasklode edit ID --no-area`.
+
+### Scheduling
+
+```yaml
+start: 2027-01-04
+scheduled_moves:
+  - at: "2027-01-04T09:00+01:00"
+    to: in-progress
+  - at: "2027-01-06T16:30:00Z"
+    from: review
+    to: in-progress
+```
+
+Both `start` and `at` accept `YYYY-MM-DD` (midnight UTC) or a timestamp with `T`, hours and minutes, optional seconds and up to nine fractional digits, and a required `Z` or `±HH:MM` offset. An invalid start triggers a validation warning and keeps the task out of the queue. Start does not change the column or prevent manual edits.
+
+A writable server checks active tasks at startup, after file changes and every minute, before auto-archive. Column names in the example are IDs. An entry with `from` applies only while the current column matches. Unmatched entries remain pending. If several deadlines have passed, the latest matching entry wins (last in the list for ties). A successful move removes the matching entries due at that scan and records `status_since` on a column change. Future entries stay in the file.
+
+The server writes as `system` and checks the file version, board locks and workflow rules. A human-only destination always refuses scheduled moves. Refused moves remain pending and appear in board diagnostics. The CLI and read-only servers never execute moves.
 
 ### Task links
 

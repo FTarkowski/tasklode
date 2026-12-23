@@ -294,13 +294,15 @@ async fn archived_cards(
 }
 
 async fn board_response(app: App, id: String, archived: bool) -> Result<Response, Response> {
+    let warnings = app.repairs.warnings(&app.root).await;
     tokio::task::spawn_blocking(move || {
-        let board = config(&app)?
+        let mut board = config(&app)?
             .load_board_as(&app.root, &id, archived, |mut card| DatedCard {
                 created: std::mem::take(&mut card.created),
                 card,
             })
             .ok_or_else(|| (StatusCode::NOT_FOUND, format!("no board `{id}`")).into_response())?;
+        board.link_problems.extend(warnings);
         Ok(if archived {
             Json(board.cards).into_response()
         } else {
@@ -1665,6 +1667,43 @@ mod tests {
             } => {}
         }
         assert!(folder.join("TL-4-z.md").exists());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn scheduled_moves_respect_read_only_and_report_rule_refusals() {
+        let dir =
+            std::env::temp_dir().join(format!("tasklode-server-schedule-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join(".tasklode/b")).unwrap();
+        std::fs::write(dir.join(".tasklode/config.yml"),"statuses: [todo, doing, done]\nrules: {human_only: [done]}\nboards: [{id: main, path: .tasklode/b}]\n").unwrap();
+        let task = "---\ntype: task\nid: TL-1\ntitle: Check\ntask_status: todo\ncreated: 2020-01-01\nscheduled_moves: [{at: 2020-01-01, to: doing}]\n---\n";
+        let path = dir.join(".tasklode/b/TL-1.md");
+        std::fs::write(&path, task).unwrap();
+        std::fs::write(
+            dir.join(".tasklode/b/TL-2.md"),
+            task.replace("TL-1", "TL-2").replace("doing", "done"),
+        )
+        .unwrap();
+        let request = || write(Method::GET, "/api/boards/main", "");
+        router(dir.clone(), 4280, true)
+            .oneshot(request())
+            .await
+            .unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), task);
+        let response = router(dir.clone(), 4280, false)
+            .oneshot(request())
+            .await
+            .unwrap();
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let board: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert!(
+            board["link_problems"][0]["error"]
+                .as_str()
+                .unwrap()
+                .contains("human_only")
+        );
+        let moved = std::fs::read_to_string(path).unwrap();
+        assert!(moved.contains("task_status: doing") && !moved.contains("scheduled_moves"));
         std::fs::remove_dir_all(dir).unwrap();
     }
 

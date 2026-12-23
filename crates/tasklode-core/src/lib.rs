@@ -17,6 +17,8 @@ mod priorities;
 mod renumber;
 pub mod repositories;
 mod rules;
+mod schedule;
+pub use schedule::ScheduledMove;
 mod settings;
 mod setup;
 mod tasks;

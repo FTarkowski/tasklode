@@ -650,6 +650,7 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
                         .as_ref()
                         .is_none_or(|id| card.assignees.contains(id))
                 })
+                .filter(|card| card.has_started())
                 .filter(|card| !options.agent_queue.respect_blocked_by || card.ready)
                 .filter_map(|card| {
                     let column = eligible.iter().position(|id| **id == card.status)?;
@@ -792,6 +793,40 @@ fn run(cli: Cli) -> Result<ExitCode, WriteError> {
                 emit(task_message(board, id, &card.title, &message))?;
             }
         }
+        Command::Schedule {
+            id,
+            at,
+            to,
+            from,
+            clear,
+        } => {
+            let (board, card) = active_task(&id)?;
+            let current = config.task_details(&root, board, &card.id)?;
+            let mut moves = current.card.scheduled_moves.clone();
+            if clear {
+                moves.clear();
+            } else if let (Some(at), Some(to)) = (at, to) {
+                moves.push(tasklode_core::ScheduledMove { at, to, from });
+            }
+            let updated = config.edit_task(
+                &root,
+                board,
+                &card.id,
+                &TaskPatch {
+                    version: current.card.version.clone(),
+                    fields: Some(TaskFields {
+                        scheduled_moves: Some(moves),
+                        ..Default::default()
+                    }),
+                    body: None,
+                },
+            )?;
+            if json {
+                emit(task_json(board, json!(updated)))?;
+            } else {
+                emit(output::edit_summary(board, &current, &updated))?;
+            }
+        }
         Command::Edit(edit) => {
             let (board, card) = active_task(&edit.id)?;
             edit_task(&config, &root, board, &card.id, edit, json)?;
@@ -901,6 +936,11 @@ fn edit_task(
                 .or_else(|| edit.no_priority.then_some(None)),
             assignees: edit.assignee.or_else(|| edit.no_assignees.then(Vec::new)),
             tags,
+            start: edit
+                .start
+                .map(Some)
+                .or_else(|| edit.no_start.then_some(None)),
+            scheduled_moves: None,
             due: edit.due.map(Some).or_else(|| edit.no_due.then_some(None)),
         }),
         body,
