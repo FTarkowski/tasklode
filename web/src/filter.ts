@@ -26,7 +26,7 @@ export function createCardFilter(query: string, columns: readonly BoardColumn[],
   const terms = Array.from(query.toLowerCase().matchAll(/(?:[^\s"]|"(?:[^"\\]|\\.)*(?:"|$))+/g), ([token]) => {
     const negated = token.startsWith('-') && token.length > 1
     const term = negated ? token.slice(1) : token
-    const field = /^(id|tag|assignee|priority|status|area|due):/.exec(term)?.[1]
+    const field = /^(id|tag|assignee|priority|status|area|due|start):/.exec(term)?.[1]
     const value = (field ? term.slice(field.length + 1) : term)
       .replace(/"((?:[^"\\]|\\.)*)(?:"|$)/g, (_, quoted: string) => quoted.replace(/\\(["\\])/g, '$1'))
     const ids = field === 'id' || (!field && !term.includes('"'))
@@ -60,6 +60,8 @@ export function createCardFilter(query: string, columns: readonly BoardColumn[],
         return card.area?.toLowerCase() === value
       case 'status':
         return card.status.toLowerCase() === value || columnNames.get(card.status) === value
+      case 'start':
+        return value === 'none' ? !card.start : card.start?.slice(0, 10) === value
       case 'due':
         return value === 'overdue' ? card.due !== null && card.due < today : value === 'none' && card.due === null
       default:

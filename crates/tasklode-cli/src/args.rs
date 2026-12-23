@@ -274,6 +274,20 @@ pub enum Command {
     /// Edit specific fields or replace the Markdown body
     #[command(after_help = "Example: tasklode edit TL-2 --no-priority --add-tag tested")]
     Edit(Edit),
+    /// Append a timed move or clear all moves
+    Schedule {
+        id: String,
+        /// Date (UTC) or ISO timestamp with Z or offset
+        #[arg(long, required_unless_present = "clear")]
+        at: Option<String>,
+        #[arg(long, required_unless_present = "clear")]
+        to: Option<String>,
+        /// Move only if still in this column
+        #[arg(long)]
+        from: Option<String>,
+        #[arg(long, conflicts_with_all = ["at", "to", "from"])]
+        clear: bool,
+    },
     /// Append a dated note to an active task
     #[command(after_help = "Example: tasklode note TL-2 'Checked the logs' --author @anna")]
     Note {
@@ -538,6 +552,11 @@ pub struct Edit {
     /// Remove the due date
     #[arg(long)]
     pub no_due: bool,
+    /// Earliest date (UTC) or ISO timestamp for next
+    #[arg(long, conflicts_with = "no_start")]
+    pub start: Option<String>,
+    #[arg(long)]
+    pub no_start: bool,
     #[command(flatten)]
     pub body: Body,
     /// Expected version from show --json (default: current version)

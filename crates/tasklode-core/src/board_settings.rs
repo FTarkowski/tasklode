@@ -45,10 +45,14 @@ impl Config {
         board: Option<&str>,
         key: &str,
     ) -> Result<Option<usize>, WriteError> {
-        Ok(board
+        let scope = board
             .map(|id| self.board_index(id))
             .transpose()?
-            .filter(|&index| self.boards[index].overrides(key)))
+            .filter(|&index| self.boards[index].overrides(key));
+        for board in self.boards_using(scope, key) {
+            self.check_unlocked(board)?;
+        }
+        Ok(scope)
     }
 
     pub(crate) fn options_for_scope(&self, scope: Option<usize>) -> &BoardOptions {
@@ -505,6 +509,7 @@ impl Config {
         if matches.next().is_some() {
             return Err(WriteError::Refused(format!("board `{id}` is listed twice")));
         }
+        self.check_unlocked(&self.boards[index])?;
         Ok(index)
     }
 }

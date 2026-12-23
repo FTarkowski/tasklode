@@ -287,6 +287,7 @@ impl Setup {
         }
         let (mut highest, _) = config.task_numbers(root);
         for (board, folder, sources) in &planned {
+            config.check_unlocked(config.board(board)?)?;
             let start = files.len();
             for &entry in *sources {
                 match entry {
@@ -650,6 +651,11 @@ impl Setup {
                     check_new_ids(root, content, &applied)?;
                     for migration in migrations.by_ref() {
                         let path = checked_path(root, &migration.path)?;
+                        if let Some(before) = &applied.config_before {
+                            Config::parse(root, before)
+                                .map_err(WriteError::Invalid)?
+                                .check_task_write(root, &path)?;
+                        }
                         let original = fs::read_to_string(&path)
                             .map_err(|error| settings_error(&path, &error))?;
                         if version(original.as_bytes()) != migration.before {
@@ -707,6 +713,23 @@ impl Setup {
         let manifest: Manifest =
             serde_json::from_str(&json).map_err(|error| settings_error(&path, &error))?;
         manifest.validate()?;
+        if let Ok(config) = Config::load(root) {
+            let previous = manifest
+                .config_before
+                .as_deref()
+                .and_then(|text| Config::parse(root, text).ok());
+            for board in &config.boards {
+                if !previous.as_ref().is_some_and(|before| {
+                    before.boards.contains(board)
+                        && before.board_options(&board.id).ok() == Some(config.effective(board))
+                }) {
+                    config.check_unlocked(board)?;
+                }
+            }
+            for migration in &manifest.migrations {
+                config.check_task_write(root, &checked_path(root, &migration.path)?)?;
+            }
+        }
         manifest.remove(root, force, &path)
     }
 }
@@ -973,6 +996,24 @@ fn remove_empty_folder(path: &Path) -> Result<(), WriteError> {
 mod tests {
     use super::*;
     use crate::{NewTask, tempdir::Dir};
+
+    #[test]
+    fn forced_undo_cannot_remove_a_locked_board() {
+        let root = Dir::new();
+        Setup::plan(&root.0, Path::new("tasks"), SetupSource::Empty)
+            .unwrap()
+            .apply(&root.0)
+            .unwrap();
+        let path = root.0.join(CONFIG);
+        let locked = format!("{}\nlocked: true\n", fs::read_to_string(&path).unwrap());
+        fs::write(&path, &locked).unwrap();
+        assert!(matches!(
+            Setup::undo(&root.0, true),
+            Err(WriteError::Refused(_))
+        ));
+        assert_eq!(fs::read_to_string(path).unwrap(), locked);
+        assert!(root.0.join("tasks").is_dir());
+    }
 
     #[test]
     fn undo_waits_for_a_busy_manifest() {

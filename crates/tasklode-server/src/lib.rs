@@ -294,19 +294,21 @@ async fn archived_cards(
 }
 
 async fn board_response(app: App, id: String, archived: bool) -> Result<Response, Response> {
+    let warnings = app.repairs.warnings(&app.root).await;
     tokio::task::spawn_blocking(move || {
-        let board = config(&app)?
+        let mut board = config(&app)?
             .load_board_as(&app.root, &id, archived, |mut card| DatedCard {
                 created: std::mem::take(&mut card.created),
                 card,
             })
             .ok_or_else(|| (StatusCode::NOT_FOUND, format!("no board `{id}`")).into_response())?;
+        board.link_problems.extend(warnings);
         Ok(if archived {
             Json(board.cards).into_response()
         } else {
             Json(BoardResponse {
+                read_only: app.read_only || board.locked,
                 board,
-                read_only: app.read_only,
             })
             .into_response()
         })
@@ -835,6 +837,51 @@ mod tests {
             get("/api/boards/x", "127.0.0.1:4280").await.0,
             StatusCode::NOT_FOUND
         );
+    }
+
+    #[tokio::test]
+    async fn board_reports_locks_and_returns_rule_errors_to_drag_requests() {
+        let root = std::env::temp_dir().join(format!("tasklode-rules-{}", std::process::id()));
+        std::fs::create_dir(&root).unwrap();
+        Config::init(&root, "board", "TL").unwrap().unwrap();
+        let config = root.join(".tasklode/config.yml");
+        let base = std::fs::read_to_string(&config).unwrap();
+        let path = root.join("board/one.md");
+        let original = "---\ntype: task\nid: TL-1\ntitle: First\ntask_status: todo\ncreated: 2026-01-01\n---\n";
+        std::fs::write(&path, original).unwrap();
+        for locked in [false, true] {
+            std::fs::write(
+                &config,
+                format!("{base}    locked: {locked}\nrules: {{human_only: [done]}}\n"),
+            )
+            .unwrap();
+            let app = router(root.clone(), 4280, false);
+            let res = app
+                .clone()
+                .oneshot(write(Method::GET, "/api/boards/main", ""))
+                .await
+                .unwrap();
+            let body = to_bytes(res.into_body(), usize::MAX).await.unwrap();
+            let board: serde_json::Value = serde_json::from_slice(&body).unwrap();
+            assert_eq!(board["read_only"], locked);
+            let res = app
+                .oneshot(write(
+                    Method::POST,
+                    "/api/boards/main/move",
+                    r#"{"id":"TL-1","status":"done"}"#,
+                ))
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::CONFLICT);
+            let body = to_bytes(res.into_body(), usize::MAX).await.unwrap();
+            assert!(String::from_utf8_lossy(&body).contains(if locked {
+                "locked:"
+            } else {
+                "human_only"
+            }));
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
+        }
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[tokio::test]
@@ -1620,6 +1667,43 @@ mod tests {
             } => {}
         }
         assert!(folder.join("TL-4-z.md").exists());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn scheduled_moves_respect_read_only_and_report_rule_refusals() {
+        let dir =
+            std::env::temp_dir().join(format!("tasklode-server-schedule-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join(".tasklode/b")).unwrap();
+        std::fs::write(dir.join(".tasklode/config.yml"),"statuses: [todo, doing, done]\nrules: {human_only: [done]}\nboards: [{id: main, path: .tasklode/b}]\n").unwrap();
+        let task = "---\ntype: task\nid: TL-1\ntitle: Check\ntask_status: todo\ncreated: 2020-01-01\nscheduled_moves: [{at: 2020-01-01, to: doing}]\n---\n";
+        let path = dir.join(".tasklode/b/TL-1.md");
+        std::fs::write(&path, task).unwrap();
+        std::fs::write(
+            dir.join(".tasklode/b/TL-2.md"),
+            task.replace("TL-1", "TL-2").replace("doing", "done"),
+        )
+        .unwrap();
+        let request = || write(Method::GET, "/api/boards/main", "");
+        router(dir.clone(), 4280, true)
+            .oneshot(request())
+            .await
+            .unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), task);
+        let response = router(dir.clone(), 4280, false)
+            .oneshot(request())
+            .await
+            .unwrap();
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let board: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert!(
+            board["link_problems"][0]["error"]
+                .as_str()
+                .unwrap()
+                .contains("human_only")
+        );
+        let moved = std::fs::read_to_string(path).unwrap();
+        assert!(moved.contains("task_status: doing") && !moved.contains("scheduled_moves"));
         std::fs::remove_dir_all(dir).unwrap();
     }
 

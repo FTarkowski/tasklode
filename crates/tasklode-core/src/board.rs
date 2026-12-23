@@ -28,16 +28,20 @@ pub struct Config {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct BoardOptions {
+    pub(crate) rules: crate::rules::Rules,
     pub statuses: Vec<Status>,
     pub priorities: Vec<String>,
     pub priority_colors: HashMap<String, String>,
     pub priority_animations: HashMap<String, bool>,
     pub areas: Vec<String>,
     pub done_statuses: Vec<String>,
+    pub locked: bool,
     pub agent_queue: AgentQueue,
 }
 
 pub(crate) const BOARD_OPTION_KEYS: &[&str] = &[
+    "rules",
+    "locked",
     "areas",
     "statuses",
     "done_statuses",
@@ -136,6 +140,8 @@ impl FieldMapping {
             "rank",
             "updated",
             "updated_by",
+            "start",
+            "scheduled_moves",
             "status_since",
             "archived",
             "related",
@@ -300,6 +306,7 @@ pub struct Board<C = Card> {
     pub id_prefix: String,
     pub fields: FieldMapping,
     pub columns: Vec<Status>,
+    pub locked: bool,
     pub agent_queue: AgentQueue,
     pub config_version: String,
     pub overrides: Vec<&'static str>,
@@ -333,6 +340,10 @@ pub struct Card {
     pub priority: Option<String>,
     pub tags: Vec<String>,
     pub due: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub start: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub scheduled_moves: Vec<crate::ScheduledMove>,
     pub rank: Option<String>,
     pub blocked_by: Vec<String>,
     pub blocks: Vec<String>,
@@ -448,6 +459,12 @@ impl BoardOptions {
             agent_queue.validate(&statuses)?;
         }
         Ok(Self {
+            rules: crate::rules::Rules::parse(doc, &statuses)?,
+            locked: match get(doc, "locked") {
+                None => false,
+                Some(Yaml::Value(Scalar::Boolean(value))) => *value,
+                _ => return Err("`locked` must be true or false".into()),
+            },
             statuses,
             priorities,
             priority_colors,
@@ -838,6 +855,7 @@ impl Config {
                 })
                 .collect(),
             priorities: options.priorities.clone(),
+            locked: self.check_unlocked(def).is_err(),
             agent_queue: options.agent_queue.clone(),
             config_version: self.config_version.clone(),
             overrides: BOARD_OPTION_KEYS
@@ -880,6 +898,19 @@ impl Config {
                         path: card.path.clone(),
                         error: error.to_string(),
                     });
+                }
+                for (key, value) in card.start.iter().map(|s| ("start", s)).chain(
+                    card.scheduled_moves
+                        .iter()
+                        .map(|m| ("scheduled_moves.at", &m.at)),
+                ) {
+                    if let Err(error) = crate::schedule::validate_time(key, value) {
+                        checks.push(LinkProblem {
+                            path: card.path.clone(),
+                            error: error.to_string(),
+                            warning: true,
+                        });
+                    }
                 }
                 if let Some(since) = card.status_since.as_deref().filter(|since| {
                     !since.get(..10).is_some_and(crate::tasks::is_date) || since.len() < 11
@@ -1093,6 +1124,8 @@ impl Config {
             priority: text_of(doc, &self.fields.priority),
             tags: list(&self.fields.tags)?,
             due: text_of(doc, &self.fields.due),
+            start: get(doc, "start").map(|v| scalar(v).unwrap_or_default()),
+            scheduled_moves: crate::schedule::parse_moves(doc)?,
             rank: text_of(doc, "rank"),
             ready: blocked_by.is_empty(),
             blocked_by,
@@ -1387,7 +1420,7 @@ pub(crate) fn scalar(v: &Yaml) -> Option<String> {
     }
 }
 
-fn strings(v: Option<&Yaml>) -> Option<Vec<String>> {
+pub(crate) fn strings(v: Option<&Yaml>) -> Option<Vec<String>> {
     v?.as_vec()?.iter().map(scalar).collect()
 }
 

@@ -75,6 +75,8 @@ pub fn parse_fields(value: &str, details: bool) -> Result<Vec<&str>, WriteError>
         "assignees",
         "tags",
         "due",
+        "start",
+        "scheduled_moves",
         "rank",
         "blocked_by",
         "blocks",
@@ -286,6 +288,17 @@ fn details(board: &str, task: &TaskDetails) -> String {
     let mut text = fields
         .map(|(key, value)| format!("{key}: {}", single_line(value)))
         .join("\n");
+    if let Some(start) = &card.start {
+        text.push_str(&format!("\nStart: {}", single_line(start)));
+    }
+    for m in &card.scheduled_moves {
+        text.push_str(&format!(
+            "\nScheduled: {}  {} -> {}",
+            single_line(&m.at),
+            single_line(m.from.as_deref().unwrap_or("*")),
+            single_line(&m.to)
+        ));
+    }
     if let Some(actor) = &card.updated_by {
         text.push_str(&format!("\nUpdated by: {}", single_line(actor)));
     }
@@ -307,6 +320,8 @@ pub fn edit_summary(board: &str, current: &TaskDetails, updated: &TaskDetails) -
         (a.assignees != b.assignees, "assignees"),
         (a.tags != b.tags, "tags"),
         (a.due != b.due, "due"),
+        (a.start != b.start, "start"),
+        (a.scheduled_moves != b.scheduled_moves, "scheduled_moves"),
         (current.body != updated.body, "body"),
     ];
     let changed: Vec<_> = fields

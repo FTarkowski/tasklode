@@ -411,6 +411,7 @@ impl Config {
         stamp: &str,
     ) -> Result<(PathBuf, String, String), WriteError> {
         let (path, old) = read_task_file(root, card)?;
+        self.check_task_write(root, &path)?;
         if version(old.as_bytes()) != card.version {
             return Err(WriteError::Conflict(path));
         }

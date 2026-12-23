@@ -121,7 +121,7 @@ The padlock in the top bar locks editing for this profile: no dragging, no addin
 
 ### Filter bar
 
-An input beside **View** under the view tabs filters both views. With **Keyboard shortcuts** enabled, press `/` to focus it. Press `Esc` in the focused input to clear it. Free words match ID, task number, title, area, tags and assignees; fields narrow it down: `tag:ui`, `assignee:@anna`, `priority:high`, `status:review`, `area:platform`, `due:overdue`, `due:none`; a leading `-` negates (`-tag:ui`); values with spaces go in quotes. The query is kept in the URL (`?q=`), so a filtered board can be shared as a link.
+An input beside **View** under the view tabs filters both views. With **Keyboard shortcuts** enabled, press `/` to focus it. Press `Esc` in the focused input to clear it. Free words match ID, task number, title, area, tags and assignees; fields narrow it down: `tag:ui`, `assignee:@anna`, `priority:high`, `status:review`, `area:platform`, `due:overdue`, `due:none`, `start:2027-01-04` (as written), `start:none`; a leading `-` negates (`-tag:ui`); values with spaces go in quotes. The query is kept in the URL (`?q=`), so a filtered board can be shared as a link.
 
 **Filter syntax** below the input shows examples.
 
@@ -175,6 +175,8 @@ Press Enter to save the title. If the new title matches another active task in t
 Click inside the Markdown body or Notes preview and press Ctrl+A (Cmd+A on macOS) to select that preview’s contents. Text fields keep their usual Select All behavior.
 
 The task editor shows `## Handoff` as a highlighted block below the body preview. Cards with that section show a **Handoff** badge in a column named **Review**, with ID `review`, or marked `review: true` in `config.yml`.
+
+Open **Advanced** in the card fields to save or clear **Start** and add or remove **Scheduled moves**. Use a date (midnight UTC) or an ISO timestamp with a time zone. **Only from** restricts the move to one source column. The panel shows the schedule without edit controls when locked. Board cards show **Starts** with the chosen date format and the full value on hover. A writable server executes moves and reports refusals in board diagnostics.
 
 ### Linked tasks
 

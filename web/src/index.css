@@ -1825,6 +1825,36 @@ h3.card-panel-title {
   border-inline-start: 1px solid var(--border);
 }
 
+.card-schedule {
+  font-size: 12px;
+}
+
+.card-schedule summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.card-schedule small {
+  display: block;
+  color: var(--muted);
+  font-size: inherit;
+  overflow-wrap: anywhere;
+}
+
+.card-schedule > * + * {
+  margin-block-start: 7px;
+}
+
+.card-schedule form, .card-schedule label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+}
+
+.card-schedule form > button {
+  justify-self: start;
+}
+
 .card-property {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

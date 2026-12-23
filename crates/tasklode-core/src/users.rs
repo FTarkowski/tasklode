@@ -462,6 +462,7 @@ impl Config {
         }
         let mut changes = Vec::new();
         for (task_path, card) in assigned {
+            self.check_task_write(root, &task_path)?;
             let original = read_settings(&task_path)?;
             let mut file =
                 TaskFile::parse(&original).map_err(|e| settings_error(&task_path, &e))?;

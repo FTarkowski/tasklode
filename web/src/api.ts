@@ -69,6 +69,8 @@ export interface Card {
   priority: string | null
   tags: string[]
   due: string | null
+  start?: string | null
+  scheduled_moves?: { at: string; to: string; from?: string }[]
   rank: string | null
   blocked_by?: string[]
   blocks?: string[]
@@ -88,7 +90,7 @@ export interface TaskDetails extends Card {
   notes?: { start: number; content_start: number; end: number }
 }
 
-export type TaskFields = Pick<Card, 'title' | 'status' | 'area' | 'priority' | 'assignees' | 'tags' | 'due'>
+export type TaskFields = Pick<Card, 'title' | 'status' | 'area' | 'priority' | 'assignees' | 'tags' | 'due' | 'start' | 'scheduled_moves'>
 
 export interface TaskPatch {
   version: string

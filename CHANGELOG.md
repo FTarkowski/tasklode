@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.0.18] — Rules engine and scheduled tasks
+
+### Added
+
+- Set a start date or time for `next` and `next --claim`. Schedule column changes from the CLI or the card’s Advanced section, optionally conditional on the current column. Writable servers catch up on missed deadlines and report moves refused by workflow rules.
+- Configure allowed moves, required Markdown sections and human-only destinations in `config.yml`, with per-board overrides. Set `locked: true` to make a board read-only in the CLI and web app. CLI JSON errors distinguish `rule` and `locked` refusals.
+
 ## [0.0.17] — Import from GitHub Issues and Backlog.md
 
 ### Added
@@ -273,7 +280,8 @@ All notable changes to this project are documented here. The format follows [Kee
 - CLI for people and agents: `list`, `show`, `new`, `move`, `edit`, `note`, `next`, `archive`, `restore`, `validate`, `user`, `priority`, `serve`; `--json`, `--fields`, `--as`.
 - Agent workflow guide and a reusable skill.
 
-[Unreleased]: https://github.com/FTarkowski/tasklode/compare/v0.0.17...HEAD
+[Unreleased]: https://github.com/FTarkowski/tasklode/compare/v0.0.18...HEAD
+[0.0.18]: https://github.com/FTarkowski/tasklode/compare/v0.0.17...v0.0.18
 [0.0.17]: https://github.com/FTarkowski/tasklode/compare/v0.0.16...v0.0.17
 [0.0.16]: https://github.com/FTarkowski/tasklode/compare/v0.0.15...v0.0.16
 [0.0.15]: https://github.com/FTarkowski/tasklode/compare/v0.0.14...v0.0.15

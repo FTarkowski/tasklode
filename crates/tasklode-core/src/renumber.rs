@@ -32,6 +32,10 @@ impl Config {
             let _lock = lock_task_ids(root)?;
             // Another writer may have allocated IDs or completed the repair.
             let (participants, current) = self.plan_renumber(root)?;
+            for rename in &current {
+                let path = crate::tasks::task_target(root, &root.join(&rename.report.old_path))?;
+                self.check_task_write(root, &path)?;
+            }
             apply_renumber(root, &participants, &current)?;
             renames = current;
         }

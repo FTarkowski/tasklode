@@ -51,7 +51,7 @@ impl Config {
         writer.actor.get_or_insert_with(|| "system".into());
         let mut archived = Vec::new();
         for (def, mut cards) in boards {
-            if !has_rule(def) {
+            if !has_rule(def) || self.check_unlocked(def).is_err() {
                 continue;
             }
             let options = self.effective(def);
@@ -138,6 +138,25 @@ mod tests {
     }
 
     const CONFIG: &str = "statuses:\n  - todo\n  - id: done\n    auto_archive_days: 7\nboards: [{ id: main, path: board }]\n";
+
+    #[test]
+    fn auto_archive_respects_locks_but_does_not_enter_a_column() {
+        for locked in [false, true] {
+            let dir = repo(&format!(
+                "{CONFIG}locked: {locked}\nrules: {{human_only: [done]}}\n"
+            ));
+            task(&dir, "TL-1", "done", "");
+            let config = Config::load(&dir.0).unwrap();
+            let changed = config
+                .auto_archive_on(&dir.0, day_number("2026-12-01").unwrap())
+                .unwrap();
+            assert_eq!(changed.is_empty(), locked);
+            assert_eq!(
+                config.load_board(&dir.0, "main").unwrap().cards.len(),
+                usize::from(locked)
+            );
+        }
+    }
 
     #[test]
     fn archived_duplicate_on_another_board_prevents_automatic_writes() {

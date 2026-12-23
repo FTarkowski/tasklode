@@ -121,6 +121,9 @@ function CardContent({ card, column, today, presentation, activity }: {
         )}
         {activity && <ActivityLabel key={card.version} activity={activity} />}
       </div>
+      {card.start && <time className="card-created" dateTime={card.start} title={card.start}>
+        {t('date.starts', { date: formatDate(card.start.slice(0, 10), dateFormat) })}
+      </time>}
       {card.created && <time className="card-created" dateTime={card.created} title={createdLabel} aria-label={createdLabel}>
         {formatDate(card.created, dateFormat)}
       </time>}

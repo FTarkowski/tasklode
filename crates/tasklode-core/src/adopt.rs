@@ -58,6 +58,9 @@ impl Config {
                 ))
             })?;
 
+        if !dry_run {
+            self.check_unlocked(board)?;
+        }
         self.adopt_notes(
             root,
             &board.path,
@@ -68,7 +71,9 @@ impl Config {
                 if dry_run {
                     Ok(())
                 } else {
-                    write_if_unchanged(&target.join(relative.file_name().unwrap()), old, updated)
+                    let path = target.join(relative.file_name().unwrap());
+                    self.check_task_write(root, &path)?;
+                    write_if_unchanged(&path, old, updated)
                 }
             },
         )
@@ -247,6 +252,13 @@ impl Config {
                 if ids.get(&card.id).is_some_and(|paths| paths.len() > 1) {
                     return Err(WriteError::Invalid(format!("duplicate ID {}", card.id)));
                 }
+                options.rules.check(
+                    root,
+                    self.actor.as_deref(),
+                    None,
+                    &card.status,
+                    file.body(),
+                )?;
                 save(&relative, &text, &file.to_text())?;
                 if added.is_empty() {
                     return Ok(None);
@@ -262,6 +274,7 @@ impl Config {
             match result {
                 Ok(Some(change)) => report.changes.push(change),
                 Ok(None) => {}
+                Err(error @ WriteError::Refused(_)) => return Err(error),
                 Err(error) => {
                     report.conflict |= matches!(error, WriteError::Conflict(_));
                     report.problems.push(Invalid {

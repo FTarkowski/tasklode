@@ -124,6 +124,10 @@ pub struct TaskFields {
     pub tags: Option<Vec<String>>,
     #[serde(default, deserialize_with = "present")]
     pub due: Option<Option<String>>,
+    #[serde(default, deserialize_with = "present")]
+    pub start: Option<Option<String>>,
+    #[serde(default, deserialize_with = "present")]
+    pub scheduled_moves: Option<Vec<crate::ScheduledMove>>,
 }
 
 pub enum CardPosition<'a> {
@@ -182,6 +186,7 @@ impl Config {
         task: &NewTask,
     ) -> Result<Created, WriteError> {
         let def = self.board(board)?;
+        self.check_unlocked(def)?;
         let _lock = lock_task_ids(root)?;
         let id = format!("{}-{}", self.id_prefix, self.next_number(root)?);
         let (title, text) = self.render_task(root, self.effective(def), task, &id, None)?;
@@ -303,8 +308,12 @@ impl Config {
             text += &format!("Dependencies: {}", row.dependencies.join(", "));
         }
         // The file must read back as a valid card before it is written.
-        self.card(String::new(), &text)
+        let file = TaskFile::parse(&text).map_err(|e| WriteError::Invalid(e.to_string()))?;
+        self.card_from_file(String::new(), &file)
             .map_err(WriteError::Invalid)?;
+        options
+            .rules
+            .check(root, self.actor.as_deref(), None, &task.status, file.body())?;
 
         Ok((title, text))
     }
@@ -337,6 +346,7 @@ impl Config {
     ) -> Result<Created, WriteError> {
         let def = self.board(board)?;
         self.effective(def).validate_status(status)?;
+        self.check_unlocked(def)?;
         let _lock = lock_task_ids(root)?;
         let (snapshot, _, text) = self.read_task(root, board, source)?;
         let mut file = TaskFile::parse(&text).map_err(|e| WriteError::Invalid(e.to_string()))?;
@@ -344,6 +354,9 @@ impl Config {
         if original.id != source || original.archived {
             return Err(WriteError::NotFound(format!("no task `{source}`")));
         }
+        self.effective(def)
+            .rules
+            .check(root, self.actor.as_deref(), None, status, file.body())?;
         let (cards, _) = self.read_board(root, def);
         let titles: std::collections::HashSet<_> = cards
             .iter()
@@ -737,6 +750,13 @@ impl Config {
                 "an edit must keep the task ID and archive state".into(),
             ));
         }
+        self.board_options(board)?.rules.check(
+            root,
+            self.actor.as_deref(),
+            Some(&original.card.status),
+            &details.card.status,
+            file.body(),
+        )?;
         if details.card.title != original.card.title
             && self
                 .read_board(root, self.board(board)?)
@@ -834,6 +854,7 @@ impl Config {
     ) -> Result<(Card, PathBuf, String), WriteError> {
         let card = self.find_task(root, board, id, false)?;
         let (target, text) = read_task_file(root, &card)?;
+        self.check_task_write(root, &target)?;
         if version(text.as_bytes()) != card.version {
             return Err(WriteError::Conflict(root.join(card.path)));
         }
@@ -897,6 +918,7 @@ impl Config {
         for (name, key, field) in [
             ("priority", self.fields.priority.as_str(), &fields.priority),
             ("due", self.fields.due.as_str(), &fields.due),
+            ("start", "start", &fields.start),
             ("area", self.fields.area.as_str(), &fields.area),
         ] {
             match field {
@@ -904,6 +926,7 @@ impl Config {
                     match name {
                         "priority" => options.validate_priority(value)?,
                         "area" => options.validate_area(value)?,
+                        "start" => crate::schedule::validate_time(name, value)?,
                         _ => validate_due(value)?,
                     }
                     apply(
@@ -917,6 +940,31 @@ impl Config {
                 Some(None) => apply(file, Edit::Remove { key })?,
                 None => {}
             }
+        }
+        if let Some(moves) = &fields.scheduled_moves {
+            let key = "scheduled_moves";
+            let mut value = String::new();
+            for entry in moves {
+                crate::schedule::validate_time("scheduled_moves.at", &entry.at)?;
+                options.validate_status(&entry.to)?;
+                value += &format!(
+                    "\n  - at: {}\n    to: {}",
+                    quote(&entry.at),
+                    quote(&entry.to)
+                );
+                if let Some(from) = &entry.from {
+                    options.validate_status(from)?;
+                    value += &format!("\n    from: {}", quote(from));
+                }
+            }
+            apply(
+                file,
+                if moves.is_empty() {
+                    Edit::Remove { key }
+                } else {
+                    Edit::Set { key, value: &value }
+                },
+            )?;
         }
         if let Some(assignees) = &fields.assignees {
             validate_assignees(root, assignees)?;
@@ -948,6 +996,7 @@ impl Config {
     ) -> Result<String, WriteError> {
         let conflict = || WriteError::Conflict(root.join(&card.path));
         let (target, text) = read_task_file(root, card)?;
+        self.check_task_write(root, &target)?;
         let mut file = TaskFile::parse(&text).map_err(|_| conflict())?;
         let current = self
             .card_from_file(card.path.clone(), &file)
@@ -1005,6 +1054,7 @@ impl Config {
         board: &str,
         status: &str,
     ) -> Result<usize, WriteError> {
+        self.check_unlocked(self.board(board)?)?;
         let cards: Vec<Card> = self
             .load_board(root, board)
             .ok_or_else(|| WriteError::NotFound(format!("no board `{board}`")))?
@@ -1028,6 +1078,7 @@ impl Config {
         status: &str,
         position: CardPosition<'_>,
     ) -> Result<String, WriteError> {
+        self.check_unlocked(self.board(board)?)?;
         let invalid = |m: String| WriteError::Invalid(m);
         self.board_options(board)?.validate_status(status)?;
         let cards = self
@@ -1073,6 +1124,7 @@ impl Config {
                 changes.push(self.move_change(
                     root,
                     c,
+                    None,
                     &[("rank", &quote(r))],
                     self.actor.as_ref().map(|_| timestamp.as_str()),
                 )?);
@@ -1086,7 +1138,13 @@ impl Config {
             fields.push(("status_since", quote(&timestamp)));
         }
         let fields: Vec<(&str, &str)> = fields.iter().map(|(k, v)| (*k, v.as_str())).collect();
-        changes.push(self.move_change(root, card, &fields, Some(&timestamp))?);
+        changes.push(self.move_change(
+            root,
+            card,
+            Some((board, status)),
+            &fields,
+            Some(&timestamp),
+        )?);
         write_changes(&changes)?;
         Ok(card.status.clone())
     }
@@ -1095,10 +1153,12 @@ impl Config {
         &self,
         root: &Path,
         card: &Card,
+        destination: Option<(&str, &str)>,
         fields: &[(&str, &str)],
         timestamp: Option<&str>,
     ) -> Result<(PathBuf, String, String), WriteError> {
         let (target, text) = read_task_file(root, card)?;
+        self.check_task_write(root, &target)?;
         let conflict = || WriteError::Conflict(target.clone());
         let mut file = TaskFile::parse(&text).map_err(|_| conflict())?;
         let current = self
@@ -1110,6 +1170,15 @@ impl Config {
             || current.archived
         {
             return Err(conflict());
+        }
+        if let Some((board, status)) = destination {
+            self.board_options(board)?.rules.check(
+                root,
+                self.actor.as_deref(),
+                Some(&current.status),
+                status,
+                file.body(),
+            )?;
         }
         for (key, value) in fields {
             apply(&mut file, Edit::Set { key, value })

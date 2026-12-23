@@ -31,6 +31,10 @@ equal(fieldPatch(task, 'title', task.title), undefined)
 equal(fieldPatch(task, 'assignees', []), { version: task.version, fields: { assignees: [] } })
 equal(fieldPatch(task, 'due', null), { version: task.version, fields: { due: null } })
 equal(bodyPatch(task, '\nLine\n'), undefined)
+equal(fieldPatch(task, 'start', null), { version: task.version, fields: { start: null } })
+const moves = [{ at: '2027-01-02T10:00Z', from: 'todo', to: 'doing' }]
+equal(fieldPatch(task, 'scheduled_moves', moves), { version: task.version, fields: { scheduled_moves: moves } })
+equal(fieldPatch({ ...task, scheduled_moves: moves }, 'scheduled_moves', []), { version: task.version, fields: { scheduled_moves: [] } })
 equal(bodyPatch(task, ''), { version: task.version, body: '' })
 equal(opensCard(0, '', false, false), true)
 equal(opensCard(1, 'touch', false, false), true)
@@ -52,4 +56,4 @@ equal(editDraft(external, draft, 'title', 'Local title'), { base: task, body: 'L
 equal(draft && bodyPatch(draft.base, draft.body ?? ''), { version: task.version, body: 'Local edit' })
 equal(editDraft(external, draft, 'body', '\nLine\n'), null)
 
-console.log('Card panel checks passed (31 assertions).')
+console.log('Card panel checks passed (34 assertions).')
